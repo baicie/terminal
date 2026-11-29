@@ -76,12 +76,14 @@ jobs:
         run: mkdir -p evidence-logs
 
       - name: Build the instrumented debug binary and record its sha256
-        # The plain build has no smoke/probe entry points and the runners refuse
-        # it, so VITE_TERMINAL_SMOKE_BUILD=1 is mandatory. The hash is taken
-        # here, once: every debug scenario below reuses this file with
-        # --reuse-binary instead of rebuilding it.
+        # `build:tauri --mode smoke-evidence` supplies the frontend flag **and**
+        # the `smoke-probe` Rust feature from `scripts/build-contract.mjs`. It is
+        # one command on purpose: these two halves were spelled out here
+        # separately and the Rust half was missed, which stalled every platform
+        # after `main.tsx evaluated` (run 46248678987). The hash is taken here,
+        # once: every debug scenario below reuses this file with --reuse-binary.
         run: |
-          VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle
+          pnpm build:tauri --mode smoke-evidence --profile debug
           shasum -a 256 src-tauri/target/debug/terminal > evidence-logs/debug.sha256
           echo "DEBUG_SHA=$(cut -d' ' -f1 evidence-logs/debug.sha256)" >> "$GITHUB_ENV"
 
@@ -145,7 +147,7 @@ jobs:
 
       - name: Build the instrumented release binary and record its sha256
         run: |
-          VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle
+          pnpm build:tauri --mode smoke-evidence --profile release
           shasum -a 256 src-tauri/target/release/terminal > evidence-logs/release.sha256
           echo "RELEASE_SHA=$(cut -d' ' -f1 evidence-logs/release.sha256)" >> "$GITHUB_ENV"
 

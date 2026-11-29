@@ -288,15 +288,27 @@ export function waitForClose(child) {
   })
 }
 
+import { buildArguments, buildEnvironment } from './build-contract.mjs'
+
 export async function buildFreshTauriBinary({
   cwd,
   env,
   release = false,
   dependencies = defaultDependencies,
 }) {
-  const buildArgs = release
-    ? ['tauri', 'build', '--no-bundle']
-    : ['tauri', 'build', '--debug', '--no-bundle']
+  /*
+   * TASK 02 — the argv and the environment come from the build contract, not from here.
+   *
+   * This function used to spell them out, and after DDQ14 moved the probe commands behind
+   * `smoke-probe` it kept building **without** that feature: the frontend called commands
+   * the binary did not have, the app stalled after `main.tsx evaluated`, and every smoke
+   * runner timed out 210 s later (run 46248678987, all three platforms).
+   */
+  const buildArgs = buildArguments({
+    mode: 'smoke-evidence',
+    profile: release ? 'release' : 'debug',
+  })
+  const buildEnv = buildEnvironment('smoke-evidence', env)
   const profileLabel = release ? 'release' : 'debug'
   let child
   try {
@@ -305,7 +317,7 @@ export async function buildFreshTauriBinary({
       buildArgs,
       {
         cwd,
-        env: { ...env, VITE_TERMINAL_SMOKE_BUILD: '1' },
+        env: buildEnv,
         detached: true,
         // Windows exposes pnpm through a .cmd shim. Node cannot launch that
         // batch entry point with shell:false on all supported Windows hosts.
@@ -754,6 +766,37 @@ export function findInstrumentedChunkNames(contents) {
   )
 }
 
+/**
+ * Smoke-only Rust command names, as they appear in a `generate_handler!` table.
+ *
+ * ## Why the frontend chunk check was not enough
+ *
+ * `findInstrumentedChunkNames` matches `*.js` / `*.css` names inside the binary. That
+ * proved the *frontend* was built with `VITE_TERMINAL_SMOKE_BUILD=1` and said nothing
+ * about the Rust side — which is the half DDQ14 moved behind the `smoke-probe` feature.
+ *
+ * Measured on run 46248678987: every platform's evidence build passed this check, called
+ * commands the binary did not have, and stalled after `main.tsx evaluated`. The gate that
+ * was supposed to catch a mis-built artifact was green on a mis-built artifact.
+ *
+ * These are the registered handler names, which `generate_handler!` emits as adjacent
+ * string literals. Measured against two real builds: **1 occurrence** with
+ * `--features smoke-probe`, **0** without.
+ */
+const SMOKE_COMMAND_MARKERS = [
+  'terminal_smoke_config',
+  'terminal_smoke_reconnect_policy',
+  'input_probe_config',
+  'raw_input_probe_config',
+  'shell_probe_config',
+]
+
+/** Which smoke-only Rust commands this binary actually registers. */
+export function findSmokeCommands(contents) {
+  const text = contents.toString('latin1')
+  return SMOKE_COMMAND_MARKERS.filter(marker => text.includes(marker))
+}
+
 export async function assertSmokeInstrumentedBinary(
   binary,
   dependencies = defaultDependencies,
@@ -769,7 +812,22 @@ export async function assertSmokeInstrumentedBinary(
         'a shipping binary must not be presented as covering this matrix.',
     )
   }
-  return instrumented
+  /*
+   * Both halves, or the frontend calls commands this binary does not have and the app
+   * stalls after `main.tsx evaluated` — measured on every platform in run 46248678987,
+   * with this check green because it only looked at the frontend half.
+   */
+  const commands = findSmokeCommands(contents)
+  if (commands.length === 0) {
+    throw new Error(
+      `${binary.executable} carries the smoke frontend but no smoke Rust commands: it ` +
+        'was built without `--features smoke-probe`. The frontend will invoke commands ' +
+        'the binary does not register and the app will stall after "main.tsx evaluated". ' +
+        'Build it with `node scripts/build-tauri.mjs --mode smoke-evidence` — the flags ' +
+        'belong together and neither half works alone.',
+    )
+  }
+  return { chunks: instrumented, commands }
 }
 
 

@@ -225,7 +225,8 @@ async function main() {
     const instrumented = await assertSmokeInstrumentedBinary(binary)
     console.log(
       `Verified the reused binary carries smoke instrumentation ` +
-        `(${instrumented.length} smoke/probe chunk(s)).`,
+        `(${instrumented.chunks.length} smoke/probe chunk(s), ` +
+        `${instrumented.commands.length} smoke command(s)).`,
     )
   }
   console.log(`Measured ${profileLabel} binary ${binary.sha256}`)
