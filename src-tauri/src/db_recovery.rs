@@ -844,7 +844,7 @@ async fn open_read_only(path: &Path) -> Result<SqliteConnection, String> {
         .map_err(|error| format!("could not open {}: {error}", path.display()))
 }
 
-async fn integrity(path: &Path) -> Result<(), String> {
+pub(crate) async fn integrity(path: &Path) -> Result<(), String> {
     let mut connection = open_read_only(path).await?;
     let result = async {
         let value: String = sqlx::query_scalar("PRAGMA integrity_check")
@@ -948,7 +948,7 @@ async fn validate_snapshot(
 /// Checkpoint the live database before any file is replaced. A busy WAL is a
 /// hard stop: restoring over a database with uncheckpointed frames could lose
 /// committed rows if the migration had written new ones.
-async fn checkpoint(path: &Path) -> Result<(), String> {
+pub(crate) async fn checkpoint(path: &Path) -> Result<(), String> {
     let mut connection =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path))
             .await

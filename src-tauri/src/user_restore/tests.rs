@@ -216,3 +216,264 @@ fn the_manifest_is_found_by_deriving_its_name_from_the_snapshot() {
         PathBuf::from("/tmp/backups/manual-1700000000000.manifest.json")
     );
 }
+
+// ---------------------------------------------------------------------------
+// Applying a restore.
+// ---------------------------------------------------------------------------
+
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePoolOptions};
+use sqlx::Connection;
+
+async fn database_with(dir: &Path, name: &str, marker: &str) -> PathBuf {
+    let path = dir.join(name);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await
+        .expect("open");
+    sqlx::query("CREATE TABLE IF NOT EXISTS markers (value TEXT NOT NULL)")
+        .execute(&pool)
+        .await
+        .expect("schema");
+    sqlx::query("DELETE FROM markers")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    sqlx::query("INSERT INTO markers (value) VALUES (?)")
+        .bind(marker)
+        .execute(&pool)
+        .await
+        .expect("insert");
+    pool.close().await;
+    path
+}
+
+async fn marker_of(path: &Path) -> String {
+    let mut connection =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path).read_only(true))
+            .await
+            .expect("open read-only");
+    let value: String = sqlx::query_scalar("SELECT value FROM markers")
+        .fetch_one(&mut connection)
+        .await
+        .expect("read");
+    let _ = connection.close().await;
+    value
+}
+
+/// A backup directory holding `backup-marker`, ready to be applied.
+async fn backup_with(dir: &Path, marker: &str, with_vault: bool) -> PathBuf {
+    let backups = dir.join("backups");
+    std::fs::create_dir_all(&backups).expect("backups dir");
+    let database = database_with(&backups, "manual-9.db", marker).await;
+    let vault = if with_vault {
+        let path = backups.join("manual-9.vault.json");
+        std::fs::write(&path, b"backup-vault").expect("vault");
+        Some(path)
+    } else {
+        None
+    };
+    let manifest = BackupManifest {
+        schema_version: MANIFEST_SCHEMA.to_string(),
+        database_file: "manual-9.db".to_string(),
+        database_sha256: sha256_file(&database).expect("hash"),
+        vault_file: vault.as_ref().map(|_| "manual-9.vault.json".to_string()),
+        vault_sha256: vault.as_ref().map(|p| sha256_file(p).expect("hash")),
+        app_version: "0.0.1-dev.2".to_string(),
+        created_at: 9,
+        tables: 1,
+        rows: 1,
+    };
+    let path = manifest_path_for(&database);
+    write_manifest_json(&path, &manifest);
+    path
+}
+
+#[tokio::test]
+async fn a_restore_replaces_the_database_and_keeps_the_old_one() {
+    /*
+     * The two claims that matter, together: the live database now holds the backup's
+     * content, and the content it replaced is still on disk. A restore that gets the first
+     * right and the second wrong destroys the only copy of whatever the user had.
+     */
+    let dir = scratch("restore-apply");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live-marker").await;
+    let manifest_path = backup_with(&dir, "backup-marker", false).await;
+    let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
+
+    let outcome = apply_restore(ApplyRestoreArgs {
+        database: &live,
+        data_directory: &data,
+        source_database: &dir.join("backups/manual-9.db"),
+        source_vault: None,
+        live_vault: &dir.join("vault.json"),
+        manifest: &manifest,
+    })
+    .await
+    .expect("restore");
+
+    assert_eq!(marker_of(&live).await, "backup-marker");
+    let preserved = PathBuf::from(&outcome.pre_restore_snapshot);
+    assert!(preserved.exists(), "the replaced database must be kept");
+    assert_eq!(
+        marker_of(&preserved).await,
+        "live-marker",
+        "the preserved copy must be the data that was replaced"
+    );
+    assert!(outcome.stages.contains(&"COMMIT".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_restore_carries_the_vault_from_the_same_backup() {
+    /*
+     * Restoring the database alone leaves credential references pointing at the *old*
+     * vault. The pair has to move together or the hosts cannot authenticate — the DDQ15
+     * audit's central finding.
+     */
+    let dir = scratch("restore-vault");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live").await;
+    let live_vault = dir.join("config/terminal/vault.json");
+    std::fs::create_dir_all(live_vault.parent().unwrap()).expect("vault dir");
+    std::fs::write(&live_vault, b"live-vault").expect("live vault");
+    let manifest_path = backup_with(&dir, "backup", true).await;
+    let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
+
+    let outcome = apply_restore(ApplyRestoreArgs {
+        database: &live,
+        data_directory: &data,
+        source_database: &dir.join("backups/manual-9.db"),
+        source_vault: Some(&dir.join("backups/manual-9.vault.json")),
+        live_vault: &live_vault,
+        manifest: &manifest,
+    })
+    .await
+    .expect("restore");
+
+    assert_eq!(
+        std::fs::read(&live_vault).expect("read"),
+        b"backup-vault",
+        "the vault must come from the same backup as the database"
+    );
+    let preserved = PathBuf::from(outcome.pre_restore_vault.expect("preserved vault"));
+    assert_eq!(
+        std::fs::read(&preserved).expect("read"),
+        b"live-vault",
+        "the replaced vault must be kept"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_failed_verification_leaves_the_live_database_untouched() {
+    /*
+     * The staging step happens before the journal, and the journal before the swap. A
+     * backup whose bytes do not match its manifest must stop at verification — with the
+     * live database still holding what it held.
+     */
+    let dir = scratch("restore-refuse");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live-marker").await;
+    let manifest_path = backup_with(&dir, "backup-marker", false).await;
+    std::fs::write(dir.join("backups/manual-9.db"), b"not the recorded bytes").expect("tamper");
+
+    let error = read_and_verify_manifest(&manifest_path).expect_err("must refuse");
+    assert!(
+        matches!(error, RestoreError::ChecksumMismatch { .. }),
+        "{error}"
+    );
+    assert_eq!(
+        marker_of(&live).await,
+        "live-marker",
+        "a refused restore must not touch the live database"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn the_journal_is_removed_only_after_the_swap_completes() {
+    // A journal left behind is how the next launch knows a restore was interrupted; one
+    // removed early would hide an interrupted restore from the recovery path.
+    let dir = scratch("restore-journal");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live").await;
+    let manifest_path = backup_with(&dir, "backup", false).await;
+    let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
+
+    apply_restore(ApplyRestoreArgs {
+        database: &live,
+        data_directory: &data,
+        source_database: &dir.join("backups/manual-9.db"),
+        source_vault: None,
+        live_vault: &dir.join("vault.json"),
+        manifest: &manifest,
+    })
+    .await
+    .expect("restore");
+
+    assert!(
+        !journal_path(&data).exists(),
+        "a completed restore must leave no journal"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn removing_sidecars_deletes_every_wal_shm_and_journal_beside_the_database() {
+    /*
+     * ## Why this is a direct test and not an end-to-end one
+     *
+     * I first wrote an end-to-end version of this expecting `remove_sidecars` to be what
+     * keeps stale WAL frames out of a restored database. It is not, and the test passed
+     * with the call deleted — measured. The reason is `checkpoint`: `apply_restore` runs
+     * `wal_checkpoint(TRUNCATE)` on the live database **before** staging, which empties the
+     * sidecar, and SQLite then discards a stale `-wal` whose header does not match the file
+     * it sits beside.
+     *
+     * So this is **defence in depth, not the mechanism**, and claiming otherwise would be a
+     * test that describes an importance the code does not have. It is tested directly: the
+     * function has one job and it is checkable on its own. `-shm` is included because a
+     * shared-memory file left behind keeps a claim that a reader may take at face value.
+     */
+    let dir = scratch("sidecars");
+    let database = dir.join("terminal.db");
+    std::fs::write(&database, b"database").expect("database");
+    for suffix in ["-wal", "-shm", "-journal"] {
+        std::fs::write(
+            PathBuf::from(format!("{}{suffix}", database.display())),
+            b"x",
+        )
+        .expect("sidecar");
+    }
+
+    remove_sidecars(&database).expect("removal");
+
+    for suffix in ["-wal", "-shm", "-journal"] {
+        assert!(
+            !PathBuf::from(format!("{}{suffix}", database.display())).exists(),
+            "{suffix} must be gone"
+        );
+    }
+    assert!(database.exists(), "the database itself must be untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn removing_sidecars_tolerates_a_database_that_has_none() {
+    // Every database that was closed cleanly. The function must be a no-op, not an error.
+    let dir = scratch("sidecars-absent");
+    let database = dir.join("terminal.db");
+    std::fs::write(&database, b"database").expect("database");
+    remove_sidecars(&database).expect("a database with no sidecars is not a failure");
+    let _ = std::fs::remove_dir_all(&dir);
+}

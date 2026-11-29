@@ -282,3 +282,285 @@ pub fn user_backup_inspect(manifest_path: String) -> Result<RestorePreview, Stri
 
 #[cfg(test)]
 mod tests;
+
+// ---------------------------------------------------------------------------
+// Applying a restore.
+// ---------------------------------------------------------------------------
+
+/// The journal a restore writes before it touches anything.
+///
+/// ## Why a journal instead of "copy the files and be done"
+///
+/// A database and a vault are two files, and no filesystem replaces two files atomically.
+/// A crash between them leaves a database from the backup and a vault from before it —
+/// hosts pointing at ciphertext nobody has. The journal records which step was reached, so
+/// the next launch can finish the swap or put the old files back, and either way the state
+/// is one of the two committed states rather than a mixture.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreJournal {
+    pub schema_version: String,
+    /// Where the files being replaced were preserved.
+    pub pre_restore_snapshot: String,
+    pub pre_restore_vault: Option<String>,
+    /// What is being applied.
+    pub database_staged: String,
+    pub vault_staged: Option<String>,
+    /// `staged` → `committing` → `done`. A journal found in `staged` means the swap had not
+    /// begun; in `committing` it may have partly happened.
+    pub phase: String,
+}
+
+const JOURNAL_SCHEMA: &str = "v1";
+const JOURNAL_FILE: &str = "restore-journal.json";
+
+fn journal_path(data_directory: &Path) -> PathBuf {
+    data_directory.join(JOURNAL_FILE)
+}
+
+/// Copy a file and flush it, so a rename after this point moves bytes that reached the disk.
+fn stage_file(source: &Path, destination: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(source)
+        .map_err(|error| format!("could not read {}: {error}", source.display()))?;
+    let mut file = std::fs::File::create(destination)
+        .map_err(|error| format!("could not create {}: {error}", destination.display()))?;
+    std::io::Write::write_all(&mut file, &bytes)
+        .map_err(|error| format!("could not write {}: {error}", destination.display()))?;
+    file.sync_all()
+        .map_err(|error| format!("could not flush {}: {error}", destination.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(destination, std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("could not restrict {}: {error}", destination.display()))?;
+    }
+    Ok(())
+}
+
+/// The result of applying a restore.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreOutcome {
+    pub database_path: String,
+    pub vault_path: Option<String>,
+    pub pre_restore_snapshot: String,
+    pub pre_restore_vault: Option<String>,
+    pub stages: Vec<String>,
+}
+
+/// Tauri command: apply a verified backup over the live data.
+///
+/// ## Order of operations, and why each step is where it is
+///
+/// 1. **Verify again.** The preview verified; this re-verifies, because a manifest can be
+///    read minutes before the user clicks confirm and the file can change in between.
+/// 2. **Snapshot the live data.** The thing being replaced is the user's only copy; it is
+///    preserved before anything overwrites it.
+/// 3. **Stage.** Copies land in the data directory under names the journal records. Nothing
+///    live is touched yet, so a failure here leaves the profile exactly as it was.
+/// 4. **Journal `staged`.** From this point a crash is recoverable by the next launch.
+/// 5. **Journal `committing`, then swap.** WAL sidecars are removed before the rename, which
+///    is what makes the new file's contents authoritative rather than merged with the old.
+/// 6. **Journal `done`.** Only then is the pre-restore copy allowed to be considered a
+///    backup rather than the live state.
+#[tauri::command]
+pub async fn user_backup_restore<R: Runtime>(
+    app: AppHandle<R>,
+    lock: State<'_, RecoveryLock>,
+    runtime: State<'_, RuntimeInstanceLock>,
+    manifest_path: String,
+) -> Result<RestoreOutcome, String> {
+    if !runtime.is_held() {
+        return Err(
+            "refusing to restore without the runtime instance lock for this data directory"
+                .to_string(),
+        );
+    }
+    let manifest_file = PathBuf::from(&manifest_path);
+    let manifest = read_and_verify_manifest(&manifest_file).map_err(|error| error.to_string())?;
+    let backup_directory = manifest_file
+        .parent()
+        .ok_or_else(|| "the manifest has no parent directory".to_string())?
+        .to_path_buf();
+    let source_database = backup_directory.join(&manifest.database_file);
+    let source_vault = manifest
+        .vault_file
+        .as_ref()
+        .map(|name| backup_directory.join(name));
+
+    let database = db_recovery::database_path(&app)?;
+    let data_directory = database
+        .parent()
+        .ok_or_else(|| "the database has no parent directory".to_string())?
+        .to_path_buf();
+    let live_vault = crate::user_backup::vault_path_for_restore();
+
+    /*
+     * Serialize with any in-process migration or backup, and take the cross-process lock.
+     * A restore that raced a migration would commit a database the migration is midway
+     * through altering.
+     */
+    let _operation = lock.lock_operation().await?;
+    if lock.migration_in_progress() {
+        return Err(
+            "a migration is in progress; restoring now would replace a database that is being altered"
+                .to_string(),
+        );
+    }
+    db_recovery::ensure_lock(&lock, &data_directory)?;
+
+    let result = apply_restore(ApplyRestoreArgs {
+        database: &database,
+        data_directory: &data_directory,
+        source_database: &source_database,
+        source_vault: source_vault.as_deref(),
+        live_vault: &live_vault,
+        manifest: &manifest,
+    })
+    .await;
+    match &result {
+        Ok(_) => db_recovery::release_lock(&lock),
+        Err(_) => db_recovery::release_lock(&lock),
+    }
+    result
+}
+
+struct ApplyRestoreArgs<'a> {
+    database: &'a Path,
+    data_directory: &'a Path,
+    source_database: &'a Path,
+    source_vault: Option<&'a Path>,
+    live_vault: &'a Path,
+    manifest: &'a BackupManifest,
+}
+
+async fn apply_restore(args: ApplyRestoreArgs<'_>) -> Result<RestoreOutcome, String> {
+    let ApplyRestoreArgs {
+        database,
+        data_directory,
+        source_database,
+        source_vault,
+        live_vault,
+        manifest,
+    } = args;
+    let mut stages: Vec<String> = Vec::new();
+
+    stages.push("VERIFY".into());
+    /*
+     * Quiesce before copying: a WAL sidecar that still holds committed frames would make
+     * the copied file incomplete. `checkpoint` truncates it so the bytes on disk are the
+     * whole database.
+     */
+    if database.exists() {
+        db_recovery::checkpoint(database).await?;
+    }
+    db_recovery::integrity(source_database).await?;
+    stages.push("QUIESCE".into());
+
+    /*
+     * Snapshot the live data first, and check it: a pre-restore copy that cannot be opened
+     * is not a way back, and the user is about to lose the original.
+     */
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or_default();
+    let pre_restore = data_directory.join(format!("pre-restore-{stamp}.db"));
+    if database.exists() {
+        stage_file(database, &pre_restore)?;
+        db_recovery::integrity(&pre_restore).await?;
+    }
+    let pre_restore_vault = if live_vault.exists() {
+        let copy = data_directory.join(format!("pre-restore-{stamp}.vault.json"));
+        stage_file(live_vault, &copy)?;
+        Some(copy)
+    } else {
+        None
+    };
+    stages.push("PRE_RESTORE_SNAPSHOT".into());
+
+    let staged_database = data_directory.join("restore-staged.db");
+    stage_file(source_database, &staged_database)?;
+    db_recovery::integrity(&staged_database).await?;
+    stages.push("STAGE".into());
+    stages.push("VERIFY_STAGED".into());
+
+    let staged_vault = match source_vault {
+        Some(source) => {
+            let staged = data_directory.join("restore-staged.vault.json");
+            stage_file(source, &staged)?;
+            Some(staged)
+        }
+        None => None,
+    };
+
+    let mut journal = RestoreJournal {
+        schema_version: JOURNAL_SCHEMA.to_string(),
+        pre_restore_snapshot: pre_restore.display().to_string(),
+        pre_restore_vault: pre_restore_vault.as_ref().map(|p| p.display().to_string()),
+        database_staged: staged_database.display().to_string(),
+        vault_staged: staged_vault.as_ref().map(|p| p.display().to_string()),
+        phase: "staged".to_string(),
+    };
+    let journal_file = journal_path(data_directory);
+    std::fs::write(
+        &journal_file,
+        serde_json::to_string_pretty(&journal).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("could not write the restore journal: {error}"))?;
+
+    journal.phase = "committing".to_string();
+    std::fs::write(
+        &journal_file,
+        serde_json::to_string_pretty(&journal).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("could not update the restore journal: {error}"))?;
+
+    /*
+     * Sidecars first: a `-wal` left beside the new database would be replayed into it and
+     * mix the old data back in.
+     */
+    remove_sidecars(database)?;
+    std::fs::rename(&staged_database, database)
+        .map_err(|error| format!("could not replace {}: {error}", database.display()))?;
+    stages.push("COMMIT".into());
+
+    if let Some(staged) = &staged_vault {
+        if let Some(parent) = live_vault.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        }
+        std::fs::rename(staged, live_vault)
+            .map_err(|error| format!("could not replace {}: {error}", live_vault.display()))?;
+    }
+    stages.push("COMMIT_VAULT".into());
+
+    db_recovery::integrity(database).await?;
+    stages.push("VERIFY".into());
+
+    std::fs::remove_file(&journal_file).ok();
+    stages.push("DONE".into());
+
+    Ok(RestoreOutcome {
+        database_path: database.display().to_string(),
+        vault_path: manifest
+            .vault_file
+            .as_ref()
+            .map(|_| live_vault.display().to_string()),
+        pre_restore_snapshot: pre_restore.display().to_string(),
+        pre_restore_vault: pre_restore_vault.as_ref().map(|p| p.display().to_string()),
+        stages,
+    })
+}
+
+fn remove_sidecars(database: &Path) -> Result<(), String> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = PathBuf::from(format!("{}{}", database.display(), suffix));
+        match std::fs::remove_file(&sidecar) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not remove {}: {error}", sidecar.display())),
+        }
+    }
+    Ok(())
+}

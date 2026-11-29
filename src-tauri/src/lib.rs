@@ -495,6 +495,7 @@ pub fn run() {
             user_backup::backup_database_now,
             // RC TASK 04 — what a restore would do, verified before anything is replaced
             user_restore::user_backup_inspect,
+            user_restore::user_backup_restore,
             db_recovery_status,
             db_recovery_retry,
             runtime_instance_lock_held,

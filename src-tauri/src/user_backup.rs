@@ -87,6 +87,10 @@ fn manual_destination(directory: &Path) -> Result<PathBuf, String> {
 /// Duplicated deliberately rather than exported from `vault.rs`: that module's function
 /// is private and returns a path it *creates the directory for*, which a read-only
 /// lookup must not do. A test asserts the two agree — see `tests::vault_path_matches`.
+pub(crate) fn vault_path_for_restore() -> PathBuf {
+    vault_path()
+}
+
 fn vault_path() -> PathBuf {
     let mut path = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     path.push("terminal");
