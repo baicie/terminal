@@ -1,8 +1,8 @@
 {
-  "recordedAt": "2026-11-26T08:43:08.139Z",
-  "recordedDate": "2026-11-26",
+  "recordedAt": "2026-11-29T13:24:35.389Z",
+  "recordedDate": "2026-11-29",
   "kind": "tauri-process-cold-start-stopwatch-current-worktree",
-  "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle && pnpm smoke:local-cold-start -- --app-path $PWD/src-tauri/target/debug/terminal (invoked 3 times, one measured run per invocation)",
+  "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle -- --features smoke-probe,custom-protocol && pnpm smoke:local-cold-start -- --app-path $PWD/src-tauri/target/debug/terminal (invoked 3 times, one measured run per invocation)",
   "environment": {
     "os": "macOS 26.7.2",
     "architecture": "arm64",
@@ -10,12 +10,12 @@
   },
   "revision": {
     "head": "",
-    "commit": "1a04e2a",
+    "commit": "545d2f4",
     "dirtyWorktree": false
   },
   "binary": {
     "path": "src-tauri/target/debug/terminal",
-    "sha256": "3b26c71caef92bce7d2e85699be85e013d06aaba851c9cdf9ef9817aeeb514a8"
+    "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
   },
   "measurement": {
     "probe": "Rust TERMINAL_SHELL_PROBE marker written only after the frontend sent its nonce through xterm -> session_write -> local PTY and read the marker back",
@@ -23,58 +23,58 @@
     "readinessTarget": "terminal",
     "caseName": "cat-eof",
     "repeatSpawnToReadyMs": [
-      8454,
-      3524,
-      3405
+      3471,
+      1857,
+      1134
     ],
     "readyUnder10s": true,
     "terminalRuns": [
       {
         "run": 1,
-        "capturedAt": "2026-11-26T08:17:51.449Z",
-        "pid": 24086,
-        "nonce": "local_7b0d450cbadd41519bb1210e",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_7b0d450cbadd41519bb1210e",
+        "capturedAt": "2026-11-29T13:16:17.449Z",
+        "pid": 20138,
+        "nonce": "local_55c962713138efe2fdc4f939",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_55c962713138efe2fdc4f939",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 8454,
-        "requestToReadyMs": 8458,
+        "spawnToReadyMs": 3471,
+        "requestToReadyMs": 3474,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 2,
-        "capturedAt": "2026-11-26T08:17:55.720Z",
-        "pid": 24378,
-        "nonce": "local_3c8f46fbe2e23ea3efa29892",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_3c8f46fbe2e23ea3efa29892",
+        "capturedAt": "2026-11-29T13:16:19.725Z",
+        "pid": 20206,
+        "nonce": "local_e3dd01a3b2402ade82b93498",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_e3dd01a3b2402ade82b93498",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 3524,
-        "requestToReadyMs": 3529,
+        "spawnToReadyMs": 1857,
+        "requestToReadyMs": 1859,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 3,
-        "capturedAt": "2026-11-26T08:17:59.873Z",
-        "pid": 24506,
-        "nonce": "local_78ffe42d66a5bbf7a0d9f5ba",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_78ffe42d66a5bbf7a0d9f5ba",
+        "capturedAt": "2026-11-29T13:16:21.380Z",
+        "pid": 20267,
+        "nonce": "local_48fb0db0ff8ba3c8b2e34112",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_48fb0db0ff8ba3c8b2e34112",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 3405,
-        "requestToReadyMs": 3409,
+        "spawnToReadyMs": 1134,
+        "requestToReadyMs": 1137,
         "probeCaseName": "cat-eof",
         "ok": true
       }
     ]
   },
   "source": {
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "note": "Computed over FINGERPRINT_PATHS by scripts/check-verification-evidence.mjs on the checked-out CI sources at evidence build time."
   },
   "limitations": [
@@ -85,12 +85,12 @@
   ],
   "provenance": {
     "source": "github-actions",
-    "runId": "45781008070",
+    "runId": "46266359538",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "1a04e2a8f3f7d364c4a73ba99579d937a9611cd3",
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"

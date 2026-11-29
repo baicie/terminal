@@ -1,8 +1,8 @@
 {
-  "recordedAt": "2026-11-26T08:43:08.139Z",
-  "recordedDate": "2026-11-26",
+  "recordedAt": "2026-11-29T13:24:35.389Z",
+  "recordedDate": "2026-11-29",
   "kind": "tauri-release-ten-second-terminal-gate",
-  "why": "Release artifact d622f7bfefbeb2ebeb227e7d17f93374495ceac0c53934df1fccaaa4ad59f134 was built and measured by GitHub Actions run 45781008070 attempt 1 at commit 1a04e2a8f3f7d364c4a73ba99579d937a9611cd3; this record re-measures the ten-second terminal gate the earlier local captures described, on the artifact that run produced.",
+  "why": "Release artifact ce30970a8ecc4b1ee84866b153296763f8a0d0b3c56b543a2e1e1f2ea909d3ce was built and measured by GitHub Actions run 46266359538 attempt 1 at commit 545d2f4ce7d94eae7f3eda8d6d6ff71847905270; this record re-measures the ten-second terminal gate the earlier local captures described, on the artifact that run produced.",
   "environment": {
     "os": "macOS 26.7.2",
     "architecture": "arm64",
@@ -10,13 +10,13 @@
   },
   "revision": {
     "head": "",
-    "commit": "1a04e2a",
+    "commit": "545d2f4",
     "dirtyWorktree": false
   },
   "build": {
-    "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle",
+    "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle -- --features smoke-probe,custom-protocol",
     "binary": "src-tauri/target/release/terminal",
-    "sha256": "d622f7bfefbeb2ebeb227e7d17f93374495ceac0c53934df1fccaaa4ad59f134",
+    "sha256": "ce30970a8ecc4b1ee84866b153296763f8a0d0b3c56b543a2e1e1f2ea909d3ce",
     "devServerRequired": false,
     "smokeInstrumented": true
   },
@@ -26,52 +26,52 @@
     "measuredFrom": "child-spawn-event",
     "readinessTarget": "terminal",
     "repeatSpawnToReadyMs": [
-      5227,
-      4393,
-      3293
+      2367,
+      1980,
+      1752
     ],
     "readyUnder10s": true,
     "terminalRuns": [
       {
         "run": 1,
-        "capturedAt": "2026-11-26T08:40:03.141Z",
-        "pid": 82383,
+        "capturedAt": "2026-11-29T13:23:24.475Z",
+        "pid": 51582,
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 5227,
-        "requestToReadyMs": 5229,
+        "spawnToReadyMs": 2367,
+        "requestToReadyMs": 2371,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 2,
-        "capturedAt": "2026-11-26T08:40:08.928Z",
-        "pid": 82460,
+        "capturedAt": "2026-11-29T13:23:26.853Z",
+        "pid": 51809,
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 4393,
-        "requestToReadyMs": 4402,
+        "spawnToReadyMs": 1980,
+        "requestToReadyMs": 1983,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 3,
-        "capturedAt": "2026-11-26T08:40:13.255Z",
-        "pid": 82808,
+        "capturedAt": "2026-11-29T13:23:28.917Z",
+        "pid": 51895,
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 3293,
-        "requestToReadyMs": 3297,
+        "spawnToReadyMs": 1752,
+        "requestToReadyMs": 1754,
         "probeCaseName": "cat-eof",
         "ok": true
       }
     ]
   },
   "source": {
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "note": "Computed over FINGERPRINT_PATHS by scripts/check-verification-evidence.mjs on the checked-out CI sources at evidence build time."
   },
   "limitations": [
@@ -84,12 +84,12 @@
   "instrumentationCaveat": "This binary is built with VITE_TERMINAL_SMOKE_BUILD=1, which compiles the smoke and input-probe entry points and the experiments nav item into the frontend. A shipping build omits all of them, so these numbers describe a slightly larger bundle than a user receives and are a conservative upper bound.",
   "provenance": {
     "source": "github-actions",
-    "runId": "45781008070",
+    "runId": "46266359538",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "1a04e2a8f3f7d364c4a73ba99579d937a9611cd3",
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"
