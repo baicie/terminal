@@ -16,6 +16,8 @@
  * So the conversion is explicit here and asserted directly.
  */
 
+import { useRef } from 'react'
+
 /** The shipped backoff, mirrored from `resolveReconnectPolicy`'s fallback. */
 export const DEFAULT_RECONNECT_BASE_DELAY_MS = 500
 /** The shipped attempt count, mirrored from `resolveReconnectPolicy`'s fallback. */
@@ -67,4 +69,65 @@ export function applyReconnectPatch<T extends object>(
     else next[key] = patch[key]
   }
   return next
+}
+
+/**
+ * The settings page's reconnect draft state: apply a patch, and remember what was cleared.
+ *
+ * ## Why this is a hook and not four lines in the page
+ *
+ * The page was at its 300-line limit, and this state has a rule worth stating on its own:
+ * a cleared field means "remove the key so the shipped default applies", and a merge over
+ * the stored row cannot express that. The removal therefore has to be remembered from the
+ * moment the user clears the field until the save — two events that a plain `useState`
+ * cannot connect.
+ */
+export function useReconnectDraft<TSettings extends object>(
+  setSettings: (update: (current: TSettings | null) => TSettings | null) => void,
+): {
+  apply: (patch: Partial<Record<ReconnectKey, number>>, cleared?: readonly string[]) => void
+  removedKeys: () => string[]
+  resetRemoved: () => void
+} {
+  const removed = useRef<Set<string>>(new Set())
+  return {
+    apply(patch, cleared = []) {
+      for (const key of cleared) removed.current.add(key)
+      for (const [key, value] of Object.entries(patch)) {
+        if (value !== undefined) removed.current.delete(key)
+      }
+      setSettings(current =>
+        current === null ? current : applyReconnectPatch(current, patch),
+      )
+    },
+    removedKeys() {
+      return [...removed.current]
+    },
+    resetRemoved() {
+      removed.current.clear()
+    },
+  }
+}
+
+/** Keys whose absence means "use the shipped default". */
+export const CONNECTION_DEFAULTS_KEYS = [
+  'reconnectBaseDelayMs',
+  'reconnectMaxAttempts',
+] as const
+
+/**
+ * The `removeKeys` a reconnect save needs.
+ *
+ * Two independent sources, because one of them was measured not to fire on the real
+ * WebView while the same code passes in jsdom: the explicit cleared-key events, and the
+ * draft simply no longer holding the key. Either is sufficient.
+ */
+export function reconnectRemoveKeys(
+  settings: object,
+  removedKeys: readonly string[],
+): string[] {
+  const record = settings as Record<string, unknown>
+  return CONNECTION_DEFAULTS_KEYS.filter(
+    key => removedKeys.includes(key) || record[key] === undefined,
+  )
 }

@@ -22,9 +22,12 @@ import SettingsView from './index'
 
 const mocks = vi.hoisted(() => ({
   getAppSettings: vi.fn<() => Promise<Record<string, unknown>>>(),
-  saveAppSettings: vi.fn<(settings: Record<string, unknown>) => Promise<void>>(
-    async () => undefined,
-  ),
+  saveAppSettings: vi.fn<
+    (
+      settings: Record<string, unknown>,
+      options?: { removeKeys?: readonly string[] },
+    ) => Promise<void>
+  >(async () => undefined),
   applyReconnectSettings: vi.fn<(settings: Record<string, unknown>) => void>(),
 }))
 
@@ -148,8 +151,17 @@ describe('DDQ16 — reconnect settings are editable from the GUI', () => {
     fireEvent.click(screen.getByRole('button', { name: en['common.save'] }))
 
     await waitFor(() => expect(mocks.saveAppSettings).toHaveBeenCalledTimes(1))
-    const saved = mocks.saveAppSettings.mock.calls[0][0]
+    const [saved, options] = mocks.saveAppSettings.mock.calls[0]
+    /*
+     * ## A merge cannot express removal — measured through the GUI
+     *
+     * The draft drops the key, but `saveAppSettings` merges over the stored row, so the
+     * absence alone puts the old value back. The spec for this panel caught it on a real
+     * build: the field was emptied, Save was clicked, and the row still held the number.
+     * The key has to be named as a removal.
+     */
     expect('reconnectMaxAttempts' in saved).toBe(false)
+    expect(options?.removeKeys).toEqual(['reconnectMaxAttempts'])
     // The other field was not touched, so it stays.
     expect(saved.reconnectBaseDelayMs).toBe(800)
   })

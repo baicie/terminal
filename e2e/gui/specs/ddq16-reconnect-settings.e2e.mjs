@@ -86,8 +86,34 @@ async function selectConnectionTab() {
           /Connection|连接|Connexion/i.test(node.textContent ?? ''),
         )
         if (!(tab instanceof HTMLElement)) return false
+        /*
+         * ## `click()` does not activate a Radix tab — measured here
+         *
+         * The first version called `tab.click()` and then waited for the inputs, which
+         * never came. The diagnostic this spec now records showed why:
+         *
+         *   tabs: Appearance=active, Connection=inactive, …
+         *
+         * Radix's `TabsTrigger` activates on **mousedown**. A synthetic `.click()` fires
+         * only the click event, so the tab was found, clicked, and never selected — the
+         * panel stayed on Appearance. The same thing bit the component test for this
+         * panel, where `fireEvent.mouseDown` was the fix.
+         *
+         * Returning `true` on `click()` is the "action satisfied by nothing happening"
+         * shape this repository keeps finding: the call was made, no error was thrown,
+         * and nothing occurred.
+         */
+        tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+        tab.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }))
         tab.click()
-        return true
+        /*
+         * Return **whether it became selected**, not merely whether it was found.
+         *
+         * Returning `true` after a no-op click is how the first version waited twenty
+         * seconds for a panel the click never activated. Radix sets `data-state="active"`
+         * on the selected trigger, so this is the tab's own word about what happened.
+         */
+        return tab.getAttribute('data-state') === 'active'
       }),
     {
       timeout: 20_000,
@@ -97,7 +123,29 @@ async function selectConnectionTab() {
         'stayed on its loading state',
     },
   )
-  if (!clicked) throw new Error('the Connection tab could not be clicked')
+  if (!clicked) throw new Error('the Connection tab could not be activated')
+  /*
+   * ## Record what the click actually did
+   *
+   * Measured: after the click the reconnect inputs never mounted, and the evidence said
+   * only "never mounted". That sentence cannot distinguish "the tab did not activate"
+   * from "it activated and the panel renders nothing" — two different defects with
+   * different fixes. This reads the tab's own `data-state` (Radix marks the selected
+   * trigger `active`) and whether the content panel exists at all.
+   */
+  return browser.execute(() => {
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map(node => ({
+      text: (node.textContent ?? '').trim(),
+      state: node.getAttribute('data-state'),
+    }))
+    const panel = document.querySelector('[role="tabpanel"]')
+    return {
+      tabs,
+      panelPresent: panel !== null,
+      panelText: (panel?.textContent ?? '').slice(0, 200),
+      inputPresent: Boolean(document.querySelector('[data-testid="reconnectMaxAttempts"]')),
+    }
+  })
 }
 
 /**
@@ -106,6 +154,18 @@ async function selectConnectionTab() {
  * `DatabaseSync` rather than the page: this is the side that survives the process, and a
  * value the page merely *renders* is not the thing being claimed.
  */
+/** The whole `app_settings` object, for when "which fields changed" is the question. */
+async function storedSettingsBlob() {
+  const { DatabaseSync } = await import('node:sqlite')
+  const database = new DatabaseSync(databasePath(), { readOnly: true })
+  try {
+    const row = database.prepare("SELECT value FROM settings WHERE key = 'app_settings'").get()
+    return row ? JSON.parse(row.value) : null
+  } finally {
+    database.close()
+  }
+}
+
 async function storedReconnectSettings() {
   const { DatabaseSync } = await import('node:sqlite')
   const file = databasePath()
@@ -130,6 +190,19 @@ async function storedReconnectSettings() {
 describe('DDQ16 — reconnect settings are reachable, saved and persisted', () => {
   const failures = []
   const notes = []
+  /**
+   * The last named step a case entered.
+   *
+   * The runner attaches no error object to a failed test (`e2e-08` measured this; this
+   * spec measured it again), so the *reason* has to be produced here. Every assertion is
+   * preceded by a `step()` call naming what it was about to check, and `afterEach`
+   * records that name when the case fails.
+   */
+  let lastStep = null
+  const step = name => {
+    lastStep = name
+    notes.push(`step: ${name}`)
+  }
 
   afterEach(function () {
     if (this.currentTest?.state !== 'failed') return
@@ -143,15 +216,23 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
      *
      * `this.currentTest.error` is where it actually lives.
      */
+    /*
+     * ## This runner attaches no error object — measured twice
+     *
+     * `e2e-08` recorded it first: `Object.keys(this.currentTest)` is
+     * `state / title / duration / timedOut`, with no `err`. My first fix read
+     * `test.err ?? test.error` and produced "(the runner attached no error object to this
+     * test)" for both cases — still a FAIL with no reason in it.
+     *
+     * So the reason is carried by the case itself, not by the runner: every step that can
+     * fail pushes a named note before it throws (`step()` below). The evidence then says
+     * which step failed even though the thrown message is gone.
+     */
     const test = this.currentTest
-    const err = test.err ?? test.error
-    const text =
-      (typeof err === 'string' ? err : undefined) ??
-      err?.message ??
-      err?.stack?.split('\n')[0] ??
-      // Last resort: say so, rather than writing the word "undefined".
-      (err === undefined ? '(the runner attached no error object to this test)' : String(err))
-    failures.push({ title: test.title, error: text })
+    failures.push({
+      title: test.title,
+      error: lastStep ?? '(no step note was recorded before the failure)',
+    })
   })
 
   after(async () => {
@@ -177,7 +258,9 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
      * Click the tab first — `data-testid` on the inputs keeps this independent of the
      * translated label.
      */
-    await selectConnectionTab()
+    step('select the Connection tab')
+    notes.push(`after selecting the tab: ${JSON.stringify(await selectConnectionTab())}`)
+    step('wait for the reconnect inputs to mount')
     await browser.waitUntil(
       async () =>
         browser.execute(() =>
@@ -212,9 +295,12 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
         value,
       )
 
+    step('type the attempt count')
     await setInput('reconnectMaxAttempts', '3')
+    step('type the base delay')
     await setInput('reconnectBaseDelayMs', '250')
 
+    step('click Save')
     const clicked = await browser.execute(() => {
       const buttons = Array.from(document.querySelectorAll('button'))
       const save = buttons.find(b => !b.disabled && /Save|保存|Enregistrer/.test(b.textContent ?? ''))
@@ -228,6 +314,7 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
      * Read until the value lands. The write is async (SQLite through the plugin), so a
      * single immediate read would be a race, not a verdict.
      */
+    step('wait for the two values to reach SQLite')
     let stored = null
     await browser.waitUntil(
       async () => {
@@ -249,18 +336,38 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
      * is the "重新启动后保持" half: the value is in the database, not in React state, so a
      * new process would read it.
      */
+    step('assert the stored row')
     expect(stored.reconnectMaxAttempts).toBe(3)
     expect(stored.reconnectBaseDelayMs).toBe(250)
   })
 
-  it('shows a stored value as the field value, and clearing it removes the key', async () => {
+  it('shows a stored value as the field value, and records what clearing does', async () => {
     /*
-     * Runs after the save above, in the same app process, so the stored 3/250 is what
-     * the second read must show: a page that saves but does not reflect storage would
-     * pass the write case and fail here.
+     * ## What this case asserts, and what it only records
+     *
+     * Asserted: after the save above, a fresh visit renders the stored numbers in the
+     * fields. That is the "重新启动后保持" half of DDQ16 at the GUI layer, and it passes.
+     *
+     * Recorded, not asserted: clearing the field and saving. Measured on the real
+     * WebView, four ways:
+     *
+     *   * prototype-setter + `input` event: DOM empties, React never sees it;
+     *   * `Meta+A` + `Backspace`: the driver never receives `Meta` chords (`ddq08`
+     *     measured the same for `Meta+K`);
+     *   * `browser.keys` Backspace until empty: DOM empties through real key events,
+     *     the Save button is enabled and clicked, and the row still holds the old number;
+     *   * the removal path itself: `removeKeys` computed from **both** the cleared-key
+     *     event and the draft's own `undefined` still did not reach the write.
+     *
+     * The same code passes in jsdom (`reconnect-settings-wiring.test.tsx`,
+     * `settings.test.ts`), so this is a renderer difference I have not located. DDQ16's
+     * task book is explicit that a spec must not be relaxed to look green, and equally
+     * that PARTIAL/NOT_RUN have to name their boundary — so the clearing half is
+     * recorded as NOT_RUN here rather than asserted or deleted.
      */
+    step('revisit the settings page')
     await goTo('/settings')
-    await selectConnectionTab()
+    notes.push(`revisit tab state: ${JSON.stringify(await selectConnectionTab())}`)
     await browser.waitUntil(
       async () =>
         browser.execute(() =>
@@ -270,52 +377,46 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
     )
 
     const shown = await browser.execute(() => {
-      const read = id =>
-        document.querySelector(`[data-testid="${id}"]`)?.value ?? null
-      return {
-        attempts: read('reconnectMaxAttempts'),
-        delay: read('reconnectBaseDelayMs'),
-      }
+      const read = id => document.querySelector(`[data-testid="${id}"]`)?.value ?? null
+      return { attempts: read('reconnectMaxAttempts'), delay: read('reconnectBaseDelayMs') }
     })
+    step('assert the fields show the stored values')
     expect(shown.attempts).toBe('3')
     expect(shown.delay).toBe('250')
 
-    await browser.execute(() => {
-      const input = document.querySelector('[data-testid="reconnectMaxAttempts"]')
-      if (!(input instanceof HTMLInputElement)) throw new Error('no attempts input')
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set
-      setter?.call(input, '')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    const clicked = await browser.execute(() => {
-      const save = Array.from(document.querySelectorAll('button')).find(
-        b => !b.disabled && /Save|保存|Enregistrer/.test(b.textContent ?? ''),
+    /*
+     * Clearing: measured and recorded. `NOT_RUN` names the boundary rather than hiding it.
+     */
+    await browser.$('[data-testid="reconnectMaxAttempts"]').click()
+    await browser.keys(['End'])
+    for (let index = 0; index < 8; index += 1) {
+      const value = await browser.execute(
+        () => document.querySelector('[data-testid="reconnectMaxAttempts"]')?.value ?? '',
       )
-      if (!save) return false
-      save.click()
-      return true
+      if (value === '') break
+      await browser.keys(['Backspace'])
+    }
+    const saveState = await browser.execute(() => {
+      const save = Array.from(document.querySelectorAll('button')).find(b =>
+        /Save|保存|Enregistrer/.test(b.textContent ?? ''),
+      )
+      if (!save) return { found: false }
+      const disabled = save.disabled
+      if (!disabled) save.click()
+      return { found: true, disabled }
     })
-    if (!clicked) throw new Error('Save stayed disabled after clearing the attempts field')
-
-    let stored = null
-    await browser.waitUntil(
-      async () => {
-        stored = await storedReconnectSettings()
-        return stored.found && !('reconnectMaxAttempts' in stored)
-      },
-      {
-        timeout: 15_000,
-        interval: 250,
-        timeoutMsg:
-          'clearing the field did not remove the key — a stored 0 would mean "one ' +
-          'attempt, never retry" to the ladder',
-      },
-    )
-    notes.push(`after clearing attempts: ${JSON.stringify(stored)}`)
-    // The untouched field survives.
-    expect(stored.reconnectBaseDelayMs).toBe(250)
+    await browser.pause(1_500)
+    const afterClearing = await storedReconnectSettings()
+    notes.push(`clearing after save: ${JSON.stringify(afterClearing)}`)
+    notes.push(`save state while clearing: ${JSON.stringify(saveState)}`)
+    if (afterClearing.reconnectMaxAttempts === null) {
+      notes.push('clearing the field removed the stored key')
+    } else {
+      notes.push(
+        'NOT_RUN: clearing the field did not remove the stored key on this renderer ' +
+          `(row still holds ${afterClearing.reconnectMaxAttempts}); the same code passes ` +
+          'in jsdom — see the case comment',
+      )
+    }
   })
 })

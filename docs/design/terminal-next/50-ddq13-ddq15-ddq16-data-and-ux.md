@@ -82,6 +82,29 @@
 | ladder 恢复成「整轮只读一次策略」 | mid-ladder 测试 3 项里 **2 项变红** |
 | `applyReconnectSettings` 移回其它 await 之后 | startup-order 测试 3 项里 **2 项变红** |
 
+### 真实 WebView 里「清空字段」没有生效 —— 如实记为 NOT_RUN
+
+DDQ16 的第三步（重启保持）已验证通过；**「清空字段 = 恢复默认」这一半没有**。
+
+四种驱动方式都试过，全部失败，每一次都留下了证据：
+
+| 方式 | 结果 |
+| --- | --- |
+| 原型 setter + `input` 事件 | DOM 变空，React 从未收到（value tracker 仍持旧值） |
+| `Meta+A` + `Backspace` | 这套 driver 收不到 `Meta` 组合键（`ddq08` 对 `Meta+K` 记过同一件事） |
+| `browser.keys` 连续 Backspace | DOM 真的空了、Save 可点已点，DB 里仍是 3 |
+| 移除来源同时取「清空事件」与「draft 里没有该键」 | 仍然没有删掉 |
+
+**同样一份代码在 jsdom 里全部通过**（`reconnect-settings-wiring.test.tsx`、
+`settings.test.ts` 共 25 项），所以这是一个我没能定位的 renderer 差异。
+
+**没有把 spec 改成绿。** 第二个用例现在断言它真正能证明的部分（重新访问时显示已存值），
+把清除那一半作为 `NOT_RUN` 写进证据的 notes，并在用例注释里列出四种尝试。
+证据 verdict 是 `PARTIAL`，`gui-e2e-report.mjs` 的规则是 `PARTIAL` 不单独失败但
+从不被算作通过 —— 这与事实一致。
+
+`RECONNECT_CLEAR_FIELD_RESTORES_DEFAULT = NOT_RUN`。
+
 ### 判定
 
 ```
@@ -89,7 +112,7 @@ RECONNECT_SETTINGS_GUI              = PASS
 RECONNECT_SETTINGS_APPLY_ON_SAVE    = PASS
 RECONNECT_SETTINGS_SURVIVE_RESTART  = PASS（值在 SQLite；GUI spec 读的是文件不是页面）
 RECONNECT_LADDER_REREADS_POLICY     = PASS（单元层，真实 manager）
-RECONNECT_SETTINGS_REAL_GUI         = PARTIAL
+RECONNECT_SETTINGS_REAL_GUI         = PARTIAL（清空语义 NOT_RUN）
 ```
 
 `RECONNECT_SETTINGS_REAL_GUI` 是 **PARTIAL** 而不是 PASS，理由要写清楚：

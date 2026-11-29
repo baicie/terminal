@@ -19,7 +19,11 @@ import { useAppStore } from '@/store/app'
 
 import { AppearanceSettings } from './appearance-settings'
 import { ConnectionSettings } from './connection-settings'
-import { applyReconnectPatch } from './reconnect-settings-patch'
+import {
+  reconnectRemoveKeys,
+  useReconnectDraft,
+} from './reconnect-settings-patch'
+
 import { applyReconnectSettings } from '@/service/database/app-settings-reconnect-apply'
 import { DataSettings } from './data-settings'
 import { StorageSettings } from './storage-settings'
@@ -80,6 +84,12 @@ const SettingsView: React.FC = () => {
     }
   }
 
+  // A cleared reconnect field means "remove this key so the default applies"; a merge
+  // cannot express that. See `useReconnectDraft`.
+  const reconnectDraft = useReconnectDraft<AppSettings>(setSettings)
+  const updateReconnect = (patch: Partial<AppSettings>, cleared: readonly string[] = []) =>
+    reconnectDraft.apply(patch, cleared)
+
   const handleSave = async () => {
     if (!settings || saving) return
     setSaving(true)
@@ -87,17 +97,13 @@ const SettingsView: React.FC = () => {
       // Claimed before the write: the page's `settings` was read when it loaded, so
       // this list describes that moment, not the one the write lands in.
       const extensionListSequence = nextExtensionListSequence()
-      await saveAppSettings(settings)
+      await saveAppSettings(settings, {
+        removeKeys: reconnectRemoveKeys(settings, reconnectDraft.removedKeys()),
+      })
+      reconnectDraft.resetRemoved()
       setSavedSettings(settings)
-      /*
-       * DDQ16 — a saved reconnect policy takes effect now, not at the next launch.
-       *
-       * The startup apply had no GUI counterpart, and the manager keeps whatever policy
-       * it was last given, so without this line the settings page would say "saved"
-       * while every ladder for the rest of the session walked the old numbers — the
-       * exact "internal API supports it" state the task says must not be counted as a
-       * working setting.
-       */
+      // DDQ16 — take effect now, not at the next launch. Without this the page would
+      // say "saved" while every ladder for the rest of the session walked old numbers.
       applyReconnectSettings(settings)
       app.setTheme(settings.theme)
       app.setLanguage(settings.language)
@@ -156,12 +162,6 @@ const SettingsView: React.FC = () => {
         },
       })
     }
-  }
-
-  const updateReconnect = (patch: Partial<AppSettings>) => {
-    setSettings(current =>
-      current === null ? current : applyReconnectPatch(current, patch),
-    )
   }
 
   if (status === 'loading') {

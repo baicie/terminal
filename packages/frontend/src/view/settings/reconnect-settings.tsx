@@ -41,7 +41,21 @@ import {
 
 interface ReconnectSettingsProps {
   settings: AppSettings
-  onChange: (patch: Partial<AppSettings>) => void
+  /**
+   * Apply a change, and say which keys the user *cleared*.
+   *
+   * ## Why the cleared keys are reported rather than inferred from `undefined`
+   *
+   * "Absent means use the shipped default" is real storage semantics, and a merge cannot
+   * express it. The settings page inferred removal from `settings[key] === undefined`,
+   * and the real GUI did not honour it — the field emptied, Save was clicked, and the row
+   * kept the old number. The same code passes in jsdom, so the inference rests on a
+   * difference between the two environments rather than on a stated fact.
+   *
+   * Reporting the cleared key at the moment the user clears it removes that dependency
+   * entirely: this is an event, not a state to be re-derived later.
+   */
+  onChange: (patch: Partial<AppSettings>, cleared: readonly string[]) => void
 }
 
 /**
@@ -81,6 +95,15 @@ export const ReconnectSettings: React.FC<ReconnectSettingsProps> = ({
   settings,
   onChange,
 }) => {
+  const change = (
+    key: 'reconnectMaxAttempts' | 'reconnectBaseDelayMs',
+    value: number | undefined,
+  ) => {
+    onChange(
+      reconnectSettingsPatch(key, value) as Partial<AppSettings>,
+      value === undefined ? [key] : [],
+    )
+  }
   const { t } = useTranslation()
   return (
     <div className="space-y-4">
@@ -98,11 +121,7 @@ export const ReconnectSettings: React.FC<ReconnectSettingsProps> = ({
         })}
         value={settings.reconnectMaxAttempts}
         placeholder={DEFAULT_RECONNECT_MAX_ATTEMPTS}
-        onValue={value =>
-          onChange(
-            reconnectSettingsPatch('reconnectMaxAttempts', value) as Partial<AppSettings>,
-          )
-        }
+        onValue={value => change('reconnectMaxAttempts', value)}
       />
       <Separator />
       <ReconnectField
@@ -113,11 +132,7 @@ export const ReconnectSettings: React.FC<ReconnectSettingsProps> = ({
         })}
         value={settings.reconnectBaseDelayMs}
         placeholder={DEFAULT_RECONNECT_BASE_DELAY_MS}
-        onValue={value =>
-          onChange(
-            reconnectSettingsPatch('reconnectBaseDelayMs', value) as Partial<AppSettings>,
-          )
-        }
+        onValue={value => change('reconnectBaseDelayMs', value)}
       />
     </div>
   )

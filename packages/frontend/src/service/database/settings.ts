@@ -89,10 +89,37 @@ export async function getAppSettings(): Promise<AppSettings> {
   return migrated
 }
 
+/**
+ * Persist a settings patch, merged over the current row.
+ *
+ * ## Why an explicit `undefined` deletes the key
+ *
+ * A plain `{...current, ...settings}` cannot express removal: a key the caller left out
+ * keeps the stored value, and — because `JSON.stringify` drops `undefined` — a key passed
+ * as `undefined` *also* keeps it. Measured through the GUI: clearing the reconnect
+ * attempt field wrote `{reconnectMaxAttempts: undefined}` into the draft, the merge put
+ * the old number back, and the field the user had just emptied came back after a reload.
+ *
+ * The reconnect settings are the case that made this matter: absent means "use the shipped
+ * default", which is a real, different state from `5`. So a key present with value
+ * `undefined` is treated as a removal, and the key is deleted after the merge.
+ *
+ * Callers that never pass `undefined` see exactly the previous behaviour.
+ */
 export async function saveAppSettings(
   settings: Partial<AppSettings>,
+  options: { removeKeys?: readonly string[] } = {},
 ): Promise<void> {
   const current = await getAppSettings()
-  const merged = { ...current, ...settings }
+  const merged: Record<string, unknown> = { ...current, ...settings }
+  /*
+   * Removals are named explicitly rather than inferred from `undefined`.
+   *
+   * Inferring would be shorter and wrong: this function is called with a whole
+   * `AppSettings` row, and several of its fields are optional, so an absent optional
+   * field is indistinguishable from one the caller wants gone. A caller that means
+   * "remove this key" says so.
+   */
+  for (const key of options.removeKeys ?? []) delete merged[key]
   await setSetting('app_settings', merged)
 }
