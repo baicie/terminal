@@ -112,8 +112,8 @@ const GROUP_INSERT: &str = "INSERT INTO groups (id, name, parent_id, color, inhe
 const GROUP_UPDATE: &str = "UPDATE groups SET name = ?, parent_id = ?, color = ?, inherit_settings = ?, settings = ?, \"order\" = ? WHERE id = ?";
 
 const HOST_EXISTS: &str = "SELECT id FROM hosts WHERE id = ?";
-const HOST_INSERT: &str = "INSERT INTO hosts (id, name, hostname, port, username, auth_type, password, private_key, certificate, credential_ref, group_id, is_favorite, color, tags, port_forwards, startup_command, environment, jump_host_id, jump_host_auth_type, agent_forwarding, shell_integration, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-const HOST_UPDATE: &str = "UPDATE hosts SET name = ?, hostname = ?, port = ?, username = ?, auth_type = ?, password = NULL, private_key = NULL, certificate = ?, credential_ref = COALESCE(?, credential_ref), group_id = ?, is_favorite = ?, color = ?, tags = ?, port_forwards = ?, startup_command = ?, environment = ?, jump_host_id = ?, jump_host_auth_type = ?, agent_forwarding = ?, shell_integration = ?, updated_at = ? WHERE id = ?";
+const HOST_INSERT: &str = "INSERT INTO hosts (id, name, hostname, port, username, auth_type, password, private_key, certificate, credential_ref, group_id, is_favorite, color, tags, port_forwards, startup_command, environment, jump_host_id, jump_host_auth_type, agent_forwarding, shell_integration, identity_file_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const HOST_UPDATE: &str = "UPDATE hosts SET name = ?, hostname = ?, port = ?, username = ?, auth_type = ?, password = NULL, private_key = NULL, certificate = ?, credential_ref = COALESCE(?, credential_ref), group_id = ?, is_favorite = ?, color = ?, tags = ?, port_forwards = ?, startup_command = ?, environment = ?, jump_host_id = ?, jump_host_auth_type = ?, agent_forwarding = ?, shell_integration = ?, identity_file_path = COALESCE(?, identity_file_path), updated_at = ? WHERE id = ?";
 
 const SNIPPET_PACKAGE_EXISTS: &str = "SELECT id FROM snippet_packages WHERE id = ?";
 const SNIPPET_PACKAGE_INSERT: &str =
@@ -364,6 +364,10 @@ fn host_plan(row: &super::payload::HostRow, now: i64) -> Upsert {
             arg(row.jump_host_auth_type.as_ref()),
             agent_forwarding(row.agent_forwarding.as_ref()),
             shell_integration(row.shell_integration.as_ref()),
+            // DDQ15 — a path, never material. COALESCE in the UPDATE keeps a target's
+            // own resolved path when the file carries none, the same rule
+            // `credential_ref` follows.
+            arg(row.identity_file_path.as_ref()),
         ]
     };
     let mut insert_args = vec![arg(row.id.as_ref())];

@@ -10,7 +10,8 @@
 
 ### 1.1 切换前（一次性）
 
-1. **备份 Terminal 的数据库**：设置 → 存储 → 导出。确认导出文件里**不含**密码或私钥
+1. **备份 Terminal 的数据库**：设置 → 数据 → 完整备份（数据库快照 + Vault）。
+   同一页也提供 JSON 导出用于迁移主机清单，但导出文件**不含**密码或私钥，也不含 Vault
    （文件应是 JSON，搜索 `"password"` 与 `BEGIN` 应无匹配）。
 2. **记录当前主机清单**：Hosts 页面截图或复制列表，作为对照组。
 3. **不要在两边同时编辑同一台主机**。Terminal 与 Tabby 各自维护主机数据，
@@ -33,31 +34,61 @@
 
 ## 2. 备份与恢复
 
-### 2.1 需要备份的三样东西
+### 2.1 备份什么，以及为什么
 
-| 项 | 位置 | 说明 |
+**优先用应用内的「立即备份」**：设置 → 数据 → 完整备份。它调用
+`backup_database_now`，在同一把跨进程恢复锁下：
+
+1. 用 `VACUUM INTO` 生成本地数据库快照并**读回校验**（integrity_check、逐表列清单、
+   逐表行数），写入 `…/backups/manual-<epoch-ms>.db`，权限 `0600`；
+2. 快照校验通过后，把 `vault.json` 复制到 `manual-<epoch-ms>.vault.json`。
+
+两者要么一起成功，要么这次备份算失败。面板会显示两个文件的实际路径、表数与行数，
+以及**是否带上了 Vault** —— 没有 Vault 的配置会明确写 "no vault on this profile"。
+
+| 项 | 位置 | 完整备份是否覆盖 |
 | --- | --- | --- |
-| 主机与设置 | `terminal.db`（应用数据目录） | 明文，不含秘密 |
-| Vault | `vault.json`（同目录） | 加密，密码不在其中 |
-| 已知主机指纹 | `terminal.db` 的 `known_hosts` 表 | 丢失后首次连接需重新信任 |
+| 主机、分组、片段、设置、布局、SSH Key 元数据、已知主机 | `terminal.db` | ✅ 整份快照 |
+| 连接记录（`connection_logs`）、`command_history`、`port_forward_rules` | `terminal.db` | ✅ 整份快照 |
+| Vault 密文 | `vault.json`（`dirs::config_dir()/terminal/`） | ✅ 与快照配对复制 |
 
-### 2.2 备份步骤
+### 2.2 为什么不能手工只复制 `terminal.db`
+
+**这条以前写错了，会丢数据。** 三件事实：
+
+1. **WAL**：应用运行时 `terminal.db` 旁边有 `terminal.db-wal`。已提交但尚未
+   checkpoint 的事务只存在于 WAL 中 —— 只复制主文件得到的是一份**缺最近写入**的库。
+   正确做法只有 `VACUUM INTO`（应用内备份走的就是它），或在应用完全退出后
+   复制主文件 + `-wal` + `-shm` 三个文件。
+2. **两个目录**：`vault.json` **不在** `terminal.db` 所在目录。
+   `terminal.db` 在 `app_config_dir()/com.baicie.termius/`，
+   `vault.json` 在 `dirs::config_dir()/terminal/`。macOS 上两者恰好同一目录，
+   Linux 与 Windows 上不是。按「同目录」去复制，在 Linux/Windows 上只会拿到数据库。
+3. **JSON 导出不是备份**：设置 → 数据 里的 JSON 导出是**可移植子集**，
+   它不含 Vault、不含连接记录、也不含任何明文秘密。它能迁移主机清单，
+   但**不能**恢复一台主机的登录能力。
+
+### 2.3 手工备份（应用内备份不可用时）
 
 ```
-设置 → 存储 → 导出          （主机/片段/工作区，不含秘密）
-应用数据目录 → 复制 terminal.db 与 vault.json
+1. 完全退出应用（确认没有进程持有 terminal.db）
+2. 复制以下全部三个文件（缺一不可）：
+     terminal.db
+     terminal.db-wal      若存在
+     terminal.db-shm      若存在
+3. 单独复制 vault.json（在 config 目录，不在上面那个目录）
+4. 记下两个路径 —— 恢复时需要放回**各自原来的位置**
 ```
 
-**两者必须一起备份。** 只备份 `terminal.db` 会得到「有引用但没有秘密」的主机 ——
-恢复后每台主机都提示需要重新输入凭据。
-
-### 2.3 恢复步骤
+### 2.4 恢复步骤
 
 1. 关闭应用（确保没有进程持有文件锁）；
-2. 把 `terminal.db` 与 `vault.json` 放回数据目录；
-3. 启动应用 —— `db_recovery` 会检测迁移标记，若有部分迁移会自动恢复快照；
-4. 用原 Vault 主密码解锁；
-5. 验证：任选一台主机连接，确认无需重输凭据。
+2. 把 `terminal.db`（以及备份时的 `-wal`/`-shm`）放回应用数据目录；
+3. 把 `vault.json` 放回 **config 目录的 `terminal/` 子目录**（不是应用数据目录）；
+4. 启动应用 —— `db_recovery` 会检测迁移标记，若有部分迁移会自动恢复快照；
+5. 用**备份时那台机器的** Vault 主密码解锁（Vault 用本机主密钥派生，
+   换机/换 profile 后旧密文无法解开，这是设计如此）；
+6. 验证：任选一台主机连接，确认无需重输凭据。
 
 ### 2.4 恢复后必须验证的四件事
 

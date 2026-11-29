@@ -40,6 +40,7 @@ const TABLES: &[(&str, &[&str])] = &[
             "jump_host_auth_type",
             "agent_forwarding",
             "shell_integration",
+            "identity_file_path",
             "created_at",
             "updated_at",
         ],
@@ -117,7 +118,7 @@ const TABLES: &[(&str, &[&str])] = &[
 /// The application schema, plus a deferred foreign key on workspace_layouts so
 /// a real COMMIT can fail after every statement succeeded.
 const SCHEMA: &[&str] = &[
-    "CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, hostname TEXT NOT NULL, port INTEGER DEFAULT 22, username TEXT NOT NULL, auth_type TEXT DEFAULT 'password', password TEXT, private_key TEXT, certificate TEXT, credential_ref TEXT, group_id TEXT, is_favorite INTEGER DEFAULT 0, color TEXT, tags TEXT, port_forwards TEXT, startup_command TEXT, environment TEXT, jump_host_id TEXT, jump_host_auth_type TEXT, agent_forwarding INTEGER DEFAULT 0, shell_integration TEXT DEFAULT 'off', created_at INTEGER, updated_at INTEGER)",
+    "CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, hostname TEXT NOT NULL, port INTEGER DEFAULT 22, username TEXT NOT NULL, auth_type TEXT DEFAULT 'password', password TEXT, private_key TEXT, certificate TEXT, credential_ref TEXT, group_id TEXT, is_favorite INTEGER DEFAULT 0, color TEXT, tags TEXT, port_forwards TEXT, startup_command TEXT, environment TEXT, jump_host_id TEXT, jump_host_auth_type TEXT, agent_forwarding INTEGER DEFAULT 0, shell_integration TEXT DEFAULT 'off', identity_file_path TEXT, created_at INTEGER, updated_at INTEGER)",
     "CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT, color TEXT, inherit_settings INTEGER DEFAULT 1, settings TEXT, \"order\" INTEGER DEFAULT 0)",
     "CREATE TABLE IF NOT EXISTS snippets (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, script TEXT NOT NULL, package_id TEXT, tags TEXT, variables TEXT)",
     "CREATE TABLE IF NOT EXISTS snippet_packages (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT)",
@@ -283,7 +284,8 @@ fn full_backup(merge_mode: &str) -> ImportPayload {
             "is_favorite": 1, "color": "#fff", "tags": "[\"prod\"]", "port_forwards": "[]",
             "startup_command": "uptime", "environment": "{}", "jump_host_id": "j1",
             "jump_host_auth_type": "agent", "agent_forwarding": true,
-            "shell_integration": "zsh", "created_at": 100, "updated_at": 200
+            "shell_integration": "zsh", "identity_file_path": "~/.ssh/id_ed25519",
+            "created_at": 100, "updated_at": 200
         }],
         "snippetPackages": [{ "id": "p1", "name": "Package", "description": "pd" }],
         "snippets": [{
@@ -645,7 +647,7 @@ async fn every_column_round_trips_into_its_own_column() {
         row_dump(&pool, "hosts", "id", "h1").await,
         // Phase 10.1: the two secret columns are NULL by construction, and
         // `credential_ref` is NULL because the file's reference is never persisted.
-        "'h1'|'Target'|'target.example'|22|'root'|'key'|NULL|NULL|'cert'|NULL|'g1'|1|'#fff'|'[\"prod\"]'|'[]'|'uptime'|'{}'|'j1'|'agent'|1|'zsh'|100|200"
+        "'h1'|'Target'|'target.example'|22|'root'|'key'|NULL|NULL|'cert'|NULL|'g1'|1|'#fff'|'[\"prod\"]'|'[]'|'uptime'|'{}'|'j1'|'agent'|1|'zsh'|'~/.ssh/id_ed25519'|100|200"
     );
     assert_eq!(
         row_dump(&pool, "groups", "id", "g1").await,
@@ -1401,6 +1403,77 @@ mod credential_preservation {
             Some(r#"{"kinds":["password"],"provider":"vault","version":7}"#),
             "an explicit bound reference must still be applied"
         );
+    }
+
+    #[tokio::test]
+    async fn identity_file_path_survives_an_export_import_round_trip() {
+        /*
+         * DDQ15 — the export used to drop this column, and a host imported from an
+         * `~/.ssh/config` has **no credential and no key material**: the path is its
+         * whole authentication story. After a round trip such a host had neither and
+         * could not connect — and it did not appear in the rebind report either,
+         * because that report is keyed on `credential_ref`.
+         *
+         * The assertion reads the column back from SQLite; "the import reported
+         * success" is not evidence that the value landed.
+         */
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        let with_path = payload(json!({
+            "mergeMode": "merge",
+            "now": 9_000,
+            "hosts": [{
+                "id": "imported-1", "name": "from-config", "hostname": "cfg.example",
+                "port": 22, "username": "me", "auth_type": "key",
+                "identity_file_path": "~/.ssh/id_ed25519"
+            }]
+        }));
+        run_import(&pool, &with_path, BUDGET).await.expect("import");
+
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT identity_file_path FROM hosts WHERE id = 'imported-1'")
+                .fetch_one(&pool)
+                .await
+                .expect("row");
+        assert_eq!(
+            stored.as_deref(),
+            Some("~/.ssh/id_ed25519"),
+            "the imported host lost the only thing that tells it how to authenticate"
+        );
+    }
+
+    #[tokio::test]
+    async fn replace_keeps_a_target_resolved_identity_path_when_the_file_has_none() {
+        /*
+         * The COALESCE rule, mirroring `credential_ref`: a file that carries no path must
+         * not wipe the one this device already resolved. A plain assignment here would
+         * make a replace-import silently un-configure every imported host.
+         */
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        sqlx::query(
+            "INSERT INTO hosts (id, name, hostname, port, username, auth_type, identity_file_path)              VALUES ('h-path', 'local', 'x.example', 22, 'me', 'key', '~/.ssh/local_key')",
+        )
+        .execute(&pool)
+        .await
+        .expect("seed");
+
+        let replacement = payload(json!({
+            "mergeMode": "replace",
+            "now": 9_000,
+            "hosts": [{
+                "id": "h-path", "name": "renamed", "hostname": "x.example", "port": 22,
+                "username": "me", "auth_type": "key"
+            }]
+        }));
+        run_import(&pool, &replacement, BUDGET)
+            .await
+            .expect("replace");
+
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT identity_file_path FROM hosts WHERE id = 'h-path'")
+                .fetch_one(&pool)
+                .await
+                .expect("row");
+        assert_eq!(stored.as_deref(), Some("~/.ssh/local_key"));
     }
 
     #[tokio::test]
