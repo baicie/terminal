@@ -1793,20 +1793,34 @@ async function runWindows(flags) {
   }
 
   /*
-   * The isolation decision comes first and can end the run. `-ExpectedSid` is the
-   * current token's SID: on a disposable VM the runner *is* the one-time user, so a
-   * positive result is "this profile contains nothing but this run's data". The
-   * preflight script's own contract is what decides, not this adapter.
+   * The isolation decision comes first and can end the run.
+   *
+   * ## `-RunnerSid` is not optional, and leaving it out was a real defect
+   *
+   * The classifier refuses with `REFUSED_SHARED_RUNNER_PROFILE` **only** when
+   * `runnerSid` is non-empty and equals the current token's SID
+   * (`windows-isolation-classify.mjs`: `if (runnerSid && currentSid === runnerSid)`).
+   * The first version passed `-ExpectedSid $currentSid` and nothing else, so on a
+   * shared runner the shared-identity check could never fire — the adapter would have
+   * reported "isolated" and gone on to install A and B **into the runner's real
+   * profile**. That is exactly what this harness refuses to do.
+   *
+   * `RunnerSid` is the identity the runner started as. When this process is running as
+   * that same account — the normal case for a hosted runner — both SIDs are the current
+   * one, and the classifier's own rule is what refuses. On a one-time VM or a dedicated
+   * account the caller passes the original runner SID instead, which is a different
+   * value, and the SID comparison then proceeds to the expected-SID check.
    */
   const sid = execFileSync('powershell', [
     '-NoProfile', '-Command',
     '([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value',
   ], { encoding: 'utf8' }).trim()
+  const runnerSid = process.env.UPGRADE_RUNNER_SID || sid
   let isolationExit = 0
   try {
     execFileSync('powershell', [
       '-NoProfile', '-File', path.join(HERE, 'windows-isolation-check.ps1'),
-      '-ExpectedSid', sid, '-OutFile', isolationReport,
+      '-ExpectedSid', sid, '-RunnerSid', runnerSid, '-OutFile', isolationReport,
     ], { encoding: 'utf8', stdio: 'pipe' })
   } catch (error) {
     isolationExit = error.status ?? 1

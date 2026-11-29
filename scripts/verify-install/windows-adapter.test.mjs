@@ -75,6 +75,20 @@ describe('DDQ13 — a shared runner profile can never produce a Windows PASS', (
     assert.match(body, /if\s*\(\s*isolationExit\s*!==\s*0\s*\|\|\s*!isolation\?\.isolated\s*\)/)
   })
 
+  it('passes -RunnerSid, without which the shared-profile refusal cannot fire', () => {
+    /*
+     * Measured in `windows-isolation-classify.mjs`: the shared-runner refusal is
+     *     if (runnerSid && currentSid === runnerSid) return REFUSED_SHARED_RUNNER_PROFILE
+     * A missing `runnerSid` makes that condition false, so on a hosted runner the
+     * adapter would have declared the profile isolated and installed A and B into the
+     * runner's **real** profile. The first version did exactly that: `-ExpectedSid` was
+     * passed, `-RunnerSid` was not.
+     */
+    const body = windowsAdapter()
+    assert.match(body, /'-RunnerSid'\s*,\s*runnerSid/, 'the preflight must receive -RunnerSid')
+    assert.match(body, /const runnerSid = /, 'runnerSid must be derived, not omitted')
+  })
+
   it('writes the isolation report outside the profile it protects', () => {
     /*
      * Measured on the first Windows CI run: the report was written to `work/`, which is
