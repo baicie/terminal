@@ -1,0 +1,327 @@
+# RC Readiness — 验收矩阵与准入判定
+
+**基线：`main = 545d2f4c`（PR #190 合并）。**
+
+本文件的每一条都在区分**实现**与**验收**。TASK 10.1 明确要求不得把
+IMPLEMENTED 等同于验收完成；这张表就是为了让那种混淆无法发生。
+
+层级定义：
+
+| 层 | 含义 |
+| --- | --- |
+| IMPLEMENTED | 代码存在 |
+| UNIT_VERIFIED | 单元测试覆盖其行为，且做过变异验证 |
+| INTEGRATION_VERIFIED | 跨模块/真实 SQLite/真实进程的集成测试 |
+| REAL_GUI_VERIFIED | 真实构建的 Tauri WebView 里由 WebDriver 驱动 |
+| REAL_ENVIRONMENT_VERIFIED | 真实 sshd / 真实安装包 / 真实 runner |
+| PARTIAL | 有真实证据，但覆盖范围有明确缺口 |
+| NOT_RUN | 没有执行过 |
+| FAIL | 执行过且失败 |
+
+---
+
+## 一、本轮修复的三件事（先写结论）
+
+| 问题 | 状态 | 证据 |
+| --- | --- | --- |
+| 三平台 evidence matrix 全红 | 根因定位 + 已修 | A/B 实验见 §二 |
+| 复用门禁空转（只查前端不查 Rust） | 已修 | `run-terminal-smoke.test.mjs` 新增 1 项 + 变异 |
+| 生产产物只有源码扫描 | 已补真实产物的负向验证 | `production-binary-safety.test.mjs` 4 项，真实二进制 |
+
+---
+
+## 二、TASK 01 — Real-machine matrix 失败的根因
+
+### 2.1 A/B 实验（本机真实构建，不是推断）
+
+| 构建 | 命令 | 结果 |
+| --- | --- | --- |
+| A（修复前 workflow） | `VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle` | ❌ 停在 `main.tsx evaluated`，210 s 超时 |
+| B（加 feature，正确语法） | `… --no-bundle -- --features smoke-probe` | ✅ `ok:true`, `roundsCompleted:10`, `resourcesRecovered:true` |
+
+A 与 B 的唯一差异就是 `-- --features smoke-probe`，其余完全相同。
+
+### 2.2 三个独立缺陷
+
+1. **DDQ14 的门控没人跟进**：20 个测试命令移进 `smoke-probe` feature，而
+   **没有任何构建调用点被更新**。前端仍以 `VITE_TERMINAL_SMOKE_BUILD=1`
+   构建，于是它去调不存在的命令，bootstrap 卡在 `main.tsx evaluated`。
+2. **`--features` 位置错误**：写在 `--` **之前**，而 `tauri build` 自己没有这个
+   参数，`--` 之前的参数不会传给 cargo。**我第一版修法就是这样，于是又失败
+   了一次**——这个错误值得单独记：以为加了 feature，实际没加，症状完全相同。
+3. **写下来的命令也是错的**：`build-verification-evidence.mjs` 的注释里记录的
+   就是第 2 条的形式，于是唯一被文档化的命令也无法复现正确构建。
+
+### 2.3 复用门禁是空转的
+
+`assertSmokeInstrumentedBinary` 只检查二进制里的 `*.js` chunk 名，
+**不看 Rust 命令**。因此它在每一个半成品构建上都通过——一个本该抓住
+「前端有、命令无」的门禁，在那个形态上显示绿灯。
+
+实测对照（本机真实产物）：
+
+| 二进制 | `terminal_smoke_config` 出现次数 |
+| --- | --- |
+| smoke debug（`--features smoke-probe`） | **1** |
+| production release（无 feature） | **0** |
+
+现在两侧都检查。
+
+---
+
+## 三、TASK 02 — 构建契约
+
+`scripts/build-contract.mjs` 是唯一配置来源，`pnpm build:tauri` 是唯一入口。
+
+| 模式 | 前端 env | Rust features | 可进发布 |
+| --- | --- | --- | --- |
+| `production` | （无） | `custom-protocol` | ✅ |
+| `smoke-evidence` | `VITE_TERMINAL_SMOKE_BUILD=1` | `smoke-probe,custom-protocol` | ❌ |
+| `gui-e2e` | `VITE_TERMINAL_GUI_E2E=1` | `gui-e2e,custom-protocol` | ❌ |
+
+三条设计决定，各自对应一个已经发生过的故障：
+
+- **`--features` 恒在 `--` 之后** —— 对应 §2.2 第 2 条
+- **`custom-protocol` 显式传入** —— 不依赖 tauri 默认值。缺它时二进制指向
+  `devUrl`、不执行前端，症状与缺探针**完全相同**（这是源码注释里早已记录的
+  另一条历史）
+- **禁止的 env 变量是删除而非不设置** —— 开发者 shell 里残留的
+  `VITE_TERMINAL_GUI_E2E=1` 会通过 `{...base}` 漏进生产构建
+
+### 3.1 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| `--features` 移到 `--` 之前 | 1 红 |
+| 删掉 smoke 模式的 `smoke-probe` | 1 红 |
+
+### 3.2 尚未做（TASK 02 的剩余部分）
+
+| 项 | 状态 |
+| --- | --- |
+| build manifest（sourceCommit / fingerprint / distHash / binarySha256 / toolchain） | **NOT_RUN** |
+| reuse-binary 的 fingerprint 与模式匹配校验 | **NOT_RUN** |
+| preflight 能力探测（启动 / bootstrap / 探针响应） | **NOT_RUN** |
+
+这三项是 TASK 02.3 与 02.4 的要求，本轮只完成了 02.2（契约）与门禁修复。
+**不能因为契约建立了就说 TASK 02 完成。**
+
+---
+
+## 四、TASK 08 — 生产产物安全
+
+对**真实 release 二进制**的负向验证（`production-binary-safety.test.mjs`）：
+
+| 断言 | 结果 |
+| --- | --- |
+| 不含任何 smoke 命令注册名（7 个） | ✅ 0 命中 |
+| 不嵌入 smoke/probe 的 JS/CSS chunk | ✅ 0 命中 |
+| `TERMINAL_SMOKE=1` 启动：应用继续运行，且**不写**指定结果文件 | ✅ 运行 12 s，文件不存在 |
+| **同一检查在 smoke 构建上必须命中**（防止空转） | ✅ 5 命中 |
+
+第 4 条是关键：只对生产二进制跑检查，无法证明检查能抓到任何东西。
+
+### 4.1 安装包与 unsigned-qa
+
+`unsigned-qa` 模式仍产不出安装包：`release.yml` 无条件传
+`TAURI_SIGNING_PRIVATE_KEY`，而 `judgeRelease` 在 unsigned + 有密钥时报错。
+**本轮未改**——它属于发布链路变更，需要单独授权。
+
+---
+
+## 五、TASK 04 — 用户数据恢复
+
+### 5.1 已完成
+
+| 能力 | 层 | 证据 |
+| --- | --- | --- |
+| 备份写 manifest（schemaVersion / 两处 sha256 / appVersion / 表数行数） | INTEGRATION | `user_restore` 9 项 |
+| 恢复预检 `user_backup_inspect`（不碰线上库） | INTEGRATION | 同上 |
+| 恢复执行 `user_backup_restore`（staging + journal + 恢复前快照） | INTEGRATION | 5 项，真实 SQLite |
+| 启动时收敛中断恢复（staged 丢弃 / committing 回滚） | INTEGRATION | 5 项 |
+| vault 与数据库同源、成对替换 | INTEGRATION | 2 项 |
+
+### 5.2 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 跳过数据库校验和 | 1 红 |
+| 跳过路径包含检查 | 1 红 |
+| 跳过恢复前快照 | 1 红 |
+| 跳过 committing 回滚 | 1 红 |
+| 跳过 sidecar 删除 | **1 红（仅直接测试）** |
+
+最后一条要写清楚：我最初写了一个端到端测试，期望「残留 WAL 会把旧行漏进
+恢复后的库」，但删掉 `remove_sidecars` 后它**仍然通过**。原因是
+`checkpoint` 在 staging 之前就清空了 WAL，且 SQLite 会丢弃与新库 header
+不匹配的 `-wal`。所以 `remove_sidecars` 是**纵深防御，不是那个机制**。
+我把它改成直接测函数本身，并在注释里写明这层关系——把防御性代码写成
+端到端测试会描述一个它并不具备的重要性。
+
+### 5.3 判定
+
+```
+USER_BACKUP_COMMAND              = PASS
+BACKUP_MANIFEST                  = PASS
+RESTORE_PREFLIGHT                = PASS
+RESTORE_EXECUTION                = PASS（集成层）
+RESTORE_INTERRUPTED_RECOVERY     = PASS（集成层）
+RESTORE_FROM_USER_BACKUP         = NOT_RUN
+```
+
+`RESTORE_FROM_USER_BACKUP` 仍是 **NOT_RUN**：GUI 入口不存在，TASK 04.7 要求
+的真实 E2E（创建 Host → 备份 → 改 Host → 恢复 → 重启 → 原 Host 存在 →
+真实 SSH）没有跑过。启动收敛有了，用户还点不到。
+
+---
+
+## 六、TASK 05 — 重连设置
+
+| 子项 | 判定 | 依据 |
+| --- | --- | --- |
+| `GUI_WRITE` | PASS | 组件测试 + GUI spec 写入到达 SQLite |
+| `PERSISTENCE` | PASS | 同上，读的是文件不是页面 |
+| `RESTART_PERSISTENCE` | PASS | GUI spec 重新访问显示已存值 |
+| `LIVE_POLICY_APPLICATION` | PASS | 单元层驱动真实 `TerminalSessionManager`，含 ladder 逐级重读 |
+| `REAL_RECONNECT` | **NOT_RUN** | 没有在真实 fixture sshd 上断连并观测重试事件 |
+| `RESET_TO_DEFAULT` | **NOT_RUN** | 见下 |
+
+### 6.1 清空字段：四种驱动方式全部失败，如实记录
+
+| 方式 | 结果 |
+| --- | --- |
+| 原型 setter + `input` 事件 | DOM 变空，React 的 value tracker 仍持旧值，`onChange` 不触发 |
+| `Meta+A` + `Backspace` | 这套 driver 收不到 `Meta` 组合键（`ddq08` 对 `Meta+K` 记过同一件事） |
+| `browser.keys` 连续 Backspace | DOM 真的空了、Save 可点已点，SQLite 里仍是旧值 |
+| 同时取「清空事件」与「draft 里没有该键」两种移除来源 | 仍然没删掉 |
+
+**同样代码在 jsdom 全过**（25 项）。这是一个未定位的 renderer 差异。
+
+没有把 spec 改成绿：第二个用例只断言它能证明的部分（重新访问显示已存值），
+清除那一半作为 `NOT_RUN` 写进证据 notes，并在注释里列出四种尝试。
+
+---
+
+## 七、TASK 06 — GUI E2E 缺口
+
+| 项 | 判定 |
+| --- | --- |
+| DDQ12 输出期间交互（含 resize / split / 切 pane） | PARTIAL —— 已覆盖切 pane 与中断，resize 与 split ratio 未在输出期间驱动 |
+| TN01 依赖项 | `PENDING_REQUIRES_TN01` 保留原样；TN-01 在 main 上未合入 |
+| 真实物理键盘 / IME / dead key | NOT_RUN（需真人） |
+| E2E 汇总区分 WebDriver case 与 spec verdict | 已由 `gui-e2e-report.mjs` 区分；`PARTIAL` 不计入通过 |
+
+### 7.1 本轮新发现并修掉的一个空转
+
+`e2e-09` 声称的「100 轮真实 GUI 工作」，实际是向一个在这个 build 上
+**打不开面板**的和弦按 Escape 再读行数（`ddq08` 早已记录 `Meta+K` 无效）。
+修复后证据里 `roundPaletteOpened=100` / `roundPaletteClosed=100`——每轮都
+断言面板确实开过、确实关过。
+
+顺带：`e2e-02` 在重写 `readCols` 时被我删掉了 `readColsFromTerminal` 的定义，
+三个用例全红，CI 报 `is not defined`。
+
+---
+
+## 八、TASK 09 — 证据链
+
+### 8.1 当前状态
+
+当前 `main = 545d2f4c` 的源码指纹是 `fcd1f05b…`，而六份证据记录的仍是
+`3cfd2c24…`。**门禁红是正确的**，它说明证据描述的是旧 checkout。
+
+已在本轮修复合并后的 main 上派发 `real-machine-matrix.yml`（run
+`46266359538`）。这次派发本身就是 TASK 01 的最终验收：如果构建契约修复
+真的有效，三平台应当首次在 DDQ14 之后全部通过。
+
+### 8.2 尚未做
+
+| 项 | 状态 |
+| --- | --- |
+| 完整矩阵跑通并取回六份证据 | 进行中 |
+| evidence gate 反例（缺文件 / 改文件 / 旧 fingerprint / hash 不匹配 / run 身份不匹配） | 部分已有（`check-verification-evidence.test.mjs` 43 项），未逐条对本轮新增字段验证 |
+| build provenance（TASK 02.3 manifest）纳入证据 | NOT_RUN |
+
+---
+
+## 九、TASK 03 — Windows 安装升级
+
+| 项 | 判定 |
+| --- | --- |
+| NSIS 适配器实现 | PASS（`runWindows`） |
+| 隔离裁定先于安装、共享 runner 拒绝 | PASS（源码级断言 + 变异） |
+| `-RunnerSid` 传递（拒绝分支的前提） | PASS（变异验证） |
+| `pwsh` 而非 `powershell`（BOM） | PASS（CI 实测证实 `Unexpected token '﻿'`） |
+| **真实 A→B 安装升级** | **NOT_RUN** |
+
+`WINDOWS_INSTALL_UPGRADE` 保持 NOT_RUN。需要下列之一，两者都已在脚本参数里：
+
+1. 一次性 Windows VM：`windows-isolation-check.ps1 -Mode disposable-vm`
+2. 专用 Windows 账户：`-Mode dedicated-user`，runner 以该账户运行
+
+**不得在共享 runner 的真实 profile 上强行执行安装升级。**
+
+---
+
+## 十、判定
+
+```
+CORE_FEATURE_IMPLEMENTATION   = PASS
+INTERNAL_QA_READY             = YES
+NATIVE_GUI_ACCEPTANCE         = PARTIAL
+HEADLESS_SSH_STABILITY        = PASS
+GUI_RESOURCE_STABILITY        = PASS
+WINDOWS_INSTALL_UPGRADE       = NOT_RUN   （阻塞公开发行）
+MANUAL_KEYBOARD_ACCEPTANCE    = NOT_RUN   （阻塞 CORE_DAILY_DRIVER_READY）
+MANUAL_7DAY_ACCEPTANCE        = NOT_RUN   （阻塞 CORE_DAILY_DRIVER_READY）
+CORE_DAILY_DRIVER_READY       = NO
+SIGNED_PUBLIC_RELEASE_READY   = NO / BLOCKED_EXTERNAL
+```
+
+### RC readiness verdict
+
+```
+RC_READINESS_BLOCKED
+```
+
+TASK 10.2 的必要条件逐条对照：
+
+| 条件 | 现状 |
+| --- | --- |
+| 所有 required CI checks PASS | ✅ `545d2f4c` 上 19/19 |
+| 三平台真实 GUI E2E 无实际失败 | ✅ |
+| 三平台正式 evidence matrix PASS | ⏳ run `46266359538` 进行中 |
+| 六份正式证据与当前 fingerprint 匹配 | ❌ `3cfd2c24…` vs `fcd1f05b…` |
+| Windows 安装升级真实通过 | ❌ NOT_RUN |
+| 用户数据恢复真实通过 | ❌ NOT_RUN（集成层 PASS，GUI/E2E 无） |
+| 重连设置真实环境通过 | ❌ `REAL_RECONNECT` NOT_RUN |
+| Production 产物不存在测试能力泄漏 | ✅ 真实二进制负向验证 |
+| 无未解决 P0 缺陷 | ✅ |
+| P1 已解决或有豁免 | ⚠️ `RESET_TO_DEFAULT` 未解决，无豁免 |
+| 安装包版本、哈希、身份一致 | ⚠️ `version-consistency.test.mjs` PASS；身份迁移未做 |
+
+**六条不满足，所以是 BLOCKED。**
+
+---
+
+## 十一、本轮真实数据
+
+| 项 | 数值 |
+| --- | --- |
+| 前端测试 | 353 文件 / 3223 项 |
+| Rust 测试 | 470 项 |
+| scripts + verify-install | 1047 项（1041 通过 / 6 跳过） |
+| 新增测试（本轮） | 构建契约 9、生产二进制 4、恢复 20、smoke 门禁 2 |
+| 变异验证 | 8 处，全部实测变红 |
+
+---
+
+## 十二、剩余风险
+
+| 风险 | 说明 |
+| --- | --- |
+| `RESET_TO_DEFAULT` 未定位 | 四种驱动方式全失败而 jsdom 全过，属 renderer 差异，未找到根因 |
+| evidence 重采未完成 | 依赖 run `46266359538`，若仍失败则 TASK 01 的修复不完整 |
+| TASK 02.3/02.4 未做 | 没有 build manifest 与 preflight，reuse-binary 仍可能复用错模式的产物 |
+| `remove_sidecars` 是纵深防御 | 真正的机制是 `checkpoint`；注释已写明，但读者容易误以为它是主防线 |
+| 测试跳过 | 6 项 skipped 是无二进制时的正确行为，不计入通过 |
