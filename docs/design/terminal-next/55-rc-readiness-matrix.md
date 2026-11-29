@@ -1,6 +1,6 @@
 # RC Readiness — 验收矩阵与准入判定
 
-**基线：`main = 545d2f4c`（PR #190 合并）。**
+**基线：`main = 2494c9a9`（PR #194 合并）。**
 
 本文件的每一条都在区分**实现**与**验收**。TASK 10.1 明确要求不得把
 IMPLEMENTED 等同于验收完成；这张表就是为了让那种混淆无法发生。
@@ -141,6 +141,7 @@ A 与 B 的唯一差异就是 `-- --features smoke-probe`，其余完全相同�
 | 启动时收敛中断恢复（staged 丢弃 / committing 回滚） | INTEGRATION | 5 项 |
 | vault 与数据库同源、成对替换 | INTEGRATION | 2 项 |
 | 恢复的 GUI 入口（列表 → 预览 → 确认 → 应用） | REAL_GUI | 6 项组件测试 + GUI spec（备份半段真跑通） |
+| `RUSTSEC-2026-0620` curve25519-dalek 升级 | 已修 | 5.0.0 → 5.1.0，有修补版故不入基线 |
 
 ### 5.2 变异验证
 
