@@ -137,7 +137,31 @@
 已改成 `dist` 并加 `test -d dist ||` 前置。两条测试钉住（路径从 `outDir` 反推、
 必须有 `test -d`），两条变异各自变红。
 
-### 已关闭 —— 20 个测试 command 的 feature 门控（PR #184，未合并）
+### 已修（第二次尝试）—— 20 个测试 command 的 feature 门控
+
+第一次尝试（PR #184）关闭的原因写在下面，保留作为教训。**根因在第二次找到了**：
+
+我在本地用**裸 `cargo build --release`** 验证，而那个构建**不含 `custom-protocol`**，
+前端根本没嵌入——所以它从来不建数据库，main 的二进制也一样。我据此得出"本地无法
+复现"，实际是方法错误。
+
+用 `cargo build --release --features custom-protocol` 重做二分：
+
+| 改动 | DB 是否创建 |
+| --- | --- |
+| main 的 lib.rs + 空 feature | ✅ 走到 `session-created` |
+| 只门控 20 个命令 | ❌ 停在 `main.tsx evaluated` |
+| 门控 + 前端也门控 | ✅ 走到 `session-created` |
+
+**根因在两侧**：`terminal-bootstrap-default-dependencies.ts` 里有五个 loader
+（`loadConfig`、`loadProbeConfig`、`loadRawProbeConfig`、`loadRemotePromptProbeConfig`、
+`loadShellProbeConfig`）是**静态 import，每次启动都调用**，与 `VITE_TERMINAL_SMOKE_BUILD`
+无关。命令被门控后这些 invoke 失败，bootstrap 就再也走不完。
+
+`loadSmokeRoot` 等 root 早就拒绝在非 smoke 构建里加载，**config 没有**。两侧都加守卫
+之后，生产二进制启动正常（实测 `terminal.db` 创建、走到 `session-created`）。
+
+### 第一次尝试为什么失败（保留）
 
 审计说的缺陷是真的：`generate_handler!` 无条件注册 20 个测试专用命令，且
 `TerminalSmokeState::from_env()` 在每次构建都读 `TERMINAL_SMOKE`。
@@ -156,21 +180,12 @@
 应用日志停在 `main.tsx evaluated` —— 前端启动了，数据库从未被创建。main（`c800d0e`）
 的同一步骤通过。
 
-**本地无法复现**：裸 `cargo build --release` 的二进制在隔离 HOME 下同样不建 DB，
-main 的二进制也一样——那是本机 headless 环境的限制，不是这次改动的证据。所以既没有
-确证根因，也没有排除它。
+「本地无法复现」这个结论本身是错的：裸 `cargo build --release` 不含
+`custom-protocol`，前端根本没嵌入，所以它从来不建数据库——main 的二进制也一样。
+我把这个环境假象当成了「无法验证」。
 
-PR 已关闭，没有带着一个会让安装链失败的改动继续。
-
-**下次要回答的问题**：为什么 feature-off 构建会让前端在 `main.tsx evaluated` 之后
-停住。三个方向：
-
-1. 某个前端启动路径在非 smoke 构建下仍会调用被门控的命令，而失败被吞掉了；
-2. `terminal_smoke::setup()` 的替换改变了 `setup` 闭包的返回值语义；
-3. 与门控无关——那次 runner 的问题，而本地恰好也无法验证。
-
-第 3 条不能靠猜排除：需要在**能创建 DB 的环境**（有 GUI 会话的机器或 CI）上跑一次
-feature-off 构建，才能把「我的改动」与「环境」分开。
+教训：**验证一个构建行为，必须用 CI 实际使用的那种构建方式**。裸 cargo build 与
+`pnpm tauri build` 不是同一个产物。
 
 ### 未修 —— e2e-02 在 Linux 上的列数滞后
 
