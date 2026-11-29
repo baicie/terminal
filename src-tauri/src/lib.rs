@@ -49,6 +49,7 @@ mod updater_probe;
 mod user_backup;
 #[cfg(test)]
 mod user_backup_tests;
+mod user_restore;
 mod vault;
 mod window_cmd;
 
@@ -492,6 +493,8 @@ pub fn run() {
             backup_database_before_migration,
             // DDQ15 — a backup the user asked for, paired with the vault
             user_backup::backup_database_now,
+            // RC TASK 04 — what a restore would do, verified before anything is replaced
+            user_restore::user_backup_inspect,
             db_recovery_status,
             db_recovery_retry,
             runtime_instance_lock_held,
