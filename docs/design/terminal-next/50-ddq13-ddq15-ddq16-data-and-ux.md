@@ -272,7 +272,26 @@ if (runnerSid && currentSid === runnerSid) return REFUSED_SHARED_RUNNER_PROFILE
 
 两处都有守卫断言，都做了变异验证（删掉后测试变红）。
 
-**这两条放在文档里的原因**：它们不是在 CI 里「碰巧」失败的，而是这个 job
+**③ 裸名 `powershell` 解析到 5.1，`Set-Content -Encoding UTF8` 带 BOM**
+
+第三次运行报「preflight exited 1 without writing the report」，报告里没有任何原因
+—— 因为 `execFileSync` 的默认 stdio 把预检的 stderr 丢了。先补上输出捕获，
+再定位到编码。
+
+`windows-isolation-check.ps1` 用 `Set-Content -Encoding UTF8` 写证据：
+在 **Windows PowerShell 5.1** 里那是带 BOM 的 UTF-8，在 PowerShell 7 里不带。
+classifier 用 `JSON.parse(readFileSync(...))`，BOM 让它抛错、以 2 退出、
+**一份报告都不写**。
+
+workflow 自己一直用 `pwsh`（`shell: pwsh` 与显式的 `& pwsh -NoProfile -File`），
+且那个 job 的产物以 `{` 开头、无 BOM —— 只有我这个适配器用了裸名。
+
+**这条目前是推断 + 已修，尚未被 CI 证实。** 能确证的部分：成功的 preflight job
+用 pwsh、产物无 BOM；适配器用 powershell；症状（退出 1、无报告）与 BOM 导致
+classifier 提前退出完全吻合。下一轮 Windows 运行的报告会给出结论——
+若仍是同样症状，`isolationStderr` 现在会说出真实原因。
+
+**这三条放在文档里的原因**：它们不是在 CI 里「碰巧」失败的，而是这个 job
 第一次真的跑起来才暴露的。一个从没执行过的适配器与一个正确的适配器，
 在代码审查里长得一样。
 
