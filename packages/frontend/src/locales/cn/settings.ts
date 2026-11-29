@@ -97,6 +97,14 @@ export default {
   'settings.copyOnSelectDesc': '自动将选中的内容复制到剪贴板',
   'settings.pasteOnMiddleClick': '中键粘贴',
   'settings.pasteOnMiddleClickDesc': '点击鼠标中键粘贴剪贴板内容',
+  'settings.reconnect': '自动重连',
+  'settings.reconnectDesc':
+    'SSH 会话断开后如何重试。留空表示使用默认值。',
+  'settings.reconnectMaxAttempts': '重试次数',
+  'settings.reconnectMaxAttemptsDesc': '放弃前最多重试几次。默认 {{count}} 次。',
+  'settings.reconnectBaseDelayMs': '首次重试等待（毫秒）',
+  'settings.reconnectBaseDelayMsDesc':
+    '第一次重试前的等待时间，之后每次翻倍。默认 {{count}} 毫秒。',
   'settings.advanced': '高级',
   'settings.allowProposedApi': '允许实验性 API',
   'settings.allowProposedApiDesc': '启用 xterm.js 实验性 API 功能',
@@ -191,6 +199,13 @@ export default {
   'settings.saveFailed': '保存设置失败',
 
   // 设置页跨组件文案（2026-11-07 i18n 清理）
+  'settings.backupNow': '完整备份',
+  'settings.backupNowDesc':
+    '把数据库（主机、片段、设置、布局）与 Vault 一起复制一份。只有这份能完整恢复；下面的 JSON 导出无法携带凭据。',
+  'settings.backupNowAction': '立即备份',
+  'settings.backupNowRunning': '备份中…',
+  'settings.backupNowDone': '备份完成',
+  'settings.backupNowFailed': '备份失败',
   'settings.localExportImport': '本地导出 / 导入',
   'settings.exportImportDesc': '以 JSON 文件导出或导入数据，与团队模式无关。',
   'settings.importFromFileDesc': '从 JSON 导出文件导入数据，支持完整导出与团队包。',

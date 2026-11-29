@@ -179,13 +179,14 @@ export class TerminalSessionReconnect {
   ): Promise<void> {
     const generation = ++record.generation
     /*
-     * Read once, at the top of the ladder, from the holder rather than a field copied at
-     * construction. A change made before this line reaches this ladder; one made after it
-     * applies to the next. That is the guarantee worth stating: a ladder is a unit of work
-     * with one budget, and letting its attempt count change halfway through would make the
-     * number it finally reports depend on when a settings write landed.
+     * F13 — the ladder reads the holder per rung, not once here.
+     *
+     * The budget is still fixed when the ladder starts (`runReconnectLadder` reads
+     * `maxAttempts` once), but every wait reads the policy again. Measured before this
+     * change: a ladder started with `baseDelayMs: 500` and replaced mid-flight walked
+     * 500/1000/2000/4000 whatever the user had just saved — the settings page said the
+     * new numbers and the pane did not follow them.
      */
-    const policy = this.policies.get()
     const sessionId = this.prepare(record, mode)
     await runReconnectLadder({
       record,
@@ -193,7 +194,6 @@ export class TerminalSessionReconnect {
       reason,
       signal,
       generation,
-      policy,
       dependencies: {
         start: (target, attemptGeneration, attemptSignal) =>
           this.dependencies.start(target, attemptGeneration, attemptSignal),
@@ -202,6 +202,7 @@ export class TerminalSessionReconnect {
         prepareIo: target => this.prepareIo(target, mode),
         initialSessionId: sessionId,
         armRecovery: ladderPolicy => this.armRecovery(record, ladderPolicy),
+        policy: () => this.policies.get(),
       },
     })
   }

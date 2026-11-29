@@ -19,6 +19,8 @@ import { useAppStore } from '@/store/app'
 
 import { AppearanceSettings } from './appearance-settings'
 import { ConnectionSettings } from './connection-settings'
+import { applyReconnectPatch } from './reconnect-settings-patch'
+import { applyReconnectSettings } from '@/service/database/app-settings-reconnect-apply'
 import { DataSettings } from './data-settings'
 import { StorageSettings } from './storage-settings'
 import { TeamSettings } from './team-settings'
@@ -87,6 +89,16 @@ const SettingsView: React.FC = () => {
       const extensionListSequence = nextExtensionListSequence()
       await saveAppSettings(settings)
       setSavedSettings(settings)
+      /*
+       * DDQ16 — a saved reconnect policy takes effect now, not at the next launch.
+       *
+       * The startup apply had no GUI counterpart, and the manager keeps whatever policy
+       * it was last given, so without this line the settings page would say "saved"
+       * while every ladder for the rest of the session walked the old numbers — the
+       * exact "internal API supports it" state the task says must not be counted as a
+       * working setting.
+       */
+      applyReconnectSettings(settings)
       app.setTheme(settings.theme)
       app.setLanguage(settings.language)
       await i18nCore.changeLanguage(settings.language)
@@ -144,6 +156,12 @@ const SettingsView: React.FC = () => {
         },
       })
     }
+  }
+
+  const updateReconnect = (patch: Partial<AppSettings>) => {
+    setSettings(current =>
+      current === null ? current : applyReconnectPatch(current, patch),
+    )
   }
 
   if (status === 'loading') {
@@ -225,6 +243,7 @@ const SettingsView: React.FC = () => {
             <ConnectionSettings
               settings={settings}
               onSettingChange={updateSetting}
+              onReconnectChange={updateReconnect}
             />
           </TabsContent>
 

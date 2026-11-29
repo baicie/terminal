@@ -105,6 +105,15 @@ export default {
   'settings.pasteOnMiddleClick': 'Paste on Middle Click',
   'settings.pasteOnMiddleClickDesc':
     'Paste clipboard content on middle mouse button click',
+  'settings.reconnect': 'Automatic Reconnect',
+  'settings.reconnectDesc':
+    'How a dropped SSH session retries. Leave a field empty to use the default.',
+  'settings.reconnectMaxAttempts': 'Attempts',
+  'settings.reconnectMaxAttemptsDesc':
+    'How many times to retry before giving up. Default {{count}}.',
+  'settings.reconnectBaseDelayMs': 'First Retry Delay (ms)',
+  'settings.reconnectBaseDelayMsDesc':
+    'Wait before the first retry; each later attempt doubles it. Default {{count}} ms.',
   'settings.advanced': 'Advanced',
   'settings.allowProposedApi': 'Allow Proposed API',
   'settings.allowProposedApiDesc':
@@ -206,6 +215,13 @@ export default {
   'settings.saveFailed': 'Failed to save settings',
 
   // Cross-cutting settings copy (i18n sweep, 2026-11-07)
+  'settings.backupNow': 'Full Backup',
+  'settings.backupNowDesc':
+    'Copy the database (hosts, snippets, settings, layout) and the vault beside it. This is the copy that can restore a profile; the JSON export below cannot carry a credential.',
+  'settings.backupNowAction': 'Back Up Now',
+  'settings.backupNowRunning': 'Backing up…',
+  'settings.backupNowDone': 'Backup complete',
+  'settings.backupNowFailed': 'Backup failed',
   'settings.localExportImport': 'Local Export / Import',
   'settings.exportImportDesc': 'Export or import your data as a JSON file. This works independently of team mode.',
   'settings.importFromFileDesc': 'Import data from a JSON export file. Supports both full exports and team packages.',
