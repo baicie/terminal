@@ -286,10 +286,18 @@ classifier 用 `JSON.parse(readFileSync(...))`，BOM 让它抛错、以 2 退出
 workflow 自己一直用 `pwsh`（`shell: pwsh` 与显式的 `& pwsh -NoProfile -File`），
 且那个 job 的产物以 `{` 开头、无 BOM —— 只有我这个适配器用了裸名。
 
-**这条目前是推断 + 已修，尚未被 CI 证实。** 能确证的部分：成功的 preflight job
-用 pwsh、产物无 BOM；适配器用 powershell；症状（退出 1、无报告）与 BOM 导致
-classifier 提前退出完全吻合。下一轮 Windows 运行的报告会给出结论——
-若仍是同样症状，`isolationStderr` 现在会说出真实原因。
+**这条已由 CI 证实。** 上一轮先补了输出捕获（否则一个说不出自己为什么拒绝的门禁，
+是「产物瞒报自己」的又一个实例），下一轮的报告就直接给出了原因：
+
+```
+cannot read evidence: Unexpected token '﻿', "﻿{\r\n    \"e\"... is not valid JSON
+```
+
+那个 `﻿` 就是 BOM（U+FEFF）。推断成立，且是被诊断捕获证实而不是被"看起来对了"证实。
+
+**这条的过程本身是这一轮最值得记的**：前两次运行都只说「exited 1 without writing
+the report」，第三次加了 `isolationStdout`/`isolationStderr` 之后，同一句失败立刻
+变成了可行动的信息。**先说清失败原因，再修** —— 反过来会修一个猜的原因。
 
 **这三条放在文档里的原因**：它们不是在 CI 里「碰巧」失败的，而是这个 job
 第一次真的跑起来才暴露的。一个从没执行过的适配器与一个正确的适配器，
