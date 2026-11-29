@@ -115,7 +115,7 @@ shasum -a 256 <每个安装包>        # 与安装包一起记入构建说明
 
 | 项 | 为什么没做 |
 | --- | --- |
-| **20 个测试 command 在 release 二进制里** | 上一轮尝试 feature 门控，CI 三个平台的安装链全失败（应用启动后不建 DB），无法确证根因，PR 已关闭。**这是当前最严重的未解决项。** |
+| ~~20 个测试 command 在 release 二进制里~~ | **已修**（见下） |
 | `unsigned-qa` 模式无法产出安装包 | `release.yml` 无条件传 `TAURI_SIGNING_PRIVATE_KEY`，而 `judgeRelease` 在 unsigned+密钥时报错。需要改 workflow，本轮没动发布链路。 |
 | 安装包资产名与 productName 不一致 | 身份迁移项，改名有数据目录风险，需要单独决策 |
 | `docs/verification/` 有 7 个文件含开发者绝对路径 | **历史证据，不改**——改它就是改写测量记录。应在新一轮证据采集时自然消失。 |
@@ -123,12 +123,30 @@ shasum -a 256 <每个安装包>        # 与安装包一起记入构建说明
 
 ---
 
-## 为什么 `TERMINAL_SMOKE` 那条仍是高危
+## `TERMINAL_SMOKE` —— 已修（第二次尝试）
 
 审计的原话：`TERMINAL_SMOKE=1` 能让**生产二进制**进入测试模式并**以自己的权限写任意
 路径文件**。
 
-上一轮我做了 feature 门控但没有合并（CI 安装链失败）。在那之前，这条风险是真实存在的，
-且**不是理论风险**——它是一个能让攻击者以应用权限写文件的环境变量。
+第一次尝试（PR #184）因为 CI 三个平台的安装链失败而关闭。**根因在第二次找到，而且
+第一次的"本地无法复现"是方法错误**：
 
-本文件不降低它的严重度，也不假装它已被处理。
+我用裸 `cargo build --release` 验证，那个构建**不含 `custom-protocol`**，前端根本没
+嵌入，所以它从来不建数据库——main 的二进制也一样。我把这个环境假象当成了"无法验证"。
+
+用 `cargo build --release --features custom-protocol` 重做二分：
+
+| 改动 | DB 是否创建 |
+| --- | --- |
+| main 的 lib.rs + 空 feature | ✅ `session-created` |
+| 只门控 20 个命令 | ❌ 停在 `main.tsx evaluated` |
+| 门控 + **前端也门控** | ✅ `session-created` |
+
+**根因在两侧。** `terminal-bootstrap-default-dependencies.ts` 的五个 loader 是静态
+import、每次启动都调用，与 `VITE_TERMINAL_SMOKE_BUILD` 无关。命令没了，那些 invoke
+就失败，bootstrap 再也走不完。`loadSmokeRoot` 等 root 早就有守卫，**config 没有**。
+
+现在两侧都有守卫，生产二进制启动正常（实测 `terminal.db` 创建、走到 `session-created`）。
+
+**教训**：验证一个构建行为，必须用 CI 实际使用的那种构建方式。裸 `cargo build` 与
+`pnpm tauri build` 不是同一个产物。
