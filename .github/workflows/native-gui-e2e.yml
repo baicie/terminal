@@ -128,6 +128,20 @@ jobs:
           # Headless-friendly: keep the app's own logging quiet enough that the
           # job log stays readable.
           GUI_E2E_LOG_LEVEL: error
+      # DDQ14 — the harness must not be able to reach a developer's real profile.
+      #
+      # `check-gui-e2e-profile-isolation.mjs` existed but **no workflow ran it**; its
+      # only appearance in the repository was a `paths:` trigger entry. It launches the
+      # real binary with the harness's own environment builder and asks the running
+      # process where it put its database — which is the assertion, not a promise that
+      # `HOME` is enough. On Windows `HOME` alone is not enough (Tauri reads
+      # `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`), and that is the case this catches.
+      #
+      # It runs here because this is the job that has a `--features gui-e2e` binary;
+      # the Driver isolation gate deliberately builds no app at all.
+      - name: The GUI harness cannot reach a real profile
+        if: always()
+        run: node scripts/check-gui-e2e-profile-isolation.mjs
       # ## Per-run counts for the aggregated test report
       #
       # The artifacts directory accumulates across runs, so the report groups by the
