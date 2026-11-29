@@ -2,6 +2,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+
+import { buildArguments } from './build-contract.mjs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
@@ -67,10 +69,18 @@ const RELEASE_BINARY = 'src-tauri/target/release/terminal'
  * They are kept on the same line so a future edit cannot add one and forget the other
  * without the diff looking odd.
  */
-const DEBUG_BUILD_COMMAND =
-  'VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle --features smoke-probe'
-const RELEASE_BUILD_COMMAND =
-  'VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle --features smoke-probe'
+/*
+ * These strings are what the evidence file *claims* the build was. They are produced by
+ * the same contract the build itself runs, so the claim cannot drift from the act.
+ *
+ * They used to be written out here — and written **wrongly**: `--features` before `--`,
+ * where `tauri build` swallows it and cargo never sees it. A test asserted the string
+ * contained `--features smoke-probe`, which the wrong form also satisfies.
+ */
+const buildCommandFor = profile =>
+  `VITE_TERMINAL_SMOKE_BUILD=1 pnpm ${buildArguments({ mode: 'smoke-evidence', profile }).join(' ')}`
+const DEBUG_BUILD_COMMAND = buildCommandFor('debug')
+const RELEASE_BUILD_COMMAND = buildCommandFor('release')
 
 const MAX_READY_MS = 10_000
 const LOCAL_COLD_START_RUNS = 3
