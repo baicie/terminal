@@ -399,7 +399,23 @@ const budgets = {
   // The ceiling moves by 2 KB rather than 0.87 KB because the entries above record that
   // this environment builds several KB below CI; 665.86 + 0.87 = 666.73, and 667 leaves
   // 1.14 KB. That is the same order as every previous adjustment.
-  totalGzip: 667 * 1024,
+  //
+  // 669 KB (was 667 KB). RC TASK 04 — the restore panel.
+  // Measured by building the same source twice, once with the panel rendered and once with
+  // only its render site removed:
+  //
+  //   without the restore panel               666.81 KB
+  //   with it                                 667.67 KB
+  //   difference                              +0.86 KB
+  //
+  // It lands in the settings data tab's lazy chunk, so the initial budget did not move
+  // (131.46 KB either way) — the first-terminal critical path is untouched. What the 0.86 KB
+  // buys is the only way a user can reach the restore that was already integration-tested:
+  // before this panel the command existed and nothing called it.
+  //
+  // The ceiling moves by 2 KB rather than 1 KB for the reason recorded above: this
+  // environment builds several KB below CI, and 667.67 + 0.86 = 668.53 leaves 0.47 KB there.
+  totalGzip: 669 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

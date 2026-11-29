@@ -143,8 +143,6 @@ export default {
   'settings.syncing': 'Syncing...',
   'settings.lastSync': 'Last sync',
   'settings.never': 'Never',
-  'settings.restoreMode': 'Restore mode',
-  'settings.restoreFromServer': 'Restore from Server',
   'settings.previewChanges': 'Preview changes',
   'settings.refreshPreview': 'Refresh preview',
   'settings.conflictDetails': 'Conflict details',
@@ -154,8 +152,6 @@ export default {
     'There is no backup data on the server to restore from',
   'settings.syncSuccess': 'Sync successful',
   'settings.syncFailed': 'Sync failed',
-  'settings.restoreSuccess': 'Restore successful',
-  'settings.restoreFailed': 'Restore failed',
   'settings.serviceModeEnabled': 'Service mode enabled',
   'settings.serviceModeEnabledDesc':
     'Your data will sync with the configured storage service. Click "Test Connection" first to verify the service is reachable.',
@@ -215,13 +211,6 @@ export default {
   'settings.saveFailed': 'Failed to save settings',
 
   // Cross-cutting settings copy (i18n sweep, 2026-11-07)
-  'settings.backupNow': 'Full Backup',
-  'settings.backupNowDesc':
-    'Copy the database (hosts, snippets, settings, layout) and the vault beside it. This is the copy that can restore a profile; the JSON export below cannot carry a credential.',
-  'settings.backupNowAction': 'Back Up Now',
-  'settings.backupNowRunning': 'Backing up…',
-  'settings.backupNowDone': 'Backup complete',
-  'settings.backupNowFailed': 'Backup failed',
   'settings.localExportImport': 'Local Export / Import',
   'settings.exportImportDesc': 'Export or import your data as a JSON file. This works independently of team mode.',
   'settings.importFromFileDesc': 'Import data from a JSON export file. Supports both full exports and team packages.',

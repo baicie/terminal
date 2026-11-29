@@ -246,6 +246,93 @@ pub struct RestorePreview {
     pub pre_restore_snapshot: String,
 }
 
+/// One backup directory entry, as the restore list shows it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupEntry {
+    pub manifest_path: String,
+    pub database_path: String,
+    pub created_at: u64,
+    pub app_version: String,
+    pub tables: u64,
+    pub rows: i64,
+    pub has_vault: bool,
+    /// Empty when the manifest verifies; the reason when it does not.
+    ///
+    /// ## Why an unusable backup is listed rather than hidden
+    ///
+    /// A backup that no longer verifies is exactly the thing a user needs to know about —
+    /// it is the one they are relying on. Filtering it out would leave them believing they
+    /// have a way back when they do not. The restore button is disabled per entry instead,
+    /// and the reason is shown beside it.
+    pub problem: String,
+}
+
+/// Tauri command: every user backup this profile holds, newest first.
+///
+/// Reads manifests only; it never touches the live database and never mutates a backup.
+#[tauri::command]
+pub fn user_backup_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<BackupEntry>, String> {
+    let directory = db_recovery::backups_path(&app)?;
+    let entries = match std::fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        // No backups directory at all is an empty list, not an error: a profile that has
+        // never taken a backup has nothing to restore, which is a fact the UI can show.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(format!(
+                "the backups directory {} could not be read: {error}",
+                directory.display()
+            ))
+        }
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(".manifest.json"))
+        {
+            continue;
+        }
+        match read_and_verify_manifest(&path) {
+            Ok(manifest) => found.push(BackupEntry {
+                manifest_path: path.display().to_string(),
+                database_path: path
+                    .parent()
+                    .map(|dir| dir.join(&manifest.database_file).display().to_string())
+                    .unwrap_or_default(),
+                created_at: manifest.created_at,
+                app_version: manifest.app_version,
+                tables: manifest.tables,
+                rows: manifest.rows,
+                has_vault: manifest.vault_file.is_some(),
+                problem: String::new(),
+            }),
+            Err(error) => {
+                /*
+                 * The manifest was found and could not be used. The entry still appears so
+                 * the user can see that this backup is not a way back, with the reason.
+                 */
+                found.push(BackupEntry {
+                    manifest_path: path.display().to_string(),
+                    database_path: String::new(),
+                    created_at: 0,
+                    app_version: String::new(),
+                    tables: 0,
+                    rows: 0,
+                    has_vault: false,
+                    problem: error.to_string(),
+                });
+            }
+        }
+    }
+    // Newest first: the backup a user wants is almost always the last one they took.
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
+    Ok(found)
+}
+
 /// Tauri command: validate a backup and describe what restoring it would replace.
 ///
 /// Does not touch the live database. Every refusal a restore can produce is reachable here

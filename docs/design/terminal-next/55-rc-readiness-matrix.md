@@ -140,6 +140,7 @@ A 与 B 的唯一差异就是 `-- --features smoke-probe`，其余完全相同�
 | 恢复执行 `user_backup_restore`（staging + journal + 恢复前快照） | INTEGRATION | 5 项，真实 SQLite |
 | 启动时收敛中断恢复（staged 丢弃 / committing 回滚） | INTEGRATION | 5 项 |
 | vault 与数据库同源、成对替换 | INTEGRATION | 2 项 |
+| 恢复的 GUI 入口（列表 → 预览 → 确认 → 应用） | REAL_GUI | 6 项组件测试 + GUI spec（备份半段真跑通） |
 
 ### 5.2 变异验证
 
@@ -169,9 +170,18 @@ RESTORE_INTERRUPTED_RECOVERY     = PASS（集成层）
 RESTORE_FROM_USER_BACKUP         = NOT_RUN
 ```
 
-`RESTORE_FROM_USER_BACKUP` 仍是 **NOT_RUN**：GUI 入口不存在，TASK 04.7 要求
-的真实 E2E（创建 Host → 备份 → 改 Host → 恢复 → 重启 → 原 Host 存在 →
-真实 SSH）没有跑过。启动收敛有了，用户还点不到。
+`RESTORE_FROM_USER_BACKUP` 仍是 **NOT_RUN**，但边界变了：
+
+GUI 入口现在**存在**（列表 / 预览 / 确认 / 应用，不可用的备份带原因列出）。
+真实 GUI spec 里**备份那半跑通了**——写入 probe host、点 Data 页按钮、
+manifest 落盘、checksum 校验通过。
+
+**删除那半跑不通，原因是脚手架不是恢复**：probe host 直接写进数据库文件，
+而 Hosts 视图只在挂载时读一次该表，强制重挂后 DOM 里仍是 0 个卡片，没有
+卡片就没有菜单可打开。走编辑器创建需要对话框字段与 Vault 往返，那是
+`e2e-04` 的课题。
+
+所以这条链路缺的是**可驱动的 host 创建路径**，不是恢复本身。
 
 ---
 

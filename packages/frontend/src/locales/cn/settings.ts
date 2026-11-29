@@ -132,8 +132,6 @@ export default {
   'settings.syncing': '同步中...',
   'settings.lastSync': '上次同步',
   'settings.never': '从未',
-  'settings.restoreMode': '恢复模式',
-  'settings.restoreFromServer': '从服务器恢复',
   'settings.previewChanges': '预览更改',
   'settings.refreshPreview': '刷新预览',
   'settings.conflictDetails': '冲突详情',
@@ -142,8 +140,6 @@ export default {
   'settings.noBackupFoundDesc': '服务器上没有可恢复的备份数据',
   'settings.syncSuccess': '同步成功',
   'settings.syncFailed': '同步失败',
-  'settings.restoreSuccess': '恢复成功',
-  'settings.restoreFailed': '恢复失败',
   'settings.serviceModeEnabled': '服务模式已启用',
   'settings.serviceModeEnabledDesc':
     '您的数据将与配置的存储服务同步。请先点击"测试连接"以验证服务可访问。',
@@ -199,13 +195,6 @@ export default {
   'settings.saveFailed': '保存设置失败',
 
   // 设置页跨组件文案（2026-11-07 i18n 清理）
-  'settings.backupNow': '完整备份',
-  'settings.backupNowDesc':
-    '把数据库（主机、片段、设置、布局）与 Vault 一起复制一份。只有这份能完整恢复；下面的 JSON 导出无法携带凭据。',
-  'settings.backupNowAction': '立即备份',
-  'settings.backupNowRunning': '备份中…',
-  'settings.backupNowDone': '备份完成',
-  'settings.backupNowFailed': '备份失败',
   'settings.localExportImport': '本地导出 / 导入',
   'settings.exportImportDesc': '以 JSON 文件导出或导入数据，与团队模式无关。',
   'settings.importFromFileDesc': '从 JSON 导出文件导入数据，支持完整导出与团队包。',

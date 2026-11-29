@@ -494,6 +494,7 @@ pub fn run() {
             // DDQ15 — a backup the user asked for, paired with the vault
             user_backup::backup_database_now,
             // RC TASK 04 — what a restore would do, verified before anything is replaced
+            user_restore::user_backup_list,
             user_restore::user_backup_inspect,
             user_restore::user_backup_restore,
             db_recovery_status,
