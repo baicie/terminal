@@ -81,6 +81,21 @@ export default function App({ startupTerminalFallbackAt }: AppProps) {
          */
         const extensionListSequence = nextExtensionListSequence()
         const s = await getAppSettings()
+        /*
+         * F13 — the reconnect policy is applied **before** the remaining awaits.
+         *
+         * It used to sit after `syncCloseToTray` and the extension registry. Startup
+         * workspace recovery runs in parallel and can open a restored tab's connection
+         * while those awaits are outstanding, so a restored remote tab that failed once
+         * walked the constructor defaults (500 ms × 5) instead of the numbers the user
+         * chose. The settings read is the only await it needs, so applying right after
+         * that read closes the window.
+         *
+         * `applyReconnectSettings` reads nothing else: without it the manager kept the
+         * defaults its constructor resolved, because `new TerminalSessionManager()`
+         * takes no arguments.
+         */
+        applyReconnectSettings(s)
         applyNotificationPrefs({
           nativeNotifications: s.nativeNotifications ?? true,
           notifyOnlyWhenUnfocused: s.notifyOnlyWhenUnfocused ?? true,
@@ -102,23 +117,6 @@ export default function App({ startupTerminalFallbackAt }: AppProps) {
           ids: s.enabledExtensions ?? [],
           sequence: extensionListSequence,
         })
-        /*
-         * F13 — the reconnect policy the ladder will walk.
-         *
-         * Applied here, next to the other startup applies, so the first connection of the
-         * session already uses the numbers the user chose. Without this the manager kept
-         * the defaults its constructor resolved: `new TerminalSessionManager()` takes no
-         * arguments, so a stored preference had no consumer at all.
-         */
-        applyReconnectSettings(s)
-        /*
-         * F13 — the reconnect policy the ladder will walk.
-         *
-         * Applied here, next to the other startup applies, so the first connection of the
-         * session already uses the numbers the user chose. Without this the manager kept
-         * the defaults its constructor resolved: `new TerminalSessionManager()` takes no
-         * arguments, so a stored preference had no consumer at all.
-         */
       } catch (e) {
         console.warn('Failed to apply desktop UX prefs on startup:', e)
       }

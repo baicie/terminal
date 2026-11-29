@@ -1,7 +1,9 @@
 import type { AppSettings } from '@/service/database'
 import { useTranslation } from 'react-i18next'
 import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
+import { ReconnectSettings } from './reconnect-settings'
 
 interface ConnectionSettingsProps {
   settings: AppSettings
@@ -9,16 +11,27 @@ interface ConnectionSettingsProps {
     key: K,
     value: AppSettings[K],
   ) => void
+  onReconnectChange: (patch: Partial<AppSettings>) => void
 }
 
 export const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({
   settings,
   onSettingChange,
+  onReconnectChange,
 }) => {
   const { t } = useTranslation()
 
   return (
     <div className="space-y-6">
+      {/*
+        DDQ16 — the reconnect policy lives in this tab because it describes how a
+        connection behaves, not how the terminal looks. Rendered first: it is the only
+        control here that affects whether a dropped session comes back at all.
+      */}
+      <div className="bg-card rounded-lg border p-4">
+        <ReconnectSettings settings={settings} onChange={onReconnectChange} />
+      </div>
+      <Separator />
       {/* Selection Settings */}
       <div className="bg-card rounded-lg border p-4 space-y-4">
         <h3 className="text-sm font-medium">{t('settings.selection')}</h3>

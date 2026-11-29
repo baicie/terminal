@@ -111,6 +111,15 @@ export default {
   'settings.pasteOnMiddleClick': 'Coller au clic molette',
   'settings.pasteOnMiddleClickDesc':
     'Coller le contenu du presse-papiers au clic de la molette',
+  'settings.reconnect': 'Reconnexion automatique',
+  'settings.reconnectDesc':
+    'Comment une session SSH interrompue réessaie. Laissez un champ vide pour la valeur par défaut.',
+  'settings.reconnectMaxAttempts': 'Tentatives',
+  'settings.reconnectMaxAttemptsDesc':
+    "Nombre de tentatives avant d'abandonner. Par défaut {{count}}.",
+  'settings.reconnectBaseDelayMs': 'Délai de la première tentative (ms)',
+  'settings.reconnectBaseDelayMsDesc':
+    'Attente avant la première tentative ; chaque tentative suivante double. Par défaut {{count}} ms.',
   'settings.advanced': 'Avancé',
   'settings.allowProposedApi': "Autoriser l'API proposée",
   'settings.allowProposedApiDesc':
@@ -215,6 +224,13 @@ export default {
   'settings.saveFailed': "Échec de l'enregistrement des paramètres",
 
   // Textes transversaux des paramètres (nettoyage i18n, 2026-11-07)
+  'settings.backupNow': 'Sauvegarde complète',
+  'settings.backupNowDesc':
+    "Copie la base (hôtes, extraits, réglages, disposition) et le coffre à côté. C'est la copie qui restaure un profil ; l'export JSON ci-dessous ne peut pas transporter un identifiant.",
+  'settings.backupNowAction': 'Sauvegarder maintenant',
+  'settings.backupNowRunning': 'Sauvegarde…',
+  'settings.backupNowDone': 'Sauvegarde terminée',
+  'settings.backupNowFailed': 'Échec de la sauvegarde',
   'settings.localExportImport': 'Export / Import local',
   'settings.exportImportDesc': "Exportez ou importez vos données au format JSON, indépendamment du mode équipe.",
   'settings.importFromFileDesc': "Importez des données depuis un fichier JSON exporté. Prend en charge les exports complets et les paquets d'équipe.",

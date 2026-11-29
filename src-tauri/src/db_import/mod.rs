@@ -17,9 +17,9 @@ pub mod secrets;
 mod tests;
 mod writer;
 
-pub use backup::backup_database_before_migration;
 #[cfg(test)]
 pub(crate) use backup::snapshot_before_migration;
+pub use backup::{backup_database_before_migration, snapshot_to};
 pub use payload::ImportPayload;
 #[allow(unused_imports)]
 pub use secrets::{ImportSecretReport, SecretCount};
@@ -62,7 +62,7 @@ pub(crate) async fn application_pool<R: Runtime>(
 
 /// Reuse the plugin's loaded pool instead of opening a second one: the import
 /// must serialize against the same connections the rest of the app writes on.
-async fn sqlite_pool<R: Runtime>(app: &AppHandle<R>) -> Result<Pool<Sqlite>, String> {
+pub(crate) async fn sqlite_pool<R: Runtime>(app: &AppHandle<R>) -> Result<Pool<Sqlite>, String> {
     let instances = app.state::<DbInstances>();
     let guard = instances.0.read().await;
     let entry = guard

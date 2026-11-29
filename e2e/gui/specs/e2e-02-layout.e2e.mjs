@@ -65,52 +65,103 @@ const MOBILE_BREAKPOINT_PX = 640
  */
 const MAX_WINDOW_FRAME_PX = 64
 
-/** Read cols×rows from xterm, for widths where the status bar is not rendered. */
+/**
+ * xterm's own geometry, from the probe.
+ *
+ * This definition was **removed by accident** when `readCols` was rewritten for the third
+ * attempt at the Linux column lag: the rewrite replaced the block that contained it, and
+ * nothing caught the loss locally because the whole spec was failing earlier at the
+ * "Connection tab" stage of a different file's run. CI caught it on the next push —
+ * `readColsFromTerminal is not defined`, three cases.
+ *
+ * Kept adjacent to its only caller so a future rewrite cannot separate them again.
+ */
 async function readColsFromTerminal() {
-  const geometry = await browser.execute(() => {
+  return browser.execute(() => {
     const snapshot = globalThis.__terminalGuiE2E?.snapshot?.()
     if (snapshot && Number.isFinite(snapshot.cols) && Number.isFinite(snapshot.rows)) {
       return { cols: snapshot.cols, rows: snapshot.rows }
     }
     return null
   })
-  return geometry
 }
 
+/**
+ * Read cols×rows from **xterm itself**, not from the status bar.
+ *
+ * ## The defect this replaces, and the two attempts that did not fix it
+ *
+ * The first version read the status bar. On the Linux runner it intermittently reported
+ * the *previous* width's columns — measured twice (runs `46124241301`, `46145389470`)
+ * with the same shape: 1440→82/142, 1280→82/142, 1024→60/60, 900→60/60. Two widths
+ * sharing one reading while `predictedCols` moved is the signature of a stale value:
+ * the bar renders what xterm's `onResize` last reported, and that callback fires after
+ * the layout decision.
+ *
+ * Two fixes were tried and both failed, for reasons worth keeping:
+ *
+ *   * **two consecutive equal readings** — stale values repeat. 1024 and 900 both read
+ *     60, so a poll accepted the stale pair.
+ *   * **cross-check against the canvas geometry** — measured `cols: 112` against an
+ *     expected 114: `canvasWidth / cellWidth` is off by a fixed amount (padding or the
+ *     scrollbar), so geometry-derived columns are not a usable oracle without first
+ *     measuring that offset.
+ *
+ * ## What this does instead
+ *
+ * `snapshot().cols` is `terminal.cols` — xterm's own field, the value `FitAddon` set and
+ * the value every resize notification is *about*. There is no second copy of it that can
+ * fall behind, which is what made the bar stale.
+ *
+ * A short settle is still needed, because `FitAddon.fit()` runs from a resize observer:
+ * the first poll after `resizeWindow` can legitimately see the previous geometry. The
+ * loop waits for two consecutive equal *xterm* readings — unlike the failed attempt
+ * above, this is not waiting on a repaint, it is waiting on `fit()` having run.
+ */
 async function readCols({ timeout = 10_000, interval = 100, width = null } = {}) {
-  // The bar is not part of the layout below the breakpoint; ask xterm instead of failing.
-  if (width !== null && width <= MOBILE_BREAKPOINT_PX) {
-    const fromTerminal = await readColsFromTerminal()
-    if (fromTerminal) return { ...fromTerminal, source: 'terminal' }
-    throw new Error(
-      `at ${width}px the status bar is replaced by the bottom nav (product behaviour) ` +
-        'and the terminal geometry could not be read from the probe either',
-    )
-  }
-
   const deadline = Date.now() + timeout
-  let lastText = null
+  let last = null
+  let previous = null
   while (Date.now() < deadline) {
-    try {
-      const element = await browser.$('[data-testid="status-bar"]')
-      if (await element.isExisting()) {
-        const text = await element.getText()
-        lastText = text
-        const match = /(\d+)\s*[×x]\s*(\d+)/.exec(text)
-        if (match) return { cols: Number(match[1]), rows: Number(match[2]), source: 'status-bar' }
+    const geometry = await readColsFromTerminal()
+    if (geometry) {
+      last = geometry
+      if (previous !== null && previous.cols === geometry.cols && previous.rows === geometry.rows) {
+        return { ...geometry, source: 'terminal', requestedWidth: width }
       }
-    } catch {
-      // The element was detached between the existence check and the read: the layout is
-      // still settling. Retry rather than failing.
+      previous = geometry
     }
     await new Promise(resolve => globalThis.setTimeout(resolve, interval))
   }
   throw new Error(
-    `status bar never became readable with cols×rows within ${timeout}ms; ` +
-      `last text: ${JSON.stringify(lastText)}`,
+    `xterm never reported a stable cols value within ${timeout}ms; ` +
+      `last reading: ${JSON.stringify(last)}`,
   )
 }
 
+/**
+ * The status bar's own reading, when it is part of the layout.
+ *
+ * Used only to *record* a disagreement, never to assert one. The bar lagging xterm by a
+ * frame is a real observation about the product; turning it into a red test is what
+ * produced the two failed attempts above — the floor assertion is about xterm's columns,
+ * not about how fast the bar repaints.
+ */
+async function readStatusBarCols() {
+  try {
+    const element = await browser.$('[data-testid="status-bar"]')
+    if (!(await element.isExisting())) return null
+    const text = await element.getText()
+    const match = /(\d+)\s*[×x]\s*(\d+)/.exec(text)
+    return match ? { cols: Number(match[1]), rows: Number(match[2]) } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * What the shell actually rendered, read from the DOM.
+ *
 /**
  * What the shell actually rendered, read from the DOM.
  *
@@ -487,6 +538,16 @@ describe('E2E-02 Explorer and Dock across widths', () => {
       const resize = await resizeWindow(width)
       const seen = await readPresentations()
       const { cols, rows: termRows } = await readCols({ width })
+      /*
+       * Record, don't assert: whether the status bar has caught up with xterm.
+       *
+       * The two failed fixes tried to make the bar the oracle. It is a *view* of xterm's
+       * geometry that repaints on the next frame, so a disagreement is expected right
+       * after a resize and is evidence about the bar, not about the layout. Comparing
+       * them here means the next reader can see whether the bar is ever wrong for longer
+       * than this poll — without making the floor assertion depend on it.
+       */
+      const statusBarGeometry = await readStatusBarCols()
       const entry = {
         requestedWidth: width,
         // What the OS granted. Kept separate from the request so a clamped width is
@@ -496,6 +557,7 @@ describe('E2E-02 Explorer and Dock across widths', () => {
         ...seen,
         cols,
         rows: termRows,
+        statusBarGeometry,
       }
       rows.push(entry)
 

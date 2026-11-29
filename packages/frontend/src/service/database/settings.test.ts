@@ -16,8 +16,13 @@ function storedValue(fields: Record<string, unknown>) {
 
 function lastWrittenSettings(): Record<string, unknown> {
   const calls = writeCalls()
-  expect(calls).toHaveLength(1)
-  const [sql, params = []] = calls[0]
+  /*
+   * The **last** write, not the only one: `getAppSettings` performs the terminal-theme
+   * migration inside the read, so a save that reads first produces two writes. Taking
+   * `calls[0]` would assert against the migration, not the save.
+   */
+  expect(calls.length).toBeGreaterThan(0)
+  const [sql, params = []] = calls[calls.length - 1]
   expect(sql).toContain('INSERT OR REPLACE INTO settings')
   expect(params[0]).toBe('app_settings')
   return JSON.parse(params[1] as string) as Record<string, unknown>
@@ -40,6 +45,49 @@ describe('terminalThemeLight default and one-time migration', () => {
     expect(settings.terminalThemeDark).toBe('one-dark')
     expect(settings.terminalThemeLightMigrated).toBe(true)
     expect(writeCalls()).toHaveLength(0)
+  })
+
+  it('removes a named key instead of keeping the stored value', async () => {
+    /*
+     * ## Measured through the GUI, not invented
+     *
+     * The reconnect panel treats an empty field as "use the shipped default", and the
+     * shipped default is a real state (`5`), not `0` and not whatever the row held
+     * before. `saveAppSettings` merged the patch over the stored row, so a key the
+     * caller had removed came back: the field was emptied, Save was clicked, and after a
+     * reload the old number was there again.
+     *
+     * A merge cannot express removal, so removals are named.
+     */
+    vi.mocked(select).mockResolvedValueOnce(
+      storedValue({ reconnectMaxAttempts: 9, reconnectBaseDelayMs: 800 }),
+    )
+
+    await saveAppSettings(
+      { reconnectBaseDelayMs: 800 },
+      { removeKeys: ['reconnectMaxAttempts'] },
+    )
+
+    const written = lastWrittenSettings()
+    expect('reconnectMaxAttempts' in written).toBe(false)
+    expect(written.reconnectBaseDelayMs).toBe(800)
+  })
+
+  it('leaves every other optional field alone when nothing is named for removal', async () => {
+    /*
+     * The guard on the fix: this function is called with a whole `AppSettings` row whose
+     * optional fields may legitimately be absent. Removal must never be inferred from an
+     * absent field, or saving the settings page would delete unrelated preferences.
+     */
+    vi.mocked(select).mockResolvedValueOnce(
+      storedValue({ customPrompt: 'keep me', reconnectMaxAttempts: 2 }),
+    )
+
+    await saveAppSettings({ terminalThemeLight: 'nord' })
+
+    const written = lastWrittenSettings()
+    expect(written.customPrompt).toBe('keep me')
+    expect(written.reconnectMaxAttempts).toBe(2)
   })
 
   it('persists the settled flag so a fresh install keeping solarized-light sticks', async () => {

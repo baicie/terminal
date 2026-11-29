@@ -234,6 +234,10 @@ declare_row!(HostRow {
     jump_host_auth_type,
     agent_forwarding,
     shell_integration,
+    // DDQ15 — the OpenSSH IdentityFile path. A host imported from an ssh config has no
+    // credential and no key material; this path is its whole authentication story, so
+    // an export that dropped it produced a host that could not connect.
+    identity_file_path,
     created_at,
     updated_at,
 });

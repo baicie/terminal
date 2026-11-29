@@ -178,6 +178,7 @@ pub async fn snapshot_before_migration(
         vacuum_into(pool, destination).await?;
         tracing::info!(target: "startup", stage = "vacuum-into-finished", "db bootstrap");
         let report = verify_snapshot(pool, destination).await?;
+        tighten_snapshot_permissions(destination)?;
         tracing::info!(
             target: "startup",
             stage = "snapshot-verification-finished",
@@ -241,6 +242,72 @@ async fn vacuum_into(pool: &Pool<Sqlite>, destination: &Path) -> Result<(), Back
             path: target.clone(),
             reason: error.to_string(),
         })
+}
+
+/// Tighten a snapshot to owner-only on Unix.
+///
+/// ## Why a copy of the database needs this
+///
+/// The live `terminal.db` is created by SQLite with the process umask, which on a normal
+/// desktop is `0644` — world-readable. That matters for a **snapshot**, not the live file:
+/// `VACUUM INTO` copies every column, and on a machine that has not run the credential
+/// migration the `password` column still holds plaintext. A backup that sits in
+/// `~/Library/Application Support/.../backups/` at `0644` is readable by every other
+/// account on the machine, while `vault.json` beside it is `0600`.
+///
+/// Measured on macOS before this: `ls -l` on a fresh pre-migration snapshot showed
+/// `-rw-r--r--`. Not changed on Windows, where the profile directory ACL is what
+/// protects the file and a mode is not expressible.
+#[cfg(unix)]
+fn tighten_snapshot_permissions(path: &Path) -> Result<(), BackupError> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|error| {
+        BackupError::Destination {
+            path: path.display().to_string(),
+            reason: format!("could not restrict the snapshot to its owner: {error}"),
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn tighten_snapshot_permissions(_path: &Path) -> Result<(), BackupError> {
+    Ok(())
+}
+
+/// A verified snapshot at `destination`, for callers that are not a migration.
+///
+/// The same three facts `backup_database_before_migration` establishes (vacuum, reopen
+/// read-only, verify), without the marker or the transaction: a user-requested backup
+/// must not create a pending-migration marker, because nothing is about to migrate and
+/// the next startup would then look for a migration that never happened.
+pub async fn snapshot_to(
+    pool: &Pool<Sqlite>,
+    destination: &Path,
+) -> Result<BackupReport, BackupError> {
+    prepare_destination(destination)?;
+    let written = tokio::time::timeout(BACKUP_BUDGET, async {
+        vacuum_into(pool, destination).await?;
+        let report = verify_snapshot(pool, destination).await?;
+        tighten_snapshot_permissions(destination)?;
+        Ok::<_, BackupError>(report)
+    })
+    .await;
+    match written {
+        Ok(Ok(mut report)) => {
+            // No transaction owns this snapshot; the field is reused as the file name so
+            // a caller that logs it names the right file.
+            report.transaction_id = String::new();
+            Ok(report)
+        }
+        Ok(Err(error)) => {
+            discard(destination);
+            Err(error)
+        }
+        Err(_elapsed) => {
+            discard(destination);
+            Err(BackupError::Timeout(BACKUP_BUDGET))
+        }
+    }
 }
 
 /// Reopen the snapshot read-only and check it against the database it copies.

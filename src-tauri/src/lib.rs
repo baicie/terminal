@@ -46,6 +46,9 @@ mod terminal_smoke;
 mod tray;
 #[cfg(feature = "smoke-updater")]
 mod updater_probe;
+mod user_backup;
+#[cfg(test)]
+mod user_backup_tests;
 mod vault;
 mod window_cmd;
 
@@ -487,6 +490,8 @@ pub fn run() {
             startup_trace::startup_stage,
             startup_trace::startup_stage_failed,
             backup_database_before_migration,
+            // DDQ15 — a backup the user asked for, paired with the vault
+            user_backup::backup_database_now,
             db_recovery_status,
             db_recovery_retry,
             runtime_instance_lock_held,

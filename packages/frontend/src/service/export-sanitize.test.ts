@@ -167,6 +167,28 @@ describe('secret columns never reach the export', () => {
   })
 })
 
+describe('DDQ15 — an imported host keeps the path that authenticates it', () => {
+  it('exports identity_file_path', () => {
+    /*
+     * A host imported from `~/.ssh/config` has no credential and no key material: this
+     * path is its whole authentication story. It used to be dropped, so the round trip
+     * produced a host that could not connect and did not appear in the rebind report
+     * either (that report is keyed on `credential_ref`, which such a host lacks).
+     */
+    const out = sanitizeHostRow(
+      hostRow({ identity_file_path: '~/.ssh/id_ed25519' }),
+    ) as unknown as Record<string, unknown>
+    expect(out.identity_file_path).toBe('~/.ssh/id_ed25519')
+  })
+
+  it('exports null, not undefined, when the host has none', () => {
+    // The file's shape has to stay stable across rows: a consumer reading
+    // `host.identity_file_path` must see `null`, never a missing key.
+    const out = sanitizeHostRow(hostRow({})) as unknown as Record<string, unknown>
+    expect(out.identity_file_path).toBeNull()
+  })
+})
+
 describe('an ssh key whose reference cannot be read', () => {
   it('refuses the export instead of dropping the pointer', () => {
     // The key table has a credential_ref column too. Exporting the key without it

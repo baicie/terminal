@@ -35,6 +35,20 @@ export interface ExportedHost {
   jump_host_auth_type: string | null
   agent_forwarding: number
   shell_integration: string | null
+  /**
+   * DDQ15 — the OpenSSH `IdentityFile` path, when the host came from an import.
+   *
+   * It used to be dropped, and that made the export a lossy round trip in the one
+   * way that is invisible: a host imported from `~/.ssh/config` has **no credential
+   * and no key material** — its whole authentication story is this path. After
+   * export → import it had neither, so it could not connect and did not appear in
+   * the rebind report either (that report is keyed on `credential_ref`, which such
+   * a host does not have).
+   *
+   * It is a path, not a secret: the app never reads it implicitly (see
+   * `session-credentials.ts`), and the import wizard asks the user to resolve it.
+   */
+  identity_file_path: string | null
   created_at: number
   updated_at: number
   /**
@@ -64,6 +78,8 @@ const HOST_FIELDS = [
   'jump_host_auth_type',
   'agent_forwarding',
   'shell_integration',
+  // DDQ15 — without it an imported host round-trips into one that cannot connect.
+  'identity_file_path',
   'created_at',
   'updated_at',
 ] as const

@@ -380,7 +380,26 @@ const budgets = {
   // The ceiling moves by 1 KB rather than by the 0.14 KB overage because 664.00 − 663.96
   // is 0.04 KB of headroom, and the entries above record that a local build runs several KB
   // below CI. A ceiling that tight would pass here and fail there.
-  totalGzip: 665 * 1024,
+  //
+  // 667 KB (was 665 KB). DDQ15/DDQ16 — a backup button and the reconnect controls.
+  // Measured by building the same source twice, once with the two new panels rendered
+  // and once with only their render sites removed, so the number is these features' own
+  // cost rather than branch-wide drift:
+  //
+  //   without the panels                     665.10 KB
+  //   with them                              665.86 KB
+  //   difference                             +0.76 KB
+  //
+  // Both panels land in lazy chunks — the data tab and the settings view are behind the
+  // router — so the initial budget did not move at all (131.41 → 131.41 KB): the
+  // first-terminal critical path is untouched. What the 0.76 KB buys is the two things
+  // the audit found missing: a backup a user can actually take, and a reconnect setting
+  // with a producer.
+  //
+  // The ceiling moves by 2 KB rather than 0.87 KB because the entries above record that
+  // this environment builds several KB below CI; 665.86 + 0.87 = 666.73, and 667 leaves
+  // 1.14 KB. That is the same order as every previous adjustment.
+  totalGzip: 667 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

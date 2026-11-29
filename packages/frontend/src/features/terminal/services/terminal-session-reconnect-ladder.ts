@@ -44,6 +44,16 @@ export interface TerminalReconnectLadderDependencies {
   initialSessionId: string | null
   /** Arms the recovery timer that opens the next ladder after a backoff. */
   armRecovery: (policy: ResolvedReconnectPolicy) => void
+  /**
+   * F13 — the policy in force *now*, re-read at each rung.
+   *
+   * A user who changes the setting while a ladder is walking expects the next wait to
+   * follow the new numbers. The first version read the policy once at the top of the
+   * ladder and held it for every rung, so a mid-ladder change only reached the ladder
+   * after this one — which the module's own comment described as "reads fresh each
+   * time", a claim the code did not honour.
+   */
+  policy: () => ResolvedReconnectPolicy
 }
 
 /**
@@ -58,11 +68,17 @@ export async function runReconnectLadder(args: {
   reason: string
   signal: AbortSignal
   generation: number
-  policy: ResolvedReconnectPolicy
   dependencies: TerminalReconnectLadderDependencies
 }): Promise<void> {
-  const { record, mode, reason, signal, generation, policy, dependencies } = args
-  const attempts = mode === 'automatic' ? policy.maxAttempts : 1
+  const { record, mode, reason, signal, generation, dependencies } = args
+  /*
+   * The budget is still fixed for the ladder — but it is read here, at the top, from
+   * the same live source the delays come from. An attempt count that changes halfway
+   * through would make the number the ladder finally reports depend on when a settings
+   * write landed; a *delay* changing halfway through is exactly what a user asking for
+   * a shorter backoff wants.
+   */
+  const attempts = mode === 'automatic' ? dependencies.policy().maxAttempts : 1
   /*
    * F06 — the ladder remembers the last *failure*, not just its sentence.
    *
@@ -82,14 +98,16 @@ export async function runReconnectLadder(args: {
   while (attempt < attempts) {
     attempt += 1
     if (attempt > 1) dependencies.prepareIo(record)
-    const delay = mode === 'automatic' ? reconnectDelayFor(policy, attempt) : 0
+    // Read per rung: a settings write during a backoff reaches the next wait.
+    const rungPolicy = dependencies.policy()
+    const delay = mode === 'automatic' ? reconnectDelayFor(rungPolicy, attempt) : 0
     updateTerminalState(record, {
       status: 'reconnecting',
       sessionId: null,
       error: null,
       attempt,
       reason: lastFailure.error,
-      nextRetryAt: mode === 'automatic' ? policy.now() + delay : undefined,
+      nextRetryAt: mode === 'automatic' ? rungPolicy.now() + delay : undefined,
       retryable: true,
       // This loop is the automatic ladder, so the record says so while it
       // runs. Without it the record would carry `null` and a host wake could
@@ -103,7 +121,7 @@ export async function runReconnectLadder(args: {
 
     if (mode === 'automatic') {
       try {
-        await policy.sleep(delay, signal)
+        await rungPolicy.sleep(delay, signal)
       } catch (error) {
         if (signal.aborted || !dependencies.isActive(record, generation)) return
         if (dependencies.isActive(record, generation)) {
@@ -113,7 +131,7 @@ export async function runReconnectLadder(args: {
             retryable: true,
             recovery: 'automatic',
           })
-          dependencies.armRecovery(policy)
+          dependencies.armRecovery(rungPolicy)
         }
         return
       }
@@ -178,5 +196,5 @@ export async function runReconnectLadder(args: {
   // F18 — the ladder's verdict is a finished connection; the start path's terminal
   // branch does not record, so exactly one of the two runs per logical connection.
   recordTerminalConnectionFailure(record.request, lastFailure)
-  dependencies.armRecovery(policy)
+  dependencies.armRecovery(dependencies.policy())
 }

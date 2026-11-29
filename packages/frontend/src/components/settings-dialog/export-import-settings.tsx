@@ -4,6 +4,7 @@ import { toast } from '@/components/ui/sonner'
 import { exportDataToFile, importDataWithSecretPolicy } from '@/service/sync'
 import { ExportIntegrityError } from '@/service/export-sanitize'
 import type { ImportSecretsDiagnosis, ImportSecretsPolicy } from '@/service/sync'
+import { BackupNowPanel } from './backup-now-panel'
 import { CredentialMigrationPanel } from './credential-migration-panel'
 import { ExportImportContent } from './export-import-content'
 import {
@@ -123,6 +124,14 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
 
   return (
     <div className="space-y-6">
+    {/*
+      DDQ15 — the real backup, above the JSON export.
+      Order is the message: a verified database+vault snapshot is what restores a
+      profile, and the export below it is a portable subset that cannot carry a
+      credential. The audit found the trial instructions pointing at the export.
+    */}
+    <BackupNowPanel />
+    <Separator />
     <ExportImportContent
       exporting={exporting}
       importMode={importMode}
