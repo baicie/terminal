@@ -428,3 +428,35 @@ node scripts/check-verification-evidence.mjs
 | e2e-02 Linux 列滞后 | 修法已实施，待 CI | 本机无法验证 |
 | e2e-09 100 轮真实工作 | 修法已实施，待 CI | 本机无 gui-e2e 构建 |
 | 证据重采 | **待执行** | 需要在 CI 上跑 macOS 证据 job |
+
+---
+
+## 合并与 CI
+
+**PR #188 → `e0a4d149`（squash），CI 19/19 全绿**，包括三个平台的 GUI E2E 与 `required`。
+
+这一轮 CI 抓到**三个我自己引入的缺陷**，每一个都值得记，因为它们都不是"环境问题"：
+
+| 缺陷 | 抓到它的地方 | 教训 |
+| --- | --- | --- |
+| 隔离报告写在它要保护的 profile 里 | 第一次真实 Windows 运行 | 一个说不出自己为什么拒绝的门禁，要先补输出捕获 |
+| 漏传 `-RunnerSid`，共享 runner 的拒绝分支永不触发 | 自查隔离路径时 | 空转的判断与正确的判断在代码审查里长得一样 |
+| 重写 `readCols` 时删掉了 `readColsFromTerminal` 的定义 | macOS + Linux GUI E2E | 本地要跑同一个 spec，不能只跑别的 |
+
+**第二条最严重**：`if (runnerSid && currentSid === runnerSid)` 在 `runnerSid` 为空时恒假 —— 适配器会判定"已隔离"，然后在 runner 的真实 profile 里安装 A 和 B。这正是这套 harness 存在的理由。
+
+**第三条的本地复现走过一段弯路**：我先用裸 `vite build` 重建 dist，看到
+`last reading: null`，差点当成产品缺陷 —— 实际是没设 `VITE_TERMINAL_GUI_E2E=1`，
+探针根本没进 bundle。用 `run-gui-e2e.mjs` 的完整流程后本地 5/5 全过。
+
+这与 Windows 那次的 `custom-protocol` 是同一类错误：**验证一个构建行为，必须用
+CI 实际使用的那种构建方式。**
+
+## 证据重采
+
+`packages/frontend/src` 在 `FINGERPRINT_PATHS` 内，本轮改了它，六份证据当场失效
+（`3cfd2c24…` → `7dcbd17f…`）。合并后已在 main 的 `e0a4d149` 上派发
+`real-machine-matrix.yml`（run `46248678987`）。
+
+**没有手改旧 manifest，没有放宽门禁。** 重采完成前，main 上的 `qualification` 模式
+证据门禁是红的，这是正确状态。
