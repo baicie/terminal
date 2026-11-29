@@ -75,6 +75,42 @@ describe('DDQ13 — a shared runner profile can never produce a Windows PASS', (
     assert.match(body, /if\s*\(\s*isolationExit\s*!==\s*0\s*\|\|\s*!isolation\?\.isolated\s*\)/)
   })
 
+  it('writes the isolation report outside the profile it protects', () => {
+    /*
+     * Measured on the first Windows CI run: the report was written to `work/`, which is
+     * the *parent* of the isolated profile, and `windows-isolation-check.ps1` refuses an
+     * `-OutFile` under the user profile with `REFUSED_UNSAFE_OUTFILE` (exit 2) — so the
+     * run aborted before printing any verdict. The path has to be outside `work`.
+     */
+    const body = windowsAdapter()
+    assert.match(
+      body,
+      /const isolationReport = path\.join\(workRoot,/,
+      'the isolation report must be written under workRoot, not inside the profile',
+    )
+    assert.doesNotMatch(
+      body,
+      /isolationReport = path\.join\(work,/,
+      'work/ is the parent of the isolated profile; the preflight refuses that',
+    )
+  })
+
+  it('distinguishes "no report" from "refused"', () => {
+    /*
+     * A missing report means the script never got as far as a verdict (unsafe OutFile,
+     * malformed invocation). Reading that as "not isolated, carry on" would run an
+     * installer on an unproven profile; reading it as NOT_RUN would hide a harness bug.
+     * It is FAIL, with the exit code.
+     */
+    const body = windowsAdapter()
+    assert.match(body, /if \(!existsSync\(isolationReport\)\)/)
+    const missing = body.slice(
+      body.indexOf('if (!existsSync(isolationReport))'),
+      body.indexOf('const isolation = JSON.parse'),
+    )
+    assert.match(missing, /status = 'FAIL'/)
+  })
+
   it('records the installer identifier check as NOT_RUN instead of faking it', () => {
     /*
      * `inspectWindows` cannot read the Tauri identifier from an NSIS file; it returns

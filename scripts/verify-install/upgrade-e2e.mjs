@@ -1748,7 +1748,19 @@ async function runWindows(flags) {
   const db = path.join(roaming, expectedIdentifier, 'terminal.db')
   const vault = path.join(roaming, 'terminal', 'vault.json')
   const token = 'ddq13-windows-' + Date.now()
-  const isolationReport = path.join(work, 'windows-isolation.json')
+  /*
+   * The report must land **outside** the profile it protects.
+   *
+   * `windows-isolation-check.ps1` treats an `-OutFile` under the user profile as
+   * `REFUSED_UNSAFE_OUTFILE` (exit 2) — a report written into the profile it is meant to
+   * protect could itself be what makes the profile non-disposable. Measured: the first
+   * version put it in `work/…`, which is the *parent* of `work/profile`, so the check
+   * fired and the whole run aborted before it printed a verdict.
+   *
+   * `workRoot` is `os.tmpdir()` (or `--work-dir`), which is outside the isolated
+   * profile either way.
+   */
+  const isolationReport = path.join(workRoot, 'windows-isolation-' + path.basename(work) + '.json')
 
   const reportJson = {
     provider: PROVIDER,
@@ -1799,9 +1811,21 @@ async function runWindows(flags) {
   } catch (error) {
     isolationExit = error.status ?? 1
   }
-  const isolation = existsSync(isolationReport)
-    ? JSON.parse(readFileSync(isolationReport, 'utf8'))
-    : null
+  if (!existsSync(isolationReport)) {
+    /*
+     * No report at all is a different failure from a refusal, and it must not be read as
+     * "not isolated, carry on". The most likely cause is the script exiting before it
+     * writes — an unsafe `-OutFile`, a malformed invocation — and the exit code says
+     * which; recording it is what makes the next reader able to tell.
+     */
+    add('profile isolation', 'FAIL',
+      `the preflight exited ${isolationExit} without writing ${isolationReport}`)
+    reportJson.status = 'FAIL'
+    await report(work, reportDir, reportJson)
+    console.log(JSON.stringify(reportJson, null, 2))
+    return reportJson
+  }
+  const isolation = JSON.parse(readFileSync(isolationReport, 'utf8'))
   reportJson.isolation = isolation
   if (isolationExit !== 0 || !isolation?.isolated) {
     const reason = isolation?.reasonCode ?? 'no isolation report'
