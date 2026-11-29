@@ -329,7 +329,7 @@ pub fn user_backup_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<BackupEntry
         }
     }
     // Newest first: the backup a user wants is almost always the last one they took.
-    found.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.created_at));
     Ok(found)
 }
 
