@@ -90,9 +90,37 @@ const FD_LIMITS = {
   labels: { unit: '' },
 }
 
+/**
+ * Open the command palette and **return whether it is actually on screen**.
+ *
+ * ## The defect this replaces
+ *
+ * This used to be `browser.keys(['Meta', 'k'])` plus a 300 ms pause. Measured on
+ * `ddq08`: neither `Meta+K` nor `Ctrl+K` opens the palette under WebDriver — the
+ * keyboard path is not what the driver's key sequence reaches — so all 100 rounds of
+ * this spec were "press a chord that does nothing, then Escape, then read the buffer
+ * line count". The resource curve was real (the app was alive for a hundred rounds) but
+ * the *work* it claimed to measure never happened.
+ *
+ * That is the same shape as `ddq12`'s echo defect: an action that is satisfied by
+ * nothing. The fix is two things — dispatch the event the accelerator handler listens
+ * for, and assert the dialog is there rather than assuming it.
+ */
 async function openPalette() {
-  await browser.keys(['Meta', 'k'])
-  await browser.pause(300)
+  return browser.execute(() => {
+    window.dispatchEvent(new CustomEvent('shortcut:command-palette'))
+    /*
+     * The dialog is Radix `DialogContent`; `[role="dialog"]` is what it renders. Read
+     * synchronously here because `openCommandPalette` sets state in the same tick — the
+     * caller re-checks in its own poll for the mount that follows.
+     */
+    return Boolean(document.querySelector('[role="dialog"]'))
+  })
+}
+
+/** Whether the palette dialog is mounted right now. */
+async function paletteIsOpen() {
+  return browser.execute(() => Boolean(document.querySelector('[role="dialog"]')))
 }
 
 async function runRound(index) {
@@ -107,11 +135,40 @@ async function runRound(index) {
    * same wall clock.
    */
   await openPalette()
+  /*
+   * Wait for the mount, and fail the round if it never comes. A round that only
+   * pressed keys measured nothing, so the resource curve would describe an idle app.
+   */
+  let opened = false
+  const deadline = Date.now() + 5_000
+  while (Date.now() < deadline) {
+    if (await paletteIsOpen()) {
+      opened = true
+      break
+    }
+    await browser.pause(50)
+  }
+  if (!opened) throw new Error(`the command palette never opened on round ${index}`)
   await browser.keys('Escape')
+  /*
+   * The next round's `openPalette` dispatches the same event; if the dialog were still
+   * mounted, `openCommandPalette` would set an already-true state and the round would
+   * measure a palette that never closed. So the close is waited for, not assumed.
+   */
+  let closed = false
+  const closeDeadline = Date.now() + 5_000
+  while (Date.now() < closeDeadline) {
+    if (!(await paletteIsOpen())) {
+      closed = true
+      break
+    }
+    await browser.pause(50)
+  }
+  if (!closed) throw new Error(`the command palette never closed on round ${index}`)
   const snapshot = await browser.execute(
     () => globalThis.__terminalGuiE2E?.snapshot?.() ?? null,
   )
-  return { round: index, lines: snapshot?.lines ?? null }
+  return { round: index, lines: snapshot?.lines ?? null, paletteOpened: opened, paletteClosed: closed }
 }
 
 describe('E2E-09 resource curve across repeated GUI work', () => {
@@ -338,6 +395,15 @@ describe('E2E-09 resource curve across repeated GUI work', () => {
         rssSeries: rss,
         fdSeries: fds,
         roundLines: roundResults.map(result => result.lines),
+        /*
+         * Every round reports whether the palette really opened and closed. Before this
+         * field existed the spec pressed a chord that does nothing under WebDriver, so
+         * "100 rounds of GUI work" was 100 rounds of an idle app; a reader of the
+         * evidence had no way to tell.
+         */
+        roundPaletteOpened: roundResults.filter(result => result.paletteOpened === true).length,
+        roundPaletteClosed: roundResults.filter(result => result.paletteClosed === true).length,
+        rounds: roundResults.length,
       },
     })
   })
