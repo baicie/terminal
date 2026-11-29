@@ -24,7 +24,7 @@
  *     [--expect-backup] \
  *     [--fault none|corrupt-db|read-only-data-dir|restart-idempotent|restore-backup|downgrade|interrupted|disk-full]
  */
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
@@ -1817,14 +1817,33 @@ async function runWindows(flags) {
   ], { encoding: 'utf8' }).trim()
   const runnerSid = process.env.UPGRADE_RUNNER_SID || sid
   let isolationExit = 0
+  /*
+   * ## The preflight's own output has to be captured, not swallowed
+   *
+   * Measured on the second Windows run: the report said only "the preflight exited 1
+   * without writing …". That sentence names no cause, and the cause was in the
+   * preflight's stderr — which `stdio: 'ignore'` (the `execFileSync` default for a
+   * command whose output nobody reads) threw away. A harness that cannot say why its
+   * own gate refused is the "artifact under-reports itself" defect again.
+   *
+   * Both streams are captured and recorded on the refusal path.
+   */
+  let isolationStdout = ''
+  let isolationStderr = ''
   try {
-    execFileSync('powershell', [
+    const finished = spawnSync('powershell', [
       '-NoProfile', '-File', path.join(HERE, 'windows-isolation-check.ps1'),
       '-ExpectedSid', sid, '-RunnerSid', runnerSid, '-OutFile', isolationReport,
-    ], { encoding: 'utf8', stdio: 'pipe' })
+    ], { encoding: 'utf8', timeout: 5 * 60_000 })
+    isolationExit = finished.status ?? 1
+    isolationStdout = finished.stdout ?? ''
+    isolationStderr = finished.stderr ?? ''
   } catch (error) {
-    isolationExit = error.status ?? 1
+    isolationExit = 1
+    isolationStderr = errorMessage(error)
   }
+  reportJson.isolationStdout = isolationStdout.slice(-4000)
+  reportJson.isolationStderr = isolationStderr.slice(-4000)
   if (!existsSync(isolationReport)) {
     /*
      * No report at all is a different failure from a refusal, and it must not be read as
@@ -1832,8 +1851,18 @@ async function runWindows(flags) {
      * writes — an unsafe `-OutFile`, a malformed invocation — and the exit code says
      * which; recording it is what makes the next reader able to tell.
      */
+    /*
+     * Name the cause, not just the symptom. The preflight writes nothing when it dies
+     * before the classifier — an argument error, an unsafe OutFile, a PowerShell
+     * exception — and its own words are the only thing that distinguishes them.
+     */
+    const explained = [isolationStderr, isolationStdout]
+      .map(text => text.trim())
+      .filter(text => text.length > 0)
+      .join(' | ')
     add('profile isolation', 'FAIL',
-      `the preflight exited ${isolationExit} without writing ${isolationReport}`)
+      `the preflight exited ${isolationExit} without writing ${isolationReport}` +
+        (explained ? `: ${explained.slice(0, 1500)}` : ': it printed nothing on either stream'))
     reportJson.status = 'FAIL'
     await report(work, reportDir, reportJson)
     console.log(JSON.stringify(reportJson, null, 2))
