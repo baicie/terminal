@@ -75,6 +75,20 @@ describe('DDQ13 — a shared runner profile can never produce a Windows PASS', (
     assert.match(body, /if\s*\(\s*isolationExit\s*!==\s*0\s*\|\|\s*!isolation\?\.isolated\s*\)/)
   })
 
+  it('invokes pwsh, not the 5.1 `powershell` name', () => {
+    /*
+     * Measured on the Windows runner: the preflight exited 1 having written no report.
+     * `windows-isolation-check.ps1` writes evidence with `Set-Content -Encoding UTF8`,
+     * which in Windows PowerShell **5.1** means UTF-8 *with a BOM*; the classifier's
+     * `JSON.parse` rejects the BOM, exits 2, and writes nothing. The workflow has always
+     * used `pwsh`; only this adapter used the bare `powershell` name.
+     */
+    const body = windowsAdapter()
+    assert.match(body, /spawnSync\(POWERSHELL,/)
+    assert.doesNotMatch(body, /spawnSync\('powershell'/)
+    assert.match(source, /const POWERSHELL = .*'pwsh'/)
+  })
+
   it('passes -RunnerSid, without which the shared-profile refusal cannot fire', () => {
     /*
      * Measured in `windows-isolation-classify.mjs`: the shared-runner refusal is

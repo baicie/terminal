@@ -1722,6 +1722,23 @@ function execFileSyncSqlite(dbPath, sql) {
  * unlock are macOS-only in this harness today. They are listed in `notRun` with the
  * reason, never silently skipped.
  */
+/**
+ * The PowerShell this harness must use: `pwsh`, not `powershell`.
+ *
+ * ## Measured: the Windows job failed with "exited 1 without writing the report"
+ *
+ * `windows-isolation-check.ps1` writes its evidence with
+ * `Set-Content -Encoding UTF8`. In **Windows PowerShell 5.1** that encoding is
+ * UTF-8 **with a BOM**; in PowerShell 7 it is UTF-8 without one. The classifier reads the
+ * evidence with `JSON.parse(readFileSync(…))`, and a leading BOM makes that throw — so it
+ * exits 2 having written **no report at all**, which is exactly the symptom.
+ *
+ * The workflow has always invoked the preflight with `pwsh` (its own `shell: pwsh`
+ * blocks and its explicit `& pwsh -NoProfile -File …`). Only this adapter used the bare
+ * name `powershell`, which on a Windows runner resolves to 5.1.
+ */
+const POWERSHELL = process.platform === 'win32' ? 'pwsh' : 'powershell'
+
 async function runWindows(flags) {
   const aInstaller = path.resolve(flags['a-installer'])
   const bInstaller = path.resolve(flags['b-installer'])
@@ -1811,7 +1828,7 @@ async function runWindows(flags) {
    * account the caller passes the original runner SID instead, which is a different
    * value, and the SID comparison then proceeds to the expected-SID check.
    */
-  const sid = execFileSync('powershell', [
+  const sid = execFileSync(POWERSHELL, [
     '-NoProfile', '-Command',
     '([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value',
   ], { encoding: 'utf8' }).trim()
@@ -1831,7 +1848,7 @@ async function runWindows(flags) {
   let isolationStdout = ''
   let isolationStderr = ''
   try {
-    const finished = spawnSync('powershell', [
+    const finished = spawnSync(POWERSHELL, [
       '-NoProfile', '-File', path.join(HERE, 'windows-isolation-check.ps1'),
       '-ExpectedSid', sid, '-RunnerSid', runnerSid, '-OutFile', isolationReport,
     ], { encoding: 'utf8', timeout: 5 * 60_000 })
