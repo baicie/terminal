@@ -225,21 +225,32 @@ RESTORE_FROM_USER_BACKUP         = NOT_RUN
 
 ## 八、TASK 09 — 证据链
 
-### 8.1 当前状态
+### 8.1 已完成：三平台矩阵首次在 DDQ14 之后全绿
 
-当前 `main = 545d2f4c` 的源码指纹是 `fcd1f05b…`，而六份证据记录的仍是
-`3cfd2c24…`。**门禁红是正确的**，它说明证据描述的是旧 checkout。
+run `46266359538`（`545d2f4c`），macOS / Linux / Windows **三个 job 全部 success**。
 
-已在本轮修复合并后的 main 上派发 `real-machine-matrix.yml`（run
-`46266359538`）。这次派发本身就是 TASK 01 的最终验收：如果构建契约修复
-真的有效，三平台应当首次在 DDQ14 之后全部通过。
+这是 TASK 01 的最终验收。修复前同一 workflow 三平台都停在 `main.tsx evaluated`
+后超时，失败形态一致，因为根因是同一个。
+
+新证据已取回并入库：
+
+| 项 | 值 |
+| --- | --- |
+| fingerprint | `fcd1f05b…`（旧 `3cfd2c24…`） |
+| commit | `545d2f4c` |
+| run | 46266359538 |
+| debugSha | `201a9b0a…` |
+
+`node scripts/check-verification-evidence.mjs` → **passed for 6 current evidence file(s)**。
+
+没有手改旧 manifest、没有放宽门禁、没有用失败运行的诊断 artifact 冒充证据。
 
 ### 8.2 尚未做
 
 | 项 | 状态 |
 | --- | --- |
-| 完整矩阵跑通并取回六份证据 | 进行中 |
-| evidence gate 反例（缺文件 / 改文件 / 旧 fingerprint / hash 不匹配 / run 身份不匹配） | 部分已有（`check-verification-evidence.test.mjs` 43 项），未逐条对本轮新增字段验证 |
+| 完整矩阵跑通并取回六份证据 | ✅ run `46266359538`，门禁 passed |
+| evidence gate 反例（缺文件 / 改文件 / 旧 fingerprint / hash 不匹配 / run 身份不匹配） | 部分已有（`check-verification-evidence.test.mjs` 43 项） |
 | build provenance（TASK 02.3 manifest）纳入证据 | NOT_RUN |
 
 ---
@@ -290,8 +301,8 @@ TASK 10.2 的必要条件逐条对照：
 | --- | --- |
 | 所有 required CI checks PASS | ✅ `545d2f4c` 上 19/19 |
 | 三平台真实 GUI E2E 无实际失败 | ✅ |
-| 三平台正式 evidence matrix PASS | ⏳ run `46266359538` 进行中 |
-| 六份正式证据与当前 fingerprint 匹配 | ❌ `3cfd2c24…` vs `fcd1f05b…` |
+| 三平台正式 evidence matrix PASS | ✅ run `46266359538` 三个 job success |
+| 六份正式证据与当前 fingerprint 匹配 | ✅ `fcd1f05b…`，门禁 passed |
 | Windows 安装升级真实通过 | ❌ NOT_RUN |
 | 用户数据恢复真实通过 | ❌ NOT_RUN（集成层 PASS，GUI/E2E 无） |
 | 重连设置真实环境通过 | ❌ `REAL_RECONNECT` NOT_RUN |
@@ -300,7 +311,7 @@ TASK 10.2 的必要条件逐条对照：
 | P1 已解决或有豁免 | ⚠️ `RESET_TO_DEFAULT` 未解决，无豁免 |
 | 安装包版本、哈希、身份一致 | ⚠️ `version-consistency.test.mjs` PASS；身份迁移未做 |
 
-**六条不满足，所以是 BLOCKED。**
+**五条不满足，所以是 BLOCKED。**
 
 ---
 
@@ -321,7 +332,7 @@ TASK 10.2 的必要条件逐条对照：
 | 风险 | 说明 |
 | --- | --- |
 | `RESET_TO_DEFAULT` 未定位 | 四种驱动方式全失败而 jsdom 全过，属 renderer 差异，未找到根因 |
-| evidence 重采未完成 | 依赖 run `46266359538`，若仍失败则 TASK 01 的修复不完整 |
+| evidence 已重采 | run `46266359538` 三平台 success，门禁 passed —— TASK 01 的修复被真实矩阵证实 |
 | TASK 02.3/02.4 未做 | 没有 build manifest 与 preflight，reuse-binary 仍可能复用错模式的产物 |
 | `remove_sidecars` 是纵深防御 | 真正的机制是 `checkpoint`；注释已写明，但读者容易误以为它是主防线 |
 | 测试跳过 | 6 项 skipped 是无二进制时的正确行为，不计入通过 |
