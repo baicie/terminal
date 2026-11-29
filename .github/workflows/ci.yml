@@ -229,6 +229,15 @@ jobs:
             pnpm --filter=@terminal/frontend exec vite build --outDir dist-smoke
           grep -rq "phase9.7-vault-one-time" packages/frontend/dist-smoke
           rm -rf packages/frontend/dist-smoke
+      # DDQ14 — a shipping bundle must not carry the builder's home directory.
+      #
+      # No gate scanned for this before: a `console.log` of a resolved path, or an error
+      # message quoting a temp directory, ships the account name of whoever built the
+      # artifact. The script refuses to pass when `dist/` is missing, for the same reason
+      # the Vault-probe gate above was rewritten — a gate that scans nothing has not
+      # cleared anything.
+      - name: The production bundle carries no developer absolute path
+        run: node scripts/check-no-absolute-paths.mjs
 
   frontend-audit:
     # Phase 9.2 recorded the front-end audit as NOT_RUN because the developer
