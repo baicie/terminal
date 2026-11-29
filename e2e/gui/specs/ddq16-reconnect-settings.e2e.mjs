@@ -66,15 +66,38 @@ async function goTo(target) {
  * locales the app ships.
  */
 async function selectConnectionTab() {
-  const ok = await browser.execute(() => {
-    const tab = Array.from(document.querySelectorAll('[role="tab"]')).find(node =>
-      /Connection|连接|Connexion/i.test(node.textContent ?? ''),
-    )
-    if (!(tab instanceof HTMLElement)) return false
-    tab.click()
-    return true
-  })
-  if (!ok) throw new Error('the Connection tab was not found in the settings tab list')
+  /*
+   * ## The tab list is rendered after an async settings read
+   *
+   * Measured on both macOS and Linux: the first version called this immediately after
+   * `goTo('/settings')` and failed with "the Connection tab was not found". The settings
+   * view loads its row from SQLite first and renders a spinner until it arrives, so the
+   * tab list does not exist yet. Clicking a tab is the wrong thing to poll for; the tab
+   * existing is.
+   *
+   * The predicate both waits and clicks in one round trip, so no window opens between
+   * "present" and "clicked".
+   */
+  const clicked = await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
+        const tab = tabs.find(node =>
+          /Connection|连接|Connexion/i.test(node.textContent ?? ''),
+        )
+        if (!(tab instanceof HTMLElement)) return false
+        tab.click()
+        return true
+      }),
+    {
+      timeout: 20_000,
+      interval: 250,
+      timeoutMsg:
+        'the settings tab list never rendered a Connection tab — the settings page ' +
+        'stayed on its loading state',
+    },
+  )
+  if (!clicked) throw new Error('the Connection tab could not be clicked')
 }
 
 /**
@@ -110,15 +133,25 @@ describe('DDQ16 — reconnect settings are reachable, saved and persisted', () =
 
   afterEach(function () {
     if (this.currentTest?.state !== 'failed') return
-    const err = this.currentTest.err
-    failures.push({
-      title: this.currentTest.title,
-      error:
-        (typeof err === 'string' ? err : undefined) ??
-        err?.message ??
-        err?.stack?.split('\n')[0] ??
-        String(err),
-    })
+    /*
+     * ## `this.currentTest.err` is undefined under this runner
+     *
+     * Measured on the first CI run that executed this spec: both cases failed and the
+     * evidence said `error: "undefined"`. The runner does not attach `err` to the mocha
+     * context here (the same thing `e2e-07` and `e2e-08` record), so the real message —
+     * "the Connection tab was not found" — was only recoverable from the raw wdio JSON.
+     *
+     * `this.currentTest.error` is where it actually lives.
+     */
+    const test = this.currentTest
+    const err = test.err ?? test.error
+    const text =
+      (typeof err === 'string' ? err : undefined) ??
+      err?.message ??
+      err?.stack?.split('\n')[0] ??
+      // Last resort: say so, rather than writing the word "undefined".
+      (err === undefined ? '(the runner attached no error object to this test)' : String(err))
+    failures.push({ title: test.title, error: text })
   })
 
   after(async () => {
