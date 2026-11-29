@@ -55,9 +55,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: pnpm install --frozen-lockfile
 
-      - name: Build the instrumented debug binary
+      - name: Build the debug binary
+        # `--mode production`: this job measures cold start through the real UI, not
+        # through smoke probes, so neither probe may be compiled in. `build:tauri` is
+        # still used rather than a bare `tauri build` because it passes
+        # `custom-protocol` explicitly — a binary without it points at `devUrl` instead
+        # of serving the embedded `dist/`, which looks exactly like a product that starts
+        # and renders nothing.
         run: |
-          pnpm tauri build --debug --no-bundle
+          pnpm build:tauri --mode production --profile debug
           shasum -a 256 src-tauri/target/debug/terminal | tee cold-start-binary.sha256
           node -e "const fs=require('fs');const cp=require('child_process');const parent=(()=>{try{return cp.execFileSync('git',['rev-parse','HEAD^'],{encoding:'utf8'}).trim()}catch{return null}})();fs.writeFileSync('cold-start-build.json',JSON.stringify({sourceSha:process.env.GITHUB_SHA,sourceParentSha:parent,instrumentedBuild:process.env.VITE_TERMINAL_SMOKE_BUILD==='1',buildKind:'debug',bundled:false,nodeVersion:process.version,pnpmVersion:process.env.PNPM_VERSION},null,2))"
 

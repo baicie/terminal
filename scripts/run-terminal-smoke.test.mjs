@@ -236,11 +236,25 @@ test('runs the built macOS binary with an isolated direct shell', async () => {
 
   const buildCall = calls.spawn[0]
   assert.equal(buildCall.command, 'pnpm')
+  /*
+   * TASK 02 — the argv comes from `scripts/build-contract.mjs`.
+   *
+   * This assertion used to pin `['tauri','build','--debug','--no-bundle']`, which is
+   * exactly the command that broke every evidence run after DDQ14: no `smoke-probe`, so
+   * the Rust commands the smoke frontend calls did not exist. The test agreed with the
+   * defect.
+   *
+   * `--features` is a separate argument **after `--`**; `tauri build` has no such flag of
+   * its own, and anything before the separator never reaches cargo.
+   */
   assert.deepEqual(buildCall.args, [
     'tauri',
     'build',
     '--debug',
     '--no-bundle',
+    '--',
+    '--features',
+    'smoke-probe,custom-protocol',
   ])
   assert.equal(buildCall.options.cwd, PROJECT_ROOT)
   assert.deepEqual(buildCall.options.env, {
@@ -314,6 +328,9 @@ test('launches the Windows pnpm.cmd shim through a shell', async () => {
     'build',
     '--debug',
     '--no-bundle',
+    '--',
+    '--features',
+    'smoke-probe,custom-protocol',
   ])
   assert.equal(calls.spawn[0].options.shell, true)
   assert.equal(calls.spawn[0].options.detached, true)
@@ -340,7 +357,14 @@ test('builds and launches the release profile when release is requested', async 
 
   const buildCall = calls.spawn[0]
   assert.equal(buildCall.command, 'pnpm')
-  assert.deepEqual(buildCall.args, ['tauri', 'build', '--no-bundle'])
+  assert.deepEqual(buildCall.args, [
+    'tauri',
+    'build',
+    '--no-bundle',
+    '--',
+    '--features',
+    'smoke-probe,custom-protocol',
+  ])
   assert.equal(
     buildCall.args.includes('--debug'),
     false,
@@ -1142,15 +1166,46 @@ test('refuses to run smoke cases against a shipping binary', async () => {
   )
 })
 
+test('refuses a binary that has the smoke frontend but not the smoke commands', async () => {
+  /*
+   * ## The half-built artifact, which this check used to accept
+   *
+   * Measured on run 46248678987: every platform built with
+   * `VITE_TERMINAL_SMOKE_BUILD=1` and without `--features smoke-probe`. The frontend
+   * called probe commands the binary never registered, the app stalled after
+   * `main.tsx evaluated`, and the runner timed out 210 s later — while this assertion
+   * passed, because it only looked at `*.js` chunk names.
+   *
+   * `terminal_smoke_config` is a registered handler name; measured against two real
+   * builds, it appears once with the feature and zero times without.
+   */
+  await assert.rejects(
+    assertSmokeInstrumentedBinary(
+      { executable: '/build/terminal' },
+      {
+        readFile: async () => Buffer.from('index.Aa1.js terminal-smoke-root.Dd4.js'),
+      },
+    ),
+    /no smoke Rust commands.*smoke-probe/s,
+  )
+})
+
 test('accepts an instrumented binary and reports what proved it', async () => {
-  const chunks = await assertSmokeInstrumentedBinary(
+  const proof = await assertSmokeInstrumentedBinary(
     { executable: '/build/terminal' },
     {
       readFile: async () =>
-        Buffer.from('index.Aa1.js terminal-smoke-root.Dd4.js'),
+        Buffer.from(
+          'index.Aa1.js terminal-smoke-root.Dd4.js ' +
+            'terminal_smoke_config terminal_smoke_reconnect_policy',
+        ),
     },
   )
-  assert.deepEqual(chunks, ['terminal-smoke-root.Dd4.js'])
+  assert.deepEqual(proof.chunks, ['terminal-smoke-root.Dd4.js'])
+  assert.deepEqual(proof.commands, [
+    'terminal_smoke_config',
+    'terminal_smoke_reconnect_policy',
+  ])
 })
 
 test('a case that never settles is reported as failed instead of hanging the matrix', async () => {

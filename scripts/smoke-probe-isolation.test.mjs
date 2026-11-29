@@ -25,6 +25,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
+import { buildArguments } from './build-contract.mjs'
+
 const ROOT = path.resolve(import.meta.dirname, '..')
 const libRs = readFileSync(path.join(ROOT, 'src-tauri/src/lib.rs'), 'utf8')
 const cargoToml = readFileSync(path.join(ROOT, 'src-tauri/Cargo.toml'), 'utf8')
@@ -136,12 +138,41 @@ test('every smoke build command passes the feature', () => {
     path.join(ROOT, 'scripts/build-verification-evidence.mjs'),
     'utf8',
   )
+  /*
+   * ## `.includes('--features smoke-probe')` was not a check
+   *
+   * That assertion passes for `tauri build --no-bundle --features smoke-probe` as well as
+   * for the correct form — and the first form does **not** pass the feature to cargo,
+   * because `tauri build` has no such flag and everything before `--` is its own. The
+   * written-down command was wrong in exactly that way, and the test agreed with it.
+   *
+   * What is asserted now is that the command is **derived** from the contract, so the
+   * claim in the evidence file cannot drift from what the build actually ran.
+   */
+  assert.match(
+    evidence,
+    /buildArguments\(\{\s*mode:\s*'smoke-evidence'/,
+    'the evidence command must come from scripts/build-contract.mjs, not be spelled out',
+  )
   for (const constant of ['DEBUG_BUILD_COMMAND', 'RELEASE_BUILD_COMMAND']) {
-    const match = new RegExp(`const ${constant} =\\s*\\n?\\s*'([^']+)'`).exec(evidence)
-    assert.ok(match, `${constant} must be present`)
-    assert.ok(
-      match[1].includes('--features smoke-probe'),
-      `${constant} must pass --features smoke-probe, or the smoke UI calls commands that are not there`,
+    assert.match(
+      evidence,
+      new RegExp(`const ${constant} = buildCommandFor\\(`),
+      `${constant} must be produced by the shared contract`,
     )
+  }
+})
+
+test('the derived commands put --features where cargo can see it', () => {
+  // The contract itself is tested in `build-contract.test.mjs`; this asserts the strings
+  // the evidence file records carry the same property, because those are what a reader of
+  // the evidence will try to reproduce.
+  for (const profile of ['debug', 'release']) {
+    const command = `pnpm ${buildArguments({ mode: 'smoke-evidence', profile }).join(' ')}`
+    const separator = command.indexOf(' -- ')
+    const features = command.indexOf('--features')
+    assert.ok(separator > 0, `${profile}: command must contain the -- separator`)
+    assert.ok(features > separator, `${profile}: --features must follow the separator`)
+    assert.ok(command.includes('smoke-probe'), `${profile}: smoke-probe must be present`)
   }
 })

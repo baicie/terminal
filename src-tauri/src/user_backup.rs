@@ -87,6 +87,10 @@ fn manual_destination(directory: &Path) -> Result<PathBuf, String> {
 /// Duplicated deliberately rather than exported from `vault.rs`: that module's function
 /// is private and returns a path it *creates the directory for*, which a read-only
 /// lookup must not do. A test asserts the two agree — see `tests::vault_path_matches`.
+pub(crate) fn vault_path_for_restore() -> PathBuf {
+    vault_path()
+}
+
 fn vault_path() -> PathBuf {
     let mut path = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
     path.push("terminal");
@@ -162,13 +166,30 @@ pub async fn backup_database_now<R: Runtime>(
     };
 
     let _ = database;
-    Ok(UserBackupReport {
+    let finished = UserBackupReport {
         database_path: report.path,
         vault_copied: vault_path.is_some(),
         vault_path,
         tables: report.tables,
         rows: report.rows,
-    })
+    };
+    /*
+     * The manifest is what makes the backup restorable, not just a copy.
+     *
+     * `user_backup_inspect` reads it to describe what a restore would replace, and
+     * re-hashes both files before the restore is allowed to apply. A backup without one is
+     * a file a user can see and cannot safely use — so a failure to write it fails the
+     * backup, rather than leaving an artifact that looks finished.
+     */
+    let snapshot = std::path::PathBuf::from(&finished.database_path);
+    let vault = finished.vault_path.as_ref().map(std::path::PathBuf::from);
+    crate::user_restore::write_manifest(
+        &snapshot,
+        vault.as_deref(),
+        &finished,
+        &app.package_info().version.to_string(),
+    )?;
+    Ok(finished)
 }
 
 #[cfg(test)]

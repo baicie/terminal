@@ -19,6 +19,7 @@
     "build:frontend": "pnpm --filter=@terminal/frontend build",
     "build:team-server": "pnpm --filter=team-server build",
     "tauri": "tauri",
+    "build:tauri": "node scripts/build-tauri.mjs",
     "smoke:terminal": "node scripts/run-terminal-smoke.mjs",
     "smoke:terminal:reconnect": "node scripts/run-terminal-smoke.mjs --reconnect",
     "smoke:cold-start": "node scripts/run-cold-start-stopwatch.mjs",
