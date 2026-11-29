@@ -1,6 +1,6 @@
 {
-  "recordedAt": "2026-11-26T08:43:08.139Z",
-  "recordedDate": "2026-11-26",
+  "recordedAt": "2026-11-29T13:24:35.389Z",
+  "recordedDate": "2026-11-29",
   "kind": "tauri-local-shell-interaction-current-worktree",
   "command": "pnpm smoke:shell-probe:matrix --reuse-binary --shells bash,zsh -- cat-eof,readline-history,readline-tab,vim-edit,nano-edit,pty-resize,ctrl-c-interrupt",
   "matrixCommand": "pnpm smoke:shell-probe:matrix --reuse-binary --shells bash,zsh -- cat-eof,readline-history,readline-tab,vim-edit,nano-edit,pty-resize,ctrl-c-interrupt",
@@ -12,12 +12,12 @@
   },
   "revision": {
     "head": "",
-    "commit": "1a04e2a",
+    "commit": "545d2f4",
     "dirtyWorktree": false
   },
   "binary": {
     "path": "src-tauri/target/debug/terminal",
-    "sha256": "3b26c71caef92bce7d2e85699be85e013d06aaba851c9cdf9ef9817aeeb514a8"
+    "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
   },
   "shells": [
     "bash",
@@ -32,122 +32,122 @@
       "shell": "bash",
       "case": "cat-eof",
       "ok": true,
-      "durationMs": 599
+      "durationMs": 449
     },
     {
       "shell": "bash",
       "case": "readline-history",
       "ok": true,
-      "durationMs": 611
+      "durationMs": 277
     },
     {
       "shell": "bash",
       "case": "readline-tab",
       "ok": true,
-      "durationMs": 567
+      "durationMs": 391
     },
     {
       "shell": "bash",
       "case": "vim-edit",
       "ok": true,
-      "durationMs": 5280
+      "durationMs": 5149
     },
     {
       "shell": "bash",
       "case": "nano-edit",
       "ok": true,
-      "durationMs": 4800
+      "durationMs": 4634
     },
     {
       "shell": "bash",
       "case": "pty-resize",
       "ok": true,
-      "durationMs": 1533
+      "durationMs": 1377
     },
     {
       "shell": "bash",
       "case": "ctrl-c-interrupt",
       "ok": true,
-      "durationMs": 1201
+      "durationMs": 1033
     },
     {
       "shell": "zsh",
       "case": "cat-eof",
       "ok": true,
-      "durationMs": 547
+      "durationMs": 417
     },
     {
       "shell": "zsh",
       "case": "readline-history",
       "ok": true,
-      "durationMs": 459
+      "durationMs": 274
     },
     {
       "shell": "zsh",
       "case": "readline-tab",
       "ok": true,
-      "durationMs": 850
+      "durationMs": 389
     },
     {
       "shell": "zsh",
       "case": "vim-edit",
       "ok": true,
-      "durationMs": 5237
+      "durationMs": 5158
     },
     {
       "shell": "zsh",
       "case": "nano-edit",
       "ok": true,
-      "durationMs": 4867
+      "durationMs": 4663
     },
     {
       "shell": "zsh",
       "case": "pty-resize",
       "ok": true,
-      "durationMs": 1618
+      "durationMs": 1347
     },
     {
       "shell": "zsh",
       "case": "ctrl-c-interrupt",
       "ok": true,
-      "durationMs": 1320
+      "durationMs": 1059
     }
   ],
   "sshCases": [
     {
       "case": "cat-eof",
       "ok": true,
-      "durationMs": 1659
+      "durationMs": 526
     },
     {
       "case": "readline-history",
       "ok": true,
-      "durationMs": 1015
+      "durationMs": 384
     },
     {
       "case": "readline-tab",
       "ok": true,
-      "durationMs": 839
+      "durationMs": 509
     },
     {
       "case": "vim-edit",
       "ok": true,
-      "durationMs": 6234
+      "durationMs": 5240
     },
     {
       "case": "nano-edit",
       "ok": true,
-      "durationMs": 5004
+      "durationMs": 4697
     },
     {
       "case": "pty-resize",
       "ok": true,
-      "durationMs": 1613
+      "durationMs": 1458
     },
     {
       "case": "ctrl-c-interrupt",
       "ok": true,
-      "durationMs": 1418
+      "durationMs": 1165
     }
   ],
   "allCasesPassed": true,
@@ -155,7 +155,7 @@
   "shellNote": "Each case drives the real Tauri/WKWebView xterm surface into a local PTY or a loopback SSH channel and checks the exact readback.",
   "dialectNote": "bash and zsh have dedicated dialects; fish/sh are rejected before any build until they do.",
   "source": {
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "note": "Computed over FINGERPRINT_PATHS by scripts/check-verification-evidence.mjs on the checked-out CI sources at evidence build time."
   },
   "limitations": [
@@ -165,12 +165,12 @@
   ],
   "provenance": {
     "source": "github-actions",
-    "runId": "45781008070",
+    "runId": "46266359538",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "1a04e2a8f3f7d364c4a73ba99579d937a9611cd3",
-    "fingerprint": "3cfd2c241fb80c818129a97aa67cef2f93734f10553fd0dfa58ca4e8d3e20c71",
+    "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
+    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"
