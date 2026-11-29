@@ -5,6 +5,7 @@ import { exportDataToFile, importDataWithSecretPolicy } from '@/service/sync'
 import { ExportIntegrityError } from '@/service/export-sanitize'
 import type { ImportSecretsDiagnosis, ImportSecretsPolicy } from '@/service/sync'
 import { BackupNowPanel } from './backup-now-panel'
+import { RestoreBackupPanel } from './restore-backup-panel'
 import { CredentialMigrationPanel } from './credential-migration-panel'
 import { ExportImportContent } from './export-import-content'
 import {
@@ -131,6 +132,8 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
       credential. The audit found the trial instructions pointing at the export.
     */}
     <BackupNowPanel />
+    <Separator />
+    <RestoreBackupPanel />
     <Separator />
     <ExportImportContent
       exporting={exporting}

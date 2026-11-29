@@ -199,6 +199,22 @@ export default {
   'settings.saveFailed': '保存设置失败',
 
   // 设置页跨组件文案（2026-11-07 i18n 清理）
+  'settings.restoreBackup': '从备份恢复',
+  'settings.restoreBackupDesc':
+    '用之前做的备份替换当前数据。你现在的数据会保留在旁边。',
+  'settings.restoreListLoading': '正在读取备份…',
+  'settings.restoreListEmpty': '还没有备份。在需要之前先做一个。',
+  'settings.restoreAction': '恢复',
+  'settings.restoreValidating': '正在检查备份…',
+  'settings.restoreConfirmTitle': '这会替换你当前的数据',
+  'settings.restoreReplacesHint':
+    '当前的数据库与 Vault 会先被复制一份，恢复它即可撤销这次操作。',
+  'settings.restoreConfirmAction': '替换我的数据',
+  'settings.restoreRunning': '正在恢复…',
+  'settings.restoreDone': '恢复完成',
+  'settings.restoreKeptPrevious': '原数据保存在',
+  'settings.restoreRestartHint': '重启应用以完成。',
+  'settings.restoreRefresh': '刷新',
   'settings.backupNow': '完整备份',
   'settings.backupNowDesc':
     '把数据库（主机、片段、设置、布局）与 Vault 一起复制一份。只有这份能完整恢复；下面的 JSON 导出无法携带凭据。',

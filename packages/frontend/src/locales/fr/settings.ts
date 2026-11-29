@@ -224,6 +224,22 @@ export default {
   'settings.saveFailed': "Échec de l'enregistrement des paramètres",
 
   // Textes transversaux des paramètres (nettoyage i18n, 2026-11-07)
+  'settings.restoreBackup': 'Restaurer depuis une sauvegarde',
+  'settings.restoreBackupDesc':
+    "Remplace les données actuelles par une sauvegarde prise plus tôt. Les données actuelles sont conservées à côté.",
+  'settings.restoreListLoading': 'Lecture des sauvegardes…',
+  'settings.restoreListEmpty': "Aucune sauvegarde. Prenez-en une ci-dessus avant d'en avoir besoin.",
+  'settings.restoreAction': 'Restaurer',
+  'settings.restoreValidating': 'Vérification de la sauvegarde…',
+  'settings.restoreConfirmTitle': 'Ceci remplace vos données actuelles',
+  'settings.restoreReplacesHint':
+    'Une copie de la base et du coffre actuels est enregistrée d’abord ; la restaurer annule cette opération.',
+  'settings.restoreConfirmAction': 'Remplacer mes données',
+  'settings.restoreRunning': 'Restauration…',
+  'settings.restoreDone': 'Restauration terminée',
+  'settings.restoreKeptPrevious': 'Données précédentes conservées dans',
+  'settings.restoreRestartHint': "Redémarrez l'application pour terminer.",
+  'settings.restoreRefresh': 'Actualiser',
   'settings.backupNow': 'Sauvegarde complète',
   'settings.backupNowDesc':
     "Copie la base (hôtes, extraits, réglages, disposition) et le coffre à côté. C'est la copie qui restaure un profil ; l'export JSON ci-dessous ne peut pas transporter un identifiant.",

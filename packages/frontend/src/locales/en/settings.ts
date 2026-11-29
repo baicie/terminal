@@ -215,6 +215,22 @@ export default {
   'settings.saveFailed': 'Failed to save settings',
 
   // Cross-cutting settings copy (i18n sweep, 2026-11-07)
+  'settings.restoreBackup': 'Restore from Backup',
+  'settings.restoreBackupDesc':
+    'Replace the current data with a backup you took earlier. The data you have now is kept beside it.',
+  'settings.restoreListLoading': 'Reading backups…',
+  'settings.restoreListEmpty': 'No backups yet. Take one above before you need it.',
+  'settings.restoreAction': 'Restore',
+  'settings.restoreValidating': 'Checking the backup…',
+  'settings.restoreConfirmTitle': 'This replaces your current data',
+  'settings.restoreReplacesHint':
+    'A copy of the current database and vault is saved first, so this can be undone by restoring it.',
+  'settings.restoreConfirmAction': 'Replace my data',
+  'settings.restoreRunning': 'Restoring…',
+  'settings.restoreDone': 'Restore complete',
+  'settings.restoreKeptPrevious': 'Previous data kept at',
+  'settings.restoreRestartHint': 'Restart the app to finish.',
+  'settings.restoreRefresh': 'Refresh',
   'settings.backupNow': 'Full Backup',
   'settings.backupNowDesc':
     'Copy the database (hosts, snippets, settings, layout) and the vault beside it. This is the copy that can restore a profile; the JSON export below cannot carry a credential.',
