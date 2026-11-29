@@ -1303,6 +1303,11 @@ pub async fn startup_recovery_guarded(
 
 /// Startup entry: hold the cross-process lock when a transaction is pending so
 /// a second instance cannot recover or migrate the same database concurrently.
+/// A restore that was interrupted, reported on the same status the migration path uses.
+pub fn interrupted_restore_status(reason: String) -> RecoveryStatus {
+    status(RecoveryState::RestoreInterrupted, reason)
+}
+
 pub async fn startup_recovery_locked<R: Runtime>(app: &AppHandle<R>) -> RecoveryStatus {
     let (Ok(db), Ok(marker), Ok(backups)) =
         (database_path(app), marker_path(app), backups_path(app))
@@ -1319,6 +1324,27 @@ pub async fn startup_recovery_locked<R: Runtime>(app: &AppHandle<R>) -> Recovery
         .unwrap_or_else(|| Path::new(""))
         .to_path_buf();
     let lock = app.state::<RecoveryLock>();
+    /*
+     * A user restore writes a journal before it replaces anything, and two files cannot be
+     * swapped atomically. A journal found here means the process died part-way through one:
+     * the database may be the backup's, the vault may be the previous one, and neither state
+     * is one the user asked for.
+     *
+     * This runs **before** the migration-marker path because a restore replaces both files
+     * wholesale; applying a migration on top of a half-applied restore would reason about a
+     * database that is not the one the marker describes.
+     */
+    if let Some(interrupted) = crate::user_restore::recover_interrupted_restore(&directory).await {
+        record_state(interrupted.state, &interrupted.reason);
+        tracing::warn!(
+            target: "startup",
+            stage = "user-restore-recovery",
+            state = ?interrupted.state,
+            reason = %interrupted.reason,
+            "user restore recovery"
+        );
+        return interrupted;
+    }
     let result = startup_recovery_guarded(&db, &directory, &backups, &lock).await;
     record_state(result.state, &result.reason);
     tracing::info!(

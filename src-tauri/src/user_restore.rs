@@ -564,3 +564,128 @@ fn remove_sidecars(database: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// Finishing or undoing a restore that was interrupted.
+// ---------------------------------------------------------------------------
+
+/// What an interrupted restore left behind, and what the startup path did about it.
+///
+/// ## Why `committing` cannot be resolved by inspection
+///
+/// The journal is written `staged` before anything live is touched, then `committing`
+/// before the swap. In `staged` nothing has happened yet, so discarding the staging files
+/// restores the previous state exactly. In `committing` the rename may or may not have
+/// landed, and there is no way to tell after the fact which file the user now has — the
+/// pre-restore snapshot exists precisely so the answer does not have to be guessed.
+///
+/// ## Why it never deletes the pre-restore copy
+///
+/// If the rollback itself is what fails, the pre-restore snapshot is the only thing left.
+/// A recovery path that removes its own fallback on the way out is worse than one that
+/// stops and asks.
+pub async fn recover_interrupted_restore(
+    directory: &Path,
+) -> Option<crate::db_recovery::RecoveryStatus> {
+    let journal_file = journal_path(directory);
+    if !journal_file.exists() {
+        return None;
+    }
+    let text = match std::fs::read_to_string(&journal_file) {
+        Ok(text) => text,
+        Err(error) => {
+            return Some(crate::db_recovery::interrupted_restore_status(format!(
+                "a restore journal at {} could not be read: {error}",
+                journal_file.display()
+            )))
+        }
+    };
+    let journal: RestoreJournal = match serde_json::from_str(&text) {
+        Ok(journal) => journal,
+        Err(error) => {
+            return Some(crate::db_recovery::interrupted_restore_status(format!(
+                "the restore journal at {} is unreadable: {error}",
+                journal_file.display()
+            )))
+        }
+    };
+    if journal.schema_version != JOURNAL_SCHEMA {
+        return Some(crate::db_recovery::interrupted_restore_status(format!(
+            "the restore journal has schema {} which this build does not understand",
+            journal.schema_version
+        )));
+    }
+
+    let database = directory.join("terminal.db");
+    let pre_restore = PathBuf::from(&journal.pre_restore_snapshot);
+
+    if journal.phase == "staged" {
+        /*
+         * Nothing live was replaced. Removing the staged copies returns the profile to
+         * exactly what it was, and the journal then has nothing left to describe.
+         */
+        for staged in [
+            Some(&journal.database_staged),
+            journal.vault_staged.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let _ = std::fs::remove_file(staged);
+        }
+        let _ = std::fs::remove_file(&journal_file);
+        return Some(crate::db_recovery::interrupted_restore_status(
+            "a restore was interrupted before it replaced anything; the staged copies were discarded and the previous data is intact"
+                .to_string(),
+        ));
+    }
+
+    /*
+     * `committing`: the swap may be half done. Put the pre-restore copy back, because the
+     * state the user was in before the restore is the one they can reason about, and the
+     * backup they were restoring still exists and can be applied again deliberately.
+     */
+    if !pre_restore.exists() {
+        return Some(crate::db_recovery::interrupted_restore_status(format!(
+            "a restore was interrupted mid-commit and its pre-restore copy at {} is missing; the database may be a partial restore",
+            pre_restore.display()
+        )));
+    }
+    if let Err(error) = restore_file(&pre_restore, &database) {
+        return Some(crate::db_recovery::interrupted_restore_status(format!(
+            "a restore was interrupted mid-commit and the previous database could not be put back: {error}"
+        )));
+    }
+    if let Some(vault) = journal.pre_restore_vault.as_ref() {
+        let live_vault = crate::user_backup::vault_path_for_restore();
+        if let Err(error) = restore_file(&PathBuf::from(vault), &live_vault) {
+            return Some(crate::db_recovery::interrupted_restore_status(format!(
+                "the previous database was restored but the previous vault could not be: {error}"
+            )));
+        }
+    }
+    let _ = std::fs::remove_file(&journal_file);
+    Some(crate::db_recovery::interrupted_restore_status(
+        "a restore was interrupted mid-commit; the pre-restore database and vault were put back"
+            .to_string(),
+    ))
+}
+
+fn restore_file(source: &Path, destination: &Path) -> Result<(), String> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(PathBuf::from(format!(
+            "{}{}",
+            destination.display(),
+            suffix
+        )));
+    }
+    std::fs::copy(source, destination)
+        .map(|_| ())
+        .map_err(|error| {
+            format!(
+                "could not copy {} to {}: {error}",
+                source.display(),
+                destination.display()
+            )
+        })
+}

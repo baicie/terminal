@@ -477,3 +477,187 @@ fn removing_sidecars_tolerates_a_database_that_has_none() {
     remove_sidecars(&database).expect("a database with no sidecars is not a failure");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------------------
+// Interrupted restores.
+// ---------------------------------------------------------------------------
+
+fn write_journal(directory: &Path, journal: &RestoreJournal) {
+    std::fs::write(
+        journal_path(directory),
+        serde_json::to_string_pretty(journal).expect("json"),
+    )
+    .expect("journal");
+}
+
+#[tokio::test]
+async fn an_interrupted_restore_before_the_swap_discards_staging_and_keeps_the_data() {
+    /*
+     * `staged` means the journal was written and nothing live was touched. The correct
+     * recovery is to remove the staged copies — not to apply them, and not to roll back
+     * data that was never changed.
+     */
+    let dir = scratch("interrupt-staged");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live-marker").await;
+    let staged = data.join("restore-staged.db");
+    std::fs::write(&staged, b"half a restore").expect("staged");
+
+    write_journal(
+        &data,
+        &RestoreJournal {
+            schema_version: JOURNAL_SCHEMA.to_string(),
+            pre_restore_snapshot: data.join("pre-restore-1.db").display().to_string(),
+            pre_restore_vault: None,
+            database_staged: staged.display().to_string(),
+            vault_staged: None,
+            phase: "staged".to_string(),
+        },
+    );
+
+    let status = recover_interrupted_restore(&data)
+        .await
+        .expect("a journal was present");
+    assert_eq!(
+        status.state,
+        crate::db_recovery::RecoveryState::RestoreInterrupted
+    );
+    assert!(!staged.exists(), "staged copies must be discarded");
+    assert!(!journal_path(&data).exists(), "the journal must be cleared");
+    assert_eq!(
+        marker_of(&live).await,
+        "live-marker",
+        "an interrupted staged restore must not change the live database"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_interrupted_restore_mid_commit_puts_the_previous_database_back() {
+    /*
+     * `committing` is the state where the rename may or may not have landed. The
+     * pre-restore copy is what makes the answer knowable; without it the app would have to
+     * guess, and guessing wrong means handing the user a database from a restore they did
+     * not finish.
+     */
+    let dir = scratch("interrupt-committing");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    /* The live file holds the *backup's* content: the rename had already happened. */
+    let live = database_with(&data, "terminal.db", "half-applied-restore").await;
+    let pre = data.join("pre-restore-1.db");
+    stage_file(
+        &database_with(&dir, "previous.db", "previous-marker").await,
+        &pre,
+    )
+    .expect("pre-restore copy");
+
+    write_journal(
+        &data,
+        &RestoreJournal {
+            schema_version: JOURNAL_SCHEMA.to_string(),
+            pre_restore_snapshot: pre.display().to_string(),
+            pre_restore_vault: None,
+            database_staged: data.join("restore-staged.db").display().to_string(),
+            vault_staged: None,
+            phase: "committing".to_string(),
+        },
+    );
+
+    let status = recover_interrupted_restore(&data).await.expect("journal");
+    assert_eq!(
+        status.state,
+        crate::db_recovery::RecoveryState::RestoreInterrupted
+    );
+    assert_eq!(
+        marker_of(&live).await,
+        "previous-marker",
+        "the state the user was in before the restore is the one to return to"
+    );
+    assert!(
+        pre.exists(),
+        "the pre-restore copy is never deleted by the recovery path — it is the fallback if this rollback is itself wrong"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_interrupted_restore_without_its_pre_restore_copy_refuses_to_guess() {
+    /*
+     * The worst case: the swap may have partly happened and there is nothing to put back.
+     * The only honest verdict is to say so and stop — not to declare the profile healthy
+     * because a file exists.
+     */
+    let dir = scratch("interrupt-no-fallback");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    database_with(&data, "terminal.db", "whatever").await;
+
+    write_journal(
+        &data,
+        &RestoreJournal {
+            schema_version: JOURNAL_SCHEMA.to_string(),
+            pre_restore_snapshot: data.join("missing.db").display().to_string(),
+            pre_restore_vault: None,
+            database_staged: data.join("restore-staged.db").display().to_string(),
+            vault_staged: None,
+            phase: "committing".to_string(),
+        },
+    );
+
+    let status = recover_interrupted_restore(&data).await.expect("journal");
+    assert_eq!(
+        status.state,
+        crate::db_recovery::RecoveryState::RestoreInterrupted
+    );
+    assert!(
+        status.reason.contains("missing"),
+        "the refusal must name what it could not find: {}",
+        status.reason
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_journal_with_an_unknown_schema_is_reported_not_ignored() {
+    // A newer build's journal must not be read by this one as if it were `v1`.
+    let dir = scratch("interrupt-schema");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    database_with(&data, "terminal.db", "x").await;
+
+    write_journal(
+        &data,
+        &RestoreJournal {
+            schema_version: "v99".to_string(),
+            pre_restore_snapshot: String::new(),
+            pre_restore_vault: None,
+            database_staged: String::new(),
+            vault_staged: None,
+            phase: "staged".to_string(),
+        },
+    );
+
+    let status = recover_interrupted_restore(&data).await.expect("journal");
+    assert_eq!(
+        status.state,
+        crate::db_recovery::RecoveryState::RestoreInterrupted
+    );
+    assert!(status.reason.contains("v99"), "{}", status.reason);
+    assert!(
+        journal_path(&data).exists(),
+        "a journal it cannot understand must be left in place for a build that can"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn no_journal_means_no_interrupted_restore() {
+    // The ordinary case: the startup path must stay a no-op, not report a restore.
+    let dir = scratch("interrupt-none");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    assert!(recover_interrupted_restore(&data).await.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
