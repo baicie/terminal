@@ -149,8 +149,6 @@ export default {
   'settings.syncing': 'Synchronisation...',
   'settings.lastSync': 'Dernière sync',
   'settings.never': 'Jamais',
-  'settings.restoreMode': 'Mode de restauration',
-  'settings.restoreFromServer': 'Restaurer depuis le serveur',
   'settings.previewChanges': 'Aperçu des modifications',
   'settings.refreshPreview': "Actualiser l'aperçu",
   'settings.conflictDetails': 'Détails du conflit',
@@ -160,8 +158,6 @@ export default {
     "Il n'y a pas de données de sauvegarde sur le serveur à restaurer",
   'settings.syncSuccess': 'Synchronisation réussie',
   'settings.syncFailed': 'Échec de la synchronisation',
-  'settings.restoreSuccess': 'Restauration réussie',
-  'settings.restoreFailed': 'Échec de la restauration',
   'settings.serviceModeEnabled': 'Mode service activé',
   'settings.serviceModeEnabledDesc':
     'Vos données se synchroniseront avec le service de stockage configuré. Cliquez d\'abord sur "Tester la connexion" pour vérifier que le service est accessible.',
@@ -224,29 +220,6 @@ export default {
   'settings.saveFailed': "Échec de l'enregistrement des paramètres",
 
   // Textes transversaux des paramètres (nettoyage i18n, 2026-11-07)
-  'settings.restoreBackup': 'Restaurer depuis une sauvegarde',
-  'settings.restoreBackupDesc':
-    "Remplace les données actuelles par une sauvegarde prise plus tôt. Les données actuelles sont conservées à côté.",
-  'settings.restoreListLoading': 'Lecture des sauvegardes…',
-  'settings.restoreListEmpty': "Aucune sauvegarde. Prenez-en une ci-dessus avant d'en avoir besoin.",
-  'settings.restoreAction': 'Restaurer',
-  'settings.restoreValidating': 'Vérification de la sauvegarde…',
-  'settings.restoreConfirmTitle': 'Ceci remplace vos données actuelles',
-  'settings.restoreReplacesHint':
-    'Une copie de la base et du coffre actuels est enregistrée d’abord ; la restaurer annule cette opération.',
-  'settings.restoreConfirmAction': 'Remplacer mes données',
-  'settings.restoreRunning': 'Restauration…',
-  'settings.restoreDone': 'Restauration terminée',
-  'settings.restoreKeptPrevious': 'Données précédentes conservées dans',
-  'settings.restoreRestartHint': "Redémarrez l'application pour terminer.",
-  'settings.restoreRefresh': 'Actualiser',
-  'settings.backupNow': 'Sauvegarde complète',
-  'settings.backupNowDesc':
-    "Copie la base (hôtes, extraits, réglages, disposition) et le coffre à côté. C'est la copie qui restaure un profil ; l'export JSON ci-dessous ne peut pas transporter un identifiant.",
-  'settings.backupNowAction': 'Sauvegarder maintenant',
-  'settings.backupNowRunning': 'Sauvegarde…',
-  'settings.backupNowDone': 'Sauvegarde terminée',
-  'settings.backupNowFailed': 'Échec de la sauvegarde',
   'settings.localExportImport': 'Export / Import local',
   'settings.exportImportDesc': "Exportez ou importez vos données au format JSON, indépendamment du mode équipe.",
   'settings.importFromFileDesc': "Importez des données depuis un fichier JSON exporté. Prend en charge les exports complets et les paquets d'équipe.",

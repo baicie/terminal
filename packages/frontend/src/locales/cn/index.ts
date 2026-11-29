@@ -22,6 +22,7 @@ import terminalStatus from './terminalStatus'
 import terminalDiagnostic from './terminalDiagnostic'
 import vaults from './vaults'
 import workspace from './workspace'
+import backup from './backup'
 
 export default {
   ...ai,
@@ -48,4 +49,5 @@ export default {
   ...terminalDiagnostic,
   ...vaults,
   ...workspace,
+  ...backup,
 }
