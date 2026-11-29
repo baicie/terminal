@@ -66,6 +66,27 @@ const MOBILE_BREAKPOINT_PX = 640
 const MAX_WINDOW_FRAME_PX = 64
 
 /**
+ * xterm's own geometry, from the probe.
+ *
+ * This definition was **removed by accident** when `readCols` was rewritten for the third
+ * attempt at the Linux column lag: the rewrite replaced the block that contained it, and
+ * nothing caught the loss locally because the whole spec was failing earlier at the
+ * "Connection tab" stage of a different file's run. CI caught it on the next push —
+ * `readColsFromTerminal is not defined`, three cases.
+ *
+ * Kept adjacent to its only caller so a future rewrite cannot separate them again.
+ */
+async function readColsFromTerminal() {
+  return browser.execute(() => {
+    const snapshot = globalThis.__terminalGuiE2E?.snapshot?.()
+    if (snapshot && Number.isFinite(snapshot.cols) && Number.isFinite(snapshot.rows)) {
+      return { cols: snapshot.cols, rows: snapshot.rows }
+    }
+    return null
+  })
+}
+
+/**
  * Read cols×rows from **xterm itself**, not from the status bar.
  *
  * ## The defect this replaces, and the two attempts that did not fix it
