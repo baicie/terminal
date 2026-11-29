@@ -238,6 +238,44 @@ Windows 会忽略它并打开真实 profile。
 | `windowsProfileEnv` 设置全部三个 Windows 变量 | 同上 |
 | 含 NOT_RUN 检查的结果是 `PARTIAL` 不是 `PASS` | 同上 |
 
+### 第一次真实 CI 运行抓到两个我自己引入的缺陷
+
+这个 job 存在的理由就是抓这类东西，它第一次运行就抓到了两个。
+
+**① 隔离报告写在了它要保护的 profile 里**
+
+`windows-isolation-check.ps1` 在传入 `-ExpectedSid` 且未给 `-TestRoot` 时，
+把 `TestRoot` 默认为 `$userProfile`，然后拒绝任何落在 profile 内的 `-OutFile`
+（exit 2，`REFUSED_UNSAFE_OUTFILE`）。而我把报告写到了 `work/windows-isolation.json`，
+`work/profile` 正是被隔离的 profile —— 报告写在它里面，预检正确拒绝，
+整个 run 在打印任何判定之前就结束了。
+
+改成写 `workRoot`（`os.tmpdir()` 或 `--work-dir`）下。同时把「没有报告」与
+「被拒绝」分开：前者是预检没跑到判定（参数问题），记 FAIL 并带退出码；
+后者是环境不可得，记 NOT_RUN。把前者读成 NOT_RUN 会掩盖 harness 自身的缺陷。
+
+**② 漏传 `-RunnerSid` —— 这一条严重得多**
+
+分类器的拒绝条件是合取：
+
+```js
+if (runnerSid && currentSid === runnerSid) return REFUSED_SHARED_RUNNER_PROFILE
+```
+
+`runnerSid` 为空时该条件**恒假**。适配器第一版只传了 `-ExpectedSid $currentSid`，
+于是「这是不是共享身份」这条检查根本不会执行 —— 在共享 runner 上适配器会判定
+「已隔离」，然后**在 runner 的真实 profile 里安装 A 和 B**。
+
+这正是整套 harness 存在的理由，却被写成了一句空转的判断。
+已有的 `windows-isolation-preflight` job 一直正确地传着 `-RunnerSid`，
+所以这个参数的必要性本来是可见的，我漏读了。
+
+两处都有守卫断言，都做了变异验证（删掉后测试变红）。
+
+**这两条放在文档里的原因**：它们不是在 CI 里「碰巧」失败的，而是这个 job
+第一次真的跑起来才暴露的。一个从没执行过的适配器与一个正确的适配器，
+在代码审查里长得一样。
+
 ### 判定
 
 ```
