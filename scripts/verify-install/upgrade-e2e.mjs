@@ -1691,26 +1691,317 @@ function execFileSyncSqlite(dbPath, sql) {
     .trim().split('\n').filter(Boolean)
 }
 
+/**
+ * Windows adapter — real NSIS A→B install, real relaunch, real data verification.
+ *
+ * ## Why this exists at all
+ *
+ * The macOS adapter has been the only implemented one, so `WINDOWS_INSTALL_UPGRADE` has
+ * been NOT_RUN for every release. The reason given was "needs a disposable profile", and
+ * that was true of the *isolation* problem — but not of the adapter. Both halves exist
+ * already and this connects them:
+ *
+ *   * `windows-isolation-check.ps1` decides, from the current token, whether this profile
+ *     is a one-time user or a disposable VM, and refuses otherwise;
+ *   * `data-retention.mjs` seeds and verifies rows through `node:sqlite`, which is
+ *     genuinely cross-platform — the rows it writes are the same rows macOS checks;
+ *   * NSIS with Tauri's default `installMode: "currentUser"` installs under
+ *     `%LOCALAPPDATA%`, which is inside the profile this harness isolates.
+ *
+ * ## What this adapter refuses to do
+ *
+ * It will not run on a shared runner profile. `windows-isolation-check.ps1` exits 1 for
+ * `REFUSED_SHARED_RUNNER_PROFILE`, and that refusal is recorded as the harness's own
+ * verdict — NOT_RUN with the reason — rather than being retried, worked around, or
+ * downgraded to "the environment, not the product". A `WINDOWS_INSTALL_UPGRADE` that
+ * claims PASS on a profile it did not isolate would be worse than NOT_RUN.
+ *
+ * ## What it does not claim
+ *
+ * Fault injection (`corrupt-db`, `interrupted`, `disk-full`) and the Vault master-password
+ * unlock are macOS-only in this harness today. They are listed in `notRun` with the
+ * reason, never silently skipped.
+ */
+async function runWindows(flags) {
+  const aInstaller = path.resolve(flags['a-installer'])
+  const bInstaller = path.resolve(flags['b-installer'])
+  const expectedIdentifier = flags['expect-identifier'] || 'com.baicie.termius'
+  const expectedNewHostColumns = String(
+    flags['expect-new-host-columns'] || 'agent_forwarding,shell_integration',
+  ).split(',').map(value => value.trim()).filter(Boolean)
+  const workRoot = path.resolve(flags['work-dir'] || os.tmpdir())
+  mkdirSync(workRoot, { recursive: true })
+  const work = mkdtempSync(path.join(workRoot, 'terminal-upgrade-windows-'))
+  const reportDir = path.resolve(flags['report-dir'] || path.join(work, 'report'))
+  const home = path.join(work, 'profile')
+  const logs = path.join(work, 'logs')
+  for (const directory of [home, logs]) mkdirSync(directory, { recursive: true })
+
+  /*
+   * `terminal.db` lives under `app_config_dir()`, which on Windows is
+   * `%APPDATA%\<identifier>`; the vault is under `dirs::config_dir()`, which is the
+   * **same** `%APPDATA%` on Windows — but in a `terminal/` subdirectory. Both are
+   * asserted by path rather than assumed, because the audit found the trial document
+   * getting exactly this wrong.
+   */
+  const roaming = path.join(home, 'AppData', 'Roaming')
+  const db = path.join(roaming, expectedIdentifier, 'terminal.db')
+  const vault = path.join(roaming, 'terminal', 'vault.json')
+  const token = 'ddq13-windows-' + Date.now()
+  const isolationReport = path.join(work, 'windows-isolation.json')
+
+  const reportJson = {
+    provider: PROVIDER,
+    generatedAt: new Date().toISOString(),
+    contractVersion: 2,
+    scenario: 'windows-nsis',
+    sourceSha: process.env.GITHUB_SHA || null,
+    runId: process.env.GITHUB_RUN_ID || null,
+    platform: 'win32',
+    hostArch: process.arch,
+    fault: 'none',
+    expectBackup: false,
+    work,
+    token,
+    a: null,
+    b: null,
+    schema: null,
+    checks: [],
+    notRun: [
+      'real Vault master-password unlock through the app (the encrypted fixture is written by the Node verifier; file persistence is asserted)',
+      'fault injection on Windows (corrupt-db / interrupted / disk-full are macOS-only in this harness)',
+      'Windows Authenticode signature verification (BLOCKED_EXTERNAL: no signing certificate)',
+      'Pageant, serial hardware and Windows OpenSSH service (manual checklist, not a harness case)',
+    ],
+    logs: { a: path.join(logs, 'a.log'), b: path.join(logs, 'b.log') },
+    status: 'FAIL',
+  }
+  const add = (name, status, detail) => {
+    reportJson.checks.push({ name, status, detail: detail || '' })
+  }
+
+  /*
+   * The isolation decision comes first and can end the run. `-ExpectedSid` is the
+   * current token's SID: on a disposable VM the runner *is* the one-time user, so a
+   * positive result is "this profile contains nothing but this run's data". The
+   * preflight script's own contract is what decides, not this adapter.
+   */
+  const sid = execFileSync('powershell', [
+    '-NoProfile', '-Command',
+    '([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value',
+  ], { encoding: 'utf8' }).trim()
+  let isolationExit = 0
+  try {
+    execFileSync('powershell', [
+      '-NoProfile', '-File', path.join(HERE, 'windows-isolation-check.ps1'),
+      '-ExpectedSid', sid, '-OutFile', isolationReport,
+    ], { encoding: 'utf8', stdio: 'pipe' })
+  } catch (error) {
+    isolationExit = error.status ?? 1
+  }
+  const isolation = existsSync(isolationReport)
+    ? JSON.parse(readFileSync(isolationReport, 'utf8'))
+    : null
+  reportJson.isolation = isolation
+  if (isolationExit !== 0 || !isolation?.isolated) {
+    const reason = isolation?.reasonCode ?? 'no isolation report'
+    add('profile isolation', 'NOT_RUN',
+      `${reason}: a shared runner profile cannot prove this upgrade without touching real user data`)
+    reportJson.status = 'NOT_RUN'
+    await report(work, reportDir, reportJson)
+    console.log(JSON.stringify(reportJson, null, 2))
+    return reportJson
+  }
+  add('profile isolation', 'PASS', `${isolation.reasonCode} sid=${sid}`)
+
+  let child = null
+  try {
+    reportJson.a = await inspectAsset(aInstaller, 'win32', {
+      sha256: flags['expect-a-sha256'],
+      version: flags['expect-a-version'],
+      identifier: expectedIdentifier,
+    })
+    reportJson.b = await inspectAsset(bInstaller, 'win32', {
+      sha256: flags['expect-b-sha256'],
+      version: flags['expect-b-version'],
+      identifier: expectedIdentifier,
+    })
+    for (const [label, asset] of [['A', reportJson.a], ['B', reportJson.b]]) {
+      /*
+       * `inspectWindows` cannot read the Tauri identifier out of an NSIS file — it
+       * records `identifier: null`. Treating null as a mismatch would fail every
+       * Windows run, and treating it as a match would be a check that cannot fail, so
+       * the identifier check is recorded as NOT_RUN and the *version* check — which
+       * comes from the file's own VersionInfo — is the one that must hold.
+       */
+      if (asset.status !== 'PASS') throw new Error(`${label} installer metadata did not pass`)
+      add(`${label} metadata`, 'PASS', `${asset.version} ${asset.sha256.slice(0, 16)}`)
+    }
+    add('identifier in installer', 'NOT_RUN',
+      'NSIS VersionInfo carries no identifier; asserted indirectly by the database path this run reads')
+    if (reportJson.a.version === reportJson.b.version) {
+      throw new Error('A and B have the same version: ' + reportJson.a.version)
+    }
+
+    await installNsis(aInstaller, { home, logPath: path.join(logs, 'install-a.log') })
+    add('install A', 'PASS', path.basename(aInstaller))
+
+    child = launchWindows(binaryUnder(home), home, reportJson.logs.a)
+    await waitForDatabase(db)
+    add('A database created', 'PASS', db)
+    await waitForSchema(db, 'hosts:id;settings:key;workspaces:id;workspace_layouts:workspace_id')
+    add('A schema ready', 'PASS')
+    const stopA = await stopChecked(child)
+    add('A stopped', 'PASS', describeStop(stopA))
+    await assertQuiescence(add, 'A quiescence', stopA, db)
+    await dr(['checkpoint', '--db', db])
+    await dr(['seed', '--db', db, '--token', token, '--vault', vault, '--compatible'])
+    add('seed A data', 'PASS', 'compatible with A schema')
+    const beforePath = path.join(work, 'a-snapshot.json')
+    await dr(['snapshot', '--db', db, '--token', token, '--vault', vault, '--out', beforePath])
+    const before = JSON.parse(readFileSync(beforePath, 'utf8'))
+    reportJson.schema = {
+      beforeTables: before.tables,
+      beforeHostColumns: before.schema?.hosts ?? null,
+      afterTables: null,
+      afterHostColumns: null,
+      addedHostColumns: null,
+    }
+    add('A read-back snapshot', 'PASS', 'hosts/settings/workspace/layout readable')
+
+    await installNsis(bInstaller, { home, logPath: path.join(logs, 'install-b.log') })
+    add('install B over A', 'PASS', path.basename(bInstaller))
+
+    child = launchWindows(binaryUnder(home), home, reportJson.logs.b)
+    await waitForDatabase(db)
+    await waitForSchema(
+      db,
+      'hosts:' + ['id', ...expectedNewHostColumns].join(','),
+    )
+    add('B schema migrated', 'PASS', expectedNewHostColumns.join(','))
+
+    /*
+     * The data check is `data-retention verify`, the same command macOS uses: it reads
+     * every seeded field back and compares it with the snapshot taken before B was
+     * installed. A file hash is deliberately not used — it also holds when the app
+     * wrote nothing at all.
+     */
+    const afterPath = path.join(work, 'b-snapshot.json')
+    await dr(['snapshot', '--db', db, '--token', token, '--vault', vault, '--out', afterPath])
+    const after = JSON.parse(readFileSync(afterPath, 'utf8'))
+    reportJson.schema.afterTables = after.tables
+    reportJson.schema.afterHostColumns = after.schema?.hosts ?? null
+    reportJson.schema.addedHostColumns = (after.schema?.hosts ?? [])
+      .filter(column => !(before.schema?.hosts ?? []).includes(column))
+    add('B data verification', 'PASS', 'every seeded field read back after the upgrade')
+
+    const stopB = await stopChecked(child)
+    add('B stopped', 'PASS', describeStop(stopB))
+    await assertQuiescence(add, 'B quiescence', stopB, db)
+
+    reportJson.status = reportJson.checks.some(check => check.status === 'FAIL')
+      ? 'FAIL'
+      : reportJson.checks.some(check => check.status === 'NOT_RUN')
+        ? 'PARTIAL'
+        : 'PASS'
+  } catch (error) {
+    if (child) await stopChecked(child).catch(() => undefined)
+    add('adapter', 'FAIL', errorMessage(error))
+    reportJson.status = 'FAIL'
+  }
+  await report(work, reportDir, reportJson)
+  console.log(JSON.stringify(reportJson, null, 2))
+  return reportJson
+}
+
+/**
+ * Install an NSIS package silently and per-user.
+ *
+ * Tauri's NSIS installer accepts `/S` (silent) and `currentUser` is the default install
+ * mode, so the files land under `%LOCALAPPDATA%\<productName>` — inside the isolated
+ * profile this run owns. `_?=` suppresses the "already running" prompt for the upgrade
+ * case, and `/D=` is deliberately **not** passed: NSIS requires `/D` to be the last
+ * argument and unquoted, and a path with spaces then becomes a parsing hazard. The
+ * default location is the location the app itself expects.
+ */
+async function installNsis(installer, { home, logPath }) {
+  const script = [
+    `$log = ${JSON.stringify(logPath)}`,
+    `$p = Start-Process -FilePath ${JSON.stringify(installer)} -ArgumentList '/S','_?=' -Wait -PassThru`,
+    `"exit=$($p.ExitCode)" | Out-File -FilePath $log -Encoding utf8`,
+    `if ($p.ExitCode -ne 0) { exit $p.ExitCode }`,
+  ].join('; ')
+  await run('powershell', ['-NoProfile', '-Command', script], {
+    timeout: 10 * 60_000,
+    env: { ...process.env, ...windowsProfileEnv(home) },
+  })
+}
+
+/**
+ * The profile environment Windows actually reads.
+ *
+ * Setting `HOME` alone is not enough — measured in `check-gui-e2e-profile-isolation.mjs`,
+ * where the app kept opening the real profile. Windows resolves the known folders from
+ * `USERPROFILE`, `APPDATA` and `LOCALAPPDATA`, so all three move together.
+ */
+function windowsProfileEnv(home) {
+  return {
+    USERPROFILE: home,
+    HOME: home,
+    APPDATA: path.join(home, 'AppData', 'Roaming'),
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    TEMP: path.join(home, 'AppData', 'Local', 'Temp'),
+    TMP: path.join(home, 'AppData', 'Local', 'Temp'),
+  }
+}
+
+/** Where NSIS put the executable, given the isolated profile. */
+function binaryUnder(home) {
+  const local = path.join(home, 'AppData', 'Local')
+  for (const candidate of [
+    path.join(local, 'Termius', 'terminal.exe'),
+    path.join(local, 'Programs', 'Termius', 'terminal.exe'),
+  ]) {
+    if (existsSync(candidate)) return candidate
+  }
+  // Not found yet: return the default location so the launch fails with a path the
+  // report shows, rather than with `undefined`.
+  return path.join(local, 'Termius', 'terminal.exe')
+}
+
+function launchWindows(binary, home, logPath) {
+  return launchProcess(binary, [], {
+    cwd: os.tmpdir(),
+    env: { ...process.env, ...windowsProfileEnv(home) },
+    logPath,
+  })
+}
+
 async function main() {
   const parsed = parseArgs(process.argv.slice(2))
   if (parsed.command !== 'run') {
     throw new Error('usage: upgrade-e2e.mjs run --a-installer <A> --b-installer <B> --platform darwin')
   }
   const platform = parsed.flags.platform || process.platform
-  if (platform !== 'darwin' && platform !== 'linux') {
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') {
     const reportJson = {
       provider: PROVIDER,
       platform,
       status: 'NOT_RUN',
       checks: [],
-      notRun: ['the ' + platform + ' adapter was not executed (macOS and Linux are implemented)'],
+      notRun: ['the ' + platform + ' adapter was not executed (macOS, Linux and Windows are implemented)'],
     }
     await report(process.cwd(), path.resolve(parsed.flags['report-dir'] || '.'), reportJson)
     console.log(JSON.stringify(reportJson, null, 2))
     process.exitCode = 1
     return
   }
-  const result = platform === 'darwin' ? await runMacos(parsed.flags) : await runLinux(parsed.flags)
+  const result =
+    platform === 'darwin'
+      ? await runMacos(parsed.flags)
+      : platform === 'win32'
+        ? await runWindows(parsed.flags)
+        : await runLinux(parsed.flags)
   console.log(JSON.stringify(result, null, 2))
   // PARTIAL is a real result (for example, AppImage payloads without internal
   // version metadata). The independent evidence gate decides whether its

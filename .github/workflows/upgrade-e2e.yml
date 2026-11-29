@@ -488,6 +488,84 @@ jobs:
             upgrade-linux-appimage/*/logs/
           if-no-files-found: warn
 
+  windows-nsis-upgrade:
+    name: Windows real NSIS upgrade
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Download published Windows installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path upgrade-assets/win1, upgrade-assets/win2 | Out-Null
+          gh release download v0.0.1-dev.1 `
+            -p 'Terminal_0.0.1-dev.1_windows-x86_64-setup.exe' `
+            -p 'SHA256SUMS.txt' -D upgrade-assets/win1 --clobber
+          gh release download v0.0.1-dev.2 `
+            -p 'Terminal_0.0.1-dev.2_windows-x86_64-setup.exe' `
+            -p 'SHA256SUMS.txt' -D upgrade-assets/win2 --clobber
+      - name: Verify installer SHA-256 against the release manifest
+        shell: pwsh
+        run: |
+          foreach ($dir in @('upgrade-assets/win1', 'upgrade-assets/win2')) {
+            $expected = Select-String -Path (Join-Path $dir 'SHA256SUMS.txt') -Pattern 'windows-x86_64-setup\.exe$'
+            if (-not $expected) { throw "no Windows line in $dir/SHA256SUMS.txt" }
+            $line = ($expected.Line -split '\s+')[0]
+            $file = Get-ChildItem -LiteralPath $dir -Filter '*-setup.exe' | Select-Object -First 1
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLower()
+            if ($actual -ne $line.ToLower()) { throw "SHA mismatch for $($file.Name): $actual != $line" }
+            Write-Host "$($file.Name) $actual"
+          }
+      - name: Real NSIS A->B upgrade under an isolated profile
+        shell: pwsh
+        run: |
+          $a = 'upgrade-assets/win1/Terminal_0.0.1-dev.1_windows-x86_64-setup.exe'
+          $b = 'upgrade-assets/win2/Terminal_0.0.1-dev.2_windows-x86_64-setup.exe'
+          node scripts/verify-install/upgrade-e2e.mjs run --platform win32 `
+            --a-installer $a --b-installer $b `
+            --expect-a-version 0.0.1-dev.1 --expect-b-version 0.0.1-dev.2 `
+            --expect-new-host-columns agent_forwarding,shell_integration `
+            --work-dir upgrade-windows --report-dir upgrade-windows-report
+      - name: Report the Windows verdict
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'upgrade-windows-report/upgrade-report.json'
+          if (-not (Test-Path $report)) {
+            Write-Host '::warning::the Windows adapter wrote no report'
+            exit 0
+          }
+          $json = Get-Content $report -Raw | ConvertFrom-Json
+          Write-Host "Windows upgrade status: $($json.status)"
+          if ($json.isolation -and -not $json.isolation.isolated) {
+            # NOT_RUN because the runner profile is shared. That is the documented
+            # state of this environment, not a product failure — the verdict is what
+            # the evidence contract reads, and it must say NOT_RUN, not PASS.
+            Write-Host "::warning::shared runner profile ($($json.isolation.reasonCode)); no install was attempted"
+            exit 0
+          }
+          if ($json.status -eq 'FAIL') { throw 'the Windows upgrade failed' }
+      - name: Upload Windows upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-evidence-windows
+          path: |
+            upgrade-windows-report/
+            upgrade-windows/*/logs/
+          if-no-files-found: warn
+
   windows-isolation-preflight:
     name: Windows profile isolation preflight
     runs-on: windows-latest
