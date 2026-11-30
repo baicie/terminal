@@ -205,10 +205,10 @@ BACKUP_MANIFEST                  = PASS
 RESTORE_PREFLIGHT                = PASS
 RESTORE_EXECUTION                = PASS（集成层）
 RESTORE_INTERRUPTED_RECOVERY     = PASS（集成层）
-RESTORE_FROM_USER_BACKUP         = NOT_RUN
+RESTORE_FROM_USER_BACKUP         = PASS   （2026-12-01，见 §5.4）
 ```
 
-`RESTORE_FROM_USER_BACKUP` 仍是 **NOT_RUN**，但边界变了：
+`RESTORE_FROM_USER_BACKUP` 曾是 **NOT_RUN**，边界是：
 
 GUI 入口现在**存在**（列表 / 预览 / 确认 / 应用，不可用的备份带原因列出）。
 真实 GUI spec 里**备份那半跑通了**——写入 probe host、点 Data 页按钮、
@@ -219,7 +219,36 @@ manifest 落盘、checksum 校验通过。
 卡片就没有菜单可打开。走编辑器创建需要对话框字段与 Vault 往返，那是
 `e2e-04` 的课题。
 
-所以这条链路缺的是**可驱动的 host 创建路径**，不是恢复本身。
+所以当时这条链路缺的是**可驱动的 host 创建路径**，不是恢复本身。
+
+### 5.4 闭环（2026-12-01）
+
+两件事一起解决，都是脚手架：
+
+**卡片菜单的鼠标路径在这个 WebView 里不存在**。在 trigger 上装监听器后测到：
+
+| 方式 | 页面收到的事件 | 结果 |
+| --- | --- | --- |
+| 页面 `.click()` | 一个 `isTrusted: false` 的 click | 不打开 |
+| WebDriver element click | 同上，**连 `pointerdown` 都没有** | 不打开 |
+| `performActions` | 驱动拒绝：`data did not match any variant of untagged enum Origin` | 抛错 |
+| **`Enter`** | `keydown` | **打开**，`aria-expanded=true`，3 个 menuitem |
+
+Radix 在 `pointerdown` 上打开。`HostCardActions` 是
+`<button aria-haspopup="menu">` + `focus-visible:opacity-100`，键盘本就是它为无障碍
+准备的那条路，所以 `openMenu` 先走键盘。
+
+**probe host 改走产品自己的创建路径**。直接写库时，Hosts 列表里根本没有这张卡片
+（`E2E Gated` / `E2E Local` / … 都在，`Restore Probe` 不在），而库里有。`NEW HOST`
+（同样是 Radix 菜单）→ 对话框 → 保存，视图与库一致。顺带发现 `username` 是必填的：
+空着时 `handleSubmit` 直接 return 并弹 toast，现象与「Save 按钮没反应」无法区分。
+
+完整链路（一次运行）：创建 → 备份 → 删除 → 恢复 → 重启 → 同一 id
+`974e5680-…` 带原名与地址回到数据库。
+
+**一处差点漏掉的错误**：确认框必须点名 probe host。上一版用列表里第一个 trigger，
+菜单开了、项点了、对话框出现、Delete 按了——全发生在 `E2E Gated` 上，而失败读作
+「probe 没被删除」。删除前断言对话框文本包含 probe 名是这条链唯一的防线。
 
 ---
 
@@ -231,7 +260,7 @@ manifest 落盘、checksum 校验通过。
 | `PERSISTENCE` | PASS | 同上，读的是文件不是页面 |
 | `RESTART_PERSISTENCE` | PASS | GUI spec 重新访问显示已存值 |
 | `LIVE_POLICY_APPLICATION` | PASS | 单元层驱动真实 `TerminalSessionManager`，含 ladder 逐级重读 |
-| `REAL_RECONNECT` | **NOT_RUN** | 见 §6.2 —— 会话报告 `connected`，但**可见终端始终空白** |
+| `REAL_RECONNECT` | **PASS** | 见 §6.6 —— 断连→阶梯→重连→命令再次执行，一次运行内完成 |
 | `RESET_TO_DEFAULT` | **NOT_RUN** | 控件已实现并单测（PR #206），真机未点过 |
 
 ### 6.2 `REAL_RECONNECT`：五层逐层剥开，最后停在「终端没有内容」
@@ -611,8 +640,8 @@ LIVE_POLICY_UPDATE       = 见下
 CORE_FEATURE_IMPLEMENTATION   = PASS
 INTERNAL_QA_READY             = YES
 NATIVE_GUI_ACCEPTANCE         = PARTIAL
-REAL_RECONNECT                = NOT_RUN   （五层已剥到「终端无内容」，见 §6.2）
-RESTORE_FROM_USER_BACKUP      = NOT_RUN
+REAL_RECONNECT                = PASS     （2026-12-01，见 §6.6）
+RESTORE_FROM_USER_BACKUP      = PASS     （2026-12-01，见 §5.4）
 RESET_TO_DEFAULT              = NOT_RUN   （控件与单测就绪，真机未点）
 PRODUCTION_ARTIFACT_SAFETY    = PARTIAL
 HEADLESS_SSH_STABILITY        = PASS
