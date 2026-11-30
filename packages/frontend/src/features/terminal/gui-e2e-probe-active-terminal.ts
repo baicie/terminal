@@ -72,3 +72,46 @@ export function selectActiveTerminal<T extends SelectableTerminal>(
   }
   return registry[registry.length - 1]
 }
+
+/**
+ * xterm's own view of whether a terminal has a renderer.
+ *
+ * ## Why the DOM alone cannot answer it
+ *
+ * A blank terminal with no `.xterm-rows` has two very different causes: the renderer was
+ * never created, or it was created and its DOM was later removed. `hasRenderer()` is
+ * `!!this._renderService._renderer.value` — it distinguishes them, and it is the only
+ * thing that does.
+ *
+ * Read defensively. These are private fields; a rename in a future xterm turns this into
+ * `{ supported: false }` rather than throwing inside a diagnostic.
+ */
+export interface RendererObservation {
+  supported: boolean
+  hasRenderer?: boolean | null
+  rendererType?: string | null
+  reason?: string
+}
+
+export function observeRenderer(terminal: object): RendererObservation {
+  const current = terminal as {
+    _renderService?: {
+      hasRenderer?: () => boolean
+      _renderer?: { value?: { constructor?: { name?: string } } | null }
+    }
+  }
+  try {
+    const service = current._renderService
+    if (service === undefined || service === null) {
+      return { supported: false, reason: 'no _renderService on the terminal' }
+    }
+    const renderer = service._renderer?.value ?? null
+    return {
+      supported: true,
+      hasRenderer: typeof service.hasRenderer === 'function' ? service.hasRenderer() : null,
+      rendererType: renderer?.constructor?.name ?? null,
+    }
+  } catch (error) {
+    return { supported: false, reason: String(error) }
+  }
+}

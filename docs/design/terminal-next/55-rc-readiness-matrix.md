@@ -333,12 +333,44 @@ xterm 的 `open()` 里 `_renderService` 在第 17131 行创建、renderer 在第
 `if (!hasRenderer()) setRenderer(createRenderer())` 建，中间只有 `_onWillOpen.fire()`
 （被空 `catch` 包住）。`hasRenderer()` 是 `!!this._renderer.value`，一旦设过不会被清空。
 
-**已确定的边界**：数据到达 xterm（缓冲区 43 行），renderer 从未构造，且与可见性相关 ——
-可见的终端没有，隐藏的反而有。**未确定的是为什么第 17157 行没有生效**，这需要读 xterm
-实例的私有状态或加装一个 renderer 钩子，超出本轮按任务书 25.3 的继续条件。
+### 真正的根因：一个没有 row container 的空壳 renderer
 
-`SSH_GUI_OUTPUT` 保持 **NOT_RUN**。诊断 spec 与其数据已入库，下一步从
-`gui-e2e-probe` 暴露 `_renderService.hasRenderer()` 开始。
+从 `_core._renderService` 读到的真实状态：
+
+```
+term 0  hasRenderer=true  rendererType=Dom渲染器  hasRowContainer=true   elementClass="...xterm-dom-renderer-owner-2"
+term 1  hasRenderer=true  rendererType=Dom渲染器  hasRowContainer=true   elementClass="...xterm-dom-renderer-owner-4"
+term 2  hasRenderer=true  rendererType=<别的类>   hasRowContainer=false  elementClass=null
+```
+
+**三个终端都 `hasRenderer: true`。** 所以 `open()` 里那句
+`if (!hasRenderer()) setRenderer(createRenderer())` 正确地跳过了 —— 它没错。
+
+错的是 term 2 上的那个 renderer：它有 `hasRenderer`、但**没有 row container、没有
+selection container、没有 element**。一个空壳。
+
+### 它从哪来
+
+`use-terminal-webgl.ts` 在主终端上挂 `WebglAddon`，而 WebGL addon 内部调用
+`setRenderer(this._renderer)` 替换掉 DOM renderer，`dispose()` 时用
+`setRenderer(this._terminal._core._createRenderer())` 恢复 —— 但恢复被
+`if (this._terminal._core._store._isDisposed) return` 挡着。
+
+`use-terminal-webgl.ts` 的 effect 在 `!term || !active` 时调用 `dispose()`，而
+`active` 由标签是否在前台决定。**可见的那个终端正是需要 WebGL 的那个**，与
+「可见的终端空、隐藏的有内容」这一观测方向一致。
+
+### 尚未确认的一步
+
+`core._addonManager._addons` 对三个终端都返回空数组，说明这条查询路径无效（字段名或
+注册时机不对），因此**无法从这一轮数据判断 addon 是否真的挂上了**。
+
+按任务书 25.3，此处停止：继续需要读 addon 的真实注册点或给 `WebglAddon` 加装钩子，
+而这两者都会改动产品代码来让诊断跑通。
+
+`SSH_GUI_OUTPUT` 保持 **NOT_RUN**。下一位接手者从这里开始：给
+`use-terminal-webgl.ts` 的 `onContextLoss` 与 `catch` 分支加一条「确认 DOM renderer
+已恢复」的断言，因为当前代码在 addon 半安装时**不会**检查这一点。
 
 ### 6.4 边界
 

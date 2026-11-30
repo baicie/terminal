@@ -101,6 +101,70 @@ async function layers(label) {
       // Did `term.open` throw? A blank terminal with no renderer and no error on screen
       // is the shape of an exception swallowed by the container's own catch.
       openFailure: globalThis.__terminalOpenFailure ?? null,
+      /*
+       * xterm's own answer, per terminal: does it think it has a renderer? A blank screen
+       * with `hasRenderer: true` means the DOM was removed after creation; with `false` it
+       * means the renderer never existed. Those are different defects.
+       */
+      /*
+       * Read xterm's own renderer state off **each registry entry**.
+       *
+       * The first version called `entry.rendererState()`, but the registry holds terminal
+       * objects, not probe methods — `rendererState` is a probe method and only answers
+       * for the active terminal. The result was `[null, null, null]`, which reads exactly
+       * like "no terminal reported" and is why the field is spelled out here instead of
+       * being guessed at from outside.
+       */
+      registryKeysSample: (globalThis.__terminalGuiE2EProbes ?? []).map(entry =>
+        Object.keys(entry ?? {}).slice(0, 12),
+      ),
+      /*
+       * `_renderService` lives on the terminal's `_core`, not on the terminal itself.
+       *
+       * Measured: `Object.keys(entry)` is `_store, _core, _addonManager, _publicOptions,
+       * _parser, _buffer` — reading `entry._renderService` returned `{supported:false}`
+       * for every terminal, which reads like "xterm does not expose this" and is really
+       * "looked in the wrong object".
+       */
+      rendererStatePerTerminal: (globalThis.__terminalGuiE2EProbes ?? []).map(entry => {
+        try {
+          const core = entry?._core
+          const service = core?._renderService ?? entry?._renderService
+          if (!service) {
+            return { supported: false, reason: 'no _renderService on the terminal or its _core' }
+          }
+          const value = service._renderer?.value ?? null
+          /*
+           * Class names are minified and collide across chunks — `Nn` for two terminals
+           * and `ls` for the third proves nothing about what they are. The shape is what
+           * identifies a DomRenderer: it owns a row container and a selection container.
+           */
+          return {
+            supported: true,
+            hasRenderer: typeof service.hasRenderer === 'function' ? service.hasRenderer() : null,
+            rendererType: value?.constructor?.name ?? null,
+            hasRowContainer: value?._rowContainer !== undefined && value?._rowContainer !== null,
+            hasSelectionContainer:
+              value?._selectionContainer !== undefined && value?._selectionContainer !== null,
+            elementClass: typeof value?._element?.className === 'string'
+              ? value._element.className.slice(0, 80)
+              : null,
+            /*
+             * Is the terminal carrying a WebGL addon, and is that addon disposed?
+             *
+             * The addon replaces the DOM renderer via `setRenderer(...)` and restores it
+             * on dispose — so "has a renderer that is not a DomRenderer" is exactly what
+             * a half-installed WebGL addon looks like.
+             */
+            addons: Array.from(core?._addonManager?._addons ?? []).map(addon => ({
+              name: addon?.constructor?.name ?? null,
+              disposed: addon?._isDisposed ?? null,
+            })),
+          }
+        } catch (error) {
+          return { supported: false, reason: String(error) }
+        }
+      }),
       openCalls: globalThis.__terminalOpenCalls ?? null,
       openHadElementBefore: globalThis.__terminalOpenHadElement ?? null,
     }
