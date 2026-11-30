@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-11-29T13:24:35.389Z",
+  "recordedAt": "2026-11-29T18:48:12.501Z",
   "recordedDate": "2026-11-29",
   "kind": "tauri-real-ssh-matrix-current-worktree",
   "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle -- --features smoke-probe,custom-protocol && pnpm smoke:ssh-matrix --reuse-binary key,key-reconnect,key-outage-reconnect,key-outage-wake-reconnect,key-first-connect-outage,agent,agent-reconnect,cert,cert-reconnect,jump,jump-reconnect",
@@ -10,107 +10,107 @@
   },
   "revision": {
     "head": "",
-    "commit": "545d2f4",
+    "commit": "2494c9a",
     "dirtyWorktree": false
   },
   "binary": {
     "path": "src-tauri/target/debug/terminal",
-    "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+    "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
   },
   "allCasesPassed": true,
   "cases": [
     {
       "name": "key",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 533,
-      "durationMs": 6441,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3978,
+      "durationMs": 17529,
       "uniqueSessionCount": 10
     },
     {
       "name": "key-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 924,
-      "durationMs": 7393,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 2554,
+      "durationMs": 16937,
       "uniqueSessionCount": 11
     },
     {
       "name": "key-outage-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 956,
-      "durationMs": 13020,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 2889,
+      "durationMs": 23152,
       "uniqueSessionCount": 11
     },
     {
       "name": "key-outage-wake-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 1668,
-      "durationMs": 21193,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3671,
+      "durationMs": 32400,
       "uniqueSessionCount": 11
     },
     {
       "name": "key-first-connect-outage",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 2114,
-      "durationMs": 6525,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3286,
+      "durationMs": 15075,
       "uniqueSessionCount": 10
     },
     {
       "name": "agent",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 978,
-      "durationMs": 6227,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3697,
+      "durationMs": 16284,
       "uniqueSessionCount": 10
     },
     {
       "name": "agent-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 911,
-      "durationMs": 7153,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 4139,
+      "durationMs": 14603,
       "uniqueSessionCount": 11
     },
     {
       "name": "cert",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 993,
-      "durationMs": 6187,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3902,
+      "durationMs": 16877,
       "uniqueSessionCount": 10
     },
     {
       "name": "cert-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 913,
-      "durationMs": 6718,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3774,
+      "durationMs": 14548,
       "uniqueSessionCount": 11
     },
     {
       "name": "jump",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 1765,
-      "durationMs": 7227,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3449,
+      "durationMs": 20343,
       "uniqueSessionCount": 10
     },
     {
       "name": "jump-reconnect",
       "ok": true,
-      "binarySha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-      "firstConnectionMs": 1670,
-      "durationMs": 8069,
+      "binarySha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+      "firstConnectionMs": 3751,
+      "durationMs": 17815,
       "uniqueSessionCount": 11
     }
   ],
   "passwordFixtureNote": "The password cases run against the terminal-smoke-password-sshd Docker image so a real password prompt is exercised, not a stub.",
   "source": {
-    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
+    "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
     "note": "Computed over FINGERPRINT_PATHS by scripts/check-verification-evidence.mjs on the checked-out CI sources at evidence build time."
   },
   "limitations": [
@@ -121,12 +121,12 @@
   ],
   "provenance": {
     "source": "github-actions",
-    "runId": "46266359538",
+    "runId": "46295069499",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
-    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
+    "commit": "2494c9a9595948f89069087efb90ebd9a6b5f396",
+    "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"

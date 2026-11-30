@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-11-29T13:24:35.389Z",
+  "generatedAt": "2026-11-29T18:48:12.501Z",
   "source": "github-actions",
-  "runId": "46266359538",
+  "runId": "46295069499",
   "runAttempt": "1",
   "workflow": "Real-machine terminal matrix",
   "job": "macos-ssh-matrix",
-  "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
-  "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
-  "debugSha": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b",
-  "releaseSha": "ce30970a8ecc4b1ee84866b153296763f8a0d0b3c56b543a2e1e1f2ea909d3ce",
+  "commit": "2494c9a9595948f89069087efb90ebd9a6b5f396",
+  "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
+  "debugSha": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460",
+  "releaseSha": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
   "runner": {
     "os": "macOS",
     "arch": "ARM64"
@@ -18,37 +18,37 @@
       "file": "2026-10-11-macos-cold-start-current.json",
       "profile": "debug",
       "kind": "tauri-process-cold-start-stopwatch-current-worktree",
-      "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+      "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
     },
     {
       "file": "2026-10-11-macos-remote-shell-prompt-rerun.json",
       "profile": "debug",
       "kind": "tauri-remote-cold-start-shell-prompt-observed-rerun",
-      "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+      "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
     },
     {
       "file": "2026-10-11-macos-ssh-matrix-current.json",
       "profile": "debug",
       "kind": "tauri-real-ssh-matrix-current-worktree",
-      "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+      "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
     },
     {
       "file": "2026-10-11-macos-shell-interaction-current.json",
       "profile": "debug",
       "kind": "tauri-local-shell-interaction-current-worktree",
-      "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+      "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
     },
     {
       "file": "2026-10-11-macos-release-terminal-gate.json",
       "profile": "release",
       "kind": "tauri-release-ten-second-terminal-gate",
-      "sha256": "ce30970a8ecc4b1ee84866b153296763f8a0d0b3c56b543a2e1e1f2ea909d3ce"
+      "sha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a"
     },
     {
       "file": "2026-10-11-macos-release-ssh-matrix.json",
       "profile": "release",
       "kind": "tauri-release-ssh-and-shell-matrix",
-      "sha256": "ce30970a8ecc4b1ee84866b153296763f8a0d0b3c56b543a2e1e1f2ea909d3ce"
+      "sha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a"
     }
   ],
   "rawLogs": {
