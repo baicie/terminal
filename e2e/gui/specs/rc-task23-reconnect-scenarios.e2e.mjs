@@ -399,9 +399,15 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
     if (!(await establish(notes, step))) return
 
     step('drop the session')
-    const dropped = await fixture.dropSessions()
-    notes.push(`sessions dropped: ${dropped}`)
-    if (dropped === 0) throw new Error('nothing was dropped, so there is no recovery to observe')
+    const drop = await fixture.dropSessions()
+    notes.push(`sessions dropped: ${JSON.stringify(drop)}`)
+    if (drop.supported !== true) {
+      notes.push(`NOT_RUN: this platform cannot drop a session — ${drop.reason}`)
+      return
+    }
+    if (drop.dropped === 0) {
+      throw new Error('the drop reported support but killed nothing, so there is no recovery to observe')
+    }
 
     step('wait for the ladder to start')
     await waitForState('reconnecting', 60_000, 'recovery case').catch(async error => {
@@ -498,9 +504,13 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
     if (!(await establish(notes, step))) return
 
     step('drop the session')
-    const dropped = await fixture.dropSessions()
-    notes.push(`sessions dropped: ${dropped}`)
-    if (dropped === 0) throw new Error('nothing was dropped, so no ladder can start')
+    const drop = await fixture.dropSessions()
+    notes.push(`sessions dropped: ${JSON.stringify(drop)}`)
+    if (drop.supported !== true) {
+      notes.push(`NOT_RUN: this platform cannot drop a session — ${drop.reason}`)
+      return
+    }
+    if (drop.dropped === 0) throw new Error('the drop reported support but killed nothing')
 
     step('wait for the ladder to be walking')
     const walking = await browser
@@ -592,8 +602,17 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
        * ladder's first rung fires, nothing is listening — which is the state exhaustion
        * needs.
        */
-      const dropped = await own.dropSessions()
-      notes.push(`sessions dropped before stopping: ${dropped}`)
+      const drop = await own.dropSessions()
+      notes.push(`sessions dropped before stopping: ${JSON.stringify(drop)}`)
+      /*
+       * Without the drop, stopping the daemon leaves the session it is already serving
+       * alive — the case would then wait out its budget for a ladder that never starts,
+       * which reads as a product failure and is a harness limitation.
+       */
+      if (drop.supported !== true) {
+        notes.push(`NOT_RUN: this platform cannot drop a session — ${drop.reason}`)
+        return
+      }
       await own.stop()
       notes.push('the daemon is stopped; every attempt must now fail')
 
@@ -718,11 +737,15 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
      * number while walking — which is the series this case compares against the
      * configured base delay.
      */
-    const dropped = await own.dropSessions()
-    notes.push(`sessions dropped: ${dropped}`)
+    const drop = await own.dropSessions()
+    notes.push(`sessions dropped: ${JSON.stringify(drop)}`)
     await own.stop()
     notes.push('the daemon is stopped; every rung must now fail')
-    if (dropped === 0) throw new Error('nothing was dropped, so no ladder can start')
+    if (drop.supported !== true) {
+      notes.push(`NOT_RUN: this platform cannot drop a session — ${drop.reason}`)
+      return
+    }
+    if (drop.dropped === 0) throw new Error('the drop reported support but killed nothing')
 
     step('sample the attempt number the pane publishes')
     const observed = []

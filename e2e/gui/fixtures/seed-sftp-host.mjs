@@ -658,12 +658,30 @@ export async function startSeededSshd({
    * drop rather than assuming it.
    */
   const dropSessions = async () => {
-    if (process.platform === 'win32') return 0
+    /*
+     * ## "Not implemented here" is not "there was nothing to drop"
+     *
+     * This returned `0` on Windows, and the caller reads `0` as "no session existed, so
+     * there is no recovery to observe" — then fails. Measured on `windows-latest`: three
+     * of the four reconnect cases failed with `nothing was dropped` against a product
+     * that was fine; the fourth passed because it never calls this.
+     *
+     * The two outcomes need different answers — the platform cannot do this, versus the
+     * drop did not happen — so they are different values. `supported: false` is what
+     * lets a case record NOT_RUN with the reason instead of a failure.
+     */
+    if (process.platform === 'win32') {
+      return {
+        supported: false,
+        dropped: 0,
+        reason: 'session discovery uses `ps`, which this platform does not have',
+      }
+    }
     let listing
     try {
       listing = await execFileAsync('ps', ['-ax', '-o', 'pid=,ppid=,command='])
-    } catch {
-      return 0
+    } catch (error) {
+      return { supported: false, dropped: 0, reason: `ps failed: ${error.message}` }
     }
     /*
      * ## What the children look like, measured on this machine
@@ -706,7 +724,7 @@ export async function startSeededSshd({
         // It exited between the listing and the kill.
       }
     }
-    return killed
+    return { supported: true, dropped: killed }
   }
 
   const ready = await waitForPort(port, Date.now() + 15_000)
