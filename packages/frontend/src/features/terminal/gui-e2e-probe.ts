@@ -140,8 +140,25 @@ export function installGuiE2EProbe(
     .__terminalGuiE2EProbes ?? []
   ;(target as unknown as { __terminalGuiE2EProbes?: ProbeTerminal[] }).__terminalGuiE2EProbes =
     registry
-  if (element !== undefined) {
-    ;(terminal as unknown as { element?: Element }).element = element
+  /*
+   * ## Pairing a terminal with its DOM node
+   *
+   * `installGuiE2EProbe(terminal)` is called with no second argument, so `element` was
+   * always `undefined` and `candidate.element` was `undefined` for every registry entry.
+   * The fallback loop in `activeTerminal` then skipped every candidate and returned
+   * `registry[registry.length - 1]` — the **newest** terminal, regardless of visibility.
+   *
+   * Measured on `rc-task05` with two terminals (a hidden one holding 43 lines of earlier
+   * output, a visible one where the command actually went): every read described the
+   * hidden one, so a command that ran successfully was reported as "never printed".
+   *
+   * xterm sets `term.element` in `open()`, which the container calls before this
+   * installs. Passing an element **into** the installer was measured to stop it
+   * installing at all, so the reference is read from the terminal instead.
+   */
+  const xtermNode = (terminal as unknown as { element?: Element }).element ?? element
+  if (xtermNode !== undefined) {
+    ;(terminal as unknown as { element?: Element }).element = xtermNode
   }
   registry.push(terminal)
 

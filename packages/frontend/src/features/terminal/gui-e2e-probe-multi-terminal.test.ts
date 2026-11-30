@@ -46,7 +46,10 @@ function fakeTerminal(
   if (hiddenBy !== null || hiddenBy === null) {
     const wrapper = document.createElement('div')
     if (hiddenBy !== null) wrapper.className = hiddenBy
+    // xterm's real node carries the `.xterm` class; the probe pairs registry entries to
+    // `.xterm` nodes by position, so a plain div would exercise a shape that never occurs.
     const node = document.createElement('div')
+    node.className = 'xterm'
     wrapper.appendChild(node)
     document.body.appendChild(wrapper)
     element = node
@@ -103,6 +106,40 @@ describe('the probe follows the terminal the user is looking at', () => {
 
     disposeA()
     disposeB()
+  })
+
+  it('selects by visibility when the installer is given no element argument', async () => {
+    /*
+     * ## The call the product actually makes
+     *
+     * `use-terminal-instance.ts` calls `installGuiE2EProbe(term)` — **one argument**. Every
+     * case above installs the same way, but they all used `fakeTerminal`, whose terminal
+     * object carries `element`, so the `candidate.element` fallback always had something
+     * to look at here.
+     *
+     * On the real WebView the same fallback found `undefined` on every entry and returned
+     * `registry[registry.length - 1]` — the newest terminal, hidden or not. Measured on
+     * `rc-task05`: `lines: 43` from a hidden terminal whose buffer had earlier output,
+     * while the visible one held the command that had just run.
+     *
+     * A terminal without `element` is what reproduces it: `activeTerminal` must not
+     * silently fall back to the newest.
+     */
+    const { installGuiE2EProbe } = await loadProbe()
+    const a = fakeTerminal(['alpha-line'], { hiddenBy: null })
+    const b = fakeTerminal(['beta-line'], { hiddenBy: 'invisible' })
+    // Strip the reference, so this is the shape the product passes.
+    delete (a.terminal as { element?: Element }).element
+    delete (b.terminal as { element?: Element }).element
+
+    installGuiE2EProbe(a.terminal as never)
+    installGuiE2EProbe(b.terminal as never)
+
+    /*
+     * B is hidden and has no element of its own. The only way to answer correctly is the
+     * DOM-order pairing, which the probe does when the counts match.
+     */
+    expect(window.__terminalGuiE2E?.readActiveTerminalTail()).toBe('alpha-line')
   })
 
   it('treats a `hidden` split pane as hidden, not just `invisible`', async () => {
