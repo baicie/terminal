@@ -79,11 +79,27 @@ test('the tab strip still exposes data-tab-type, so the rule is satisfiable', ()
    * The guard above would be worthless if the attribute disappeared: every spec would
    * have to fall back to the label. This asserts the product keeps the hook the specs
    * depend on.
+   *
+   * ## Read across the strip, not one file
+   *
+   * The attribute used to live in `tabs.tsx`. When the per-tab markup moved to
+   * `menu-tab-item.tsx` (the source-size gate asked for the split), this assertion went
+   * red while the product still rendered the attribute — a false failure that would
+   * have been "fixed" by inlining the file back. The strip is a feature spread over a
+   * few modules, so the source of the whole directory is what is searched.
    */
-  const tabs = readFileSync(path.join(ROOT, 'packages/frontend/src/layout/tabs.tsx'), 'utf8')
-  assert.match(tabs, /data-tab-type=\{tab\.type\}/, 'the tab strip must render data-tab-type')
+  const layoutDir = path.join(ROOT, 'packages/frontend/src/layout')
+  const stripSource = readdirSync(layoutDir)
+    .filter(name => name.endsWith('.tsx') && !name.includes('.test.'))
+    .map(name => readFileSync(path.join(layoutDir, name), 'utf8'))
+    .join('\n')
   assert.match(
-    tabs,
+    stripSource,
+    /data-tab-type=\{tab\.type\}/,
+    'the tab strip must render data-tab-type',
+  )
+  assert.match(
+    stripSource,
     /const displayLabel = getTabDisplayLabel\(tab\)/,
     'the label is the shell-controlled value this rule exists because of; if it stops ' +
       'being used the rule can be revisited, but not silently',
