@@ -1,0 +1,138 @@
+name: GUI soak (long running)
+
+# RC TASK 19.1 — the soak modes that are too long for a pull request.
+#
+# ## Why this is a separate workflow
+#
+# `ddq08-phased-soak.e2e.mjs` already runs on every PR with light round counts, and it
+# samples RSS and file descriptors per phase. What it cannot do in a PR is run for
+# **thirty minutes**, and the question the task book asks — "does anything grow over a
+# long session" — is a question about time, not about rounds.
+#
+# So this workflow scales the existing phase counts until a wall-clock duration is
+# reached, rather than adding a second soak implementation. `DDQ08_ROUNDS` is the knob
+# the spec already has; this file computes what to set it to.
+#
+# ## What it proves and what it does not
+#
+# It proves the app survives the configured duration with its resources bounded. It does
+# **not** replace the seven-day human trial: an automated soak exercising the same five
+# surfaces cannot find a defect only a person's workflow reaches.
+#
+# ## Trigger
+#
+# Manual only. A scheduled long soak would compete for runners with the acceptance
+# matrix, and its result would be read as a gate it is not.
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: 'How long the soak runs'
+        required: true
+        default: '30'
+        type: choice
+        options:
+          - '30'
+          - '120'
+          - '480'
+      platform:
+        description: 'Runner to soak on'
+        required: true
+        default: macos-latest
+        type: choice
+        options:
+          - macos-latest
+          - ubuntu-latest
+
+concurrency:
+  # One soak at a time. Two on the same machine would each be measuring the other's
+  # load, and the resource numbers would describe neither run.
+  group: gui-soak-${{ inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    name: soak (${{ inputs.duration_minutes }} min, ${{ inputs.platform }})
+    # The longest option is eight hours; the job limit has to be above it or the run is
+    # killed by the runner with no evidence at all.
+    timeout-minutes: 540
+    runs-on: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Derive the round count from the requested duration
+        id: plan
+        # ## Why rounds are derived and not fixed
+        #
+        # A "30 minute" soak that sets 200 rounds finishes in four minutes on a fast
+        # runner and in forty on a slow one — neither is the duration that was asked for.
+        # The spec's own per-phase timings are the calibration: a PR-scale run takes about
+        # a minute, so minutes × PR-scale gives a round count in the right ballpark.
+        #
+        # The value is deliberately coarse. The workflow asserts the **elapsed wall clock**
+        # at the end and fails if the run finished far short of the target, which is what
+        # catches a calibration that was wrong rather than trusting the arithmetic here.
+        run: |
+          minutes='${{ inputs.duration_minutes }}'
+          rounds=$(( minutes * 8 ))
+          echo "rounds=${rounds}" >> "$GITHUB_OUTPUT"
+          echo "calibrated ${rounds} rounds for ${minutes} minutes"
+
+      - name: Build the GUI E2E binary
+        run: pnpm build:tauri --mode gui-e2e --profile release
+
+      - name: Run the soak
+        env:
+          DDQ08_ROUNDS: ${{ steps.plan.outputs.rounds }}
+          SOAK_TARGET_MINUTES: ${{ inputs.duration_minutes }}
+        run: |
+          started=$(date +%s)
+          node scripts/run-gui-e2e.mjs --mode gui-e2e --spec ./specs/ddq08-phased-soak.e2e.mjs \
+            2>&1 | tee soak.log
+          status=${PIPESTATUS[0]}
+          ended=$(date +%s)
+          elapsed=$(( (ended - started) / 60 ))
+          echo "elapsed_minutes=${elapsed}" >> "$GITHUB_ENV"
+          echo "soak exit ${status} after ${elapsed} minute(s)"
+          exit "${status}"
+
+      - name: Refuse a run that did not last the requested time
+        # A soak that ended early measured less than it claims. Failing here keeps the
+        # result honest and names the reason: the calibration was wrong, not the product.
+        run: |
+          target='${{ inputs.duration_minutes }}'
+          # 20% slack: the last round can be long, and a run that stops at 24 of 30
+          # minutes still exercised six times what a PR run does.
+          floor=$(( target * 80 / 100 ))
+          if [ "${elapsed_minutes}" -lt "${floor}" ]; then
+            echo "::error::the soak ran ${elapsed_minutes} minute(s) of a requested ${target}; the round calibration is wrong"
+            exit 1
+          fi
+
+      - name: Upload the soak evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-soak-${{ inputs.duration_minutes }}min-${{ inputs.platform }}
+          path: |
+            e2e/gui/artifacts/ddq08-phased-soak/
+            e2e/gui/artifacts/run-summary.json
+            soak.log
+          retention-days: 30
