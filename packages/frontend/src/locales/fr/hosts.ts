@@ -4,6 +4,7 @@ export default {
   'hosts.count': '{{count}} hôte(s)',
   'hosts.search': 'Rechercher un hôte ou ssh user@hostname...',
   'hosts.connect': 'CONNECTER',
+  'hosts.reload': 'Actualiser',
   'hosts.newHost': 'NOUVEL HÔTE',
   'hosts.terminal': 'TERMINAL',
   'hosts.serial': 'SÉRIE',

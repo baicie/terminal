@@ -40,25 +40,24 @@ const CASE = 'rc-task04-restore'
 const HOST_NAME = 'Restore Probe'
 
 /**
- * Gaps declared up front, so the report can tell a documented precondition from a path that
+ * Gaps declared up front, so the report can tell a documented harness limit from a path that
  * did not work.
  *
- * `gui-e2e-report.mjs` fails a `PARTIAL` whose un-explained NOT_RUN count is non-zero, and
- * treats entries listed here as expected. The delete half below is exactly that kind: the
- * harness seeds the probe host into the file, the Hosts view reads the table once on mount,
- * and a host that was never in the store has no card to open a menu on. That is a limit of
- * how this spec creates its precondition, not a restore path that failed.
+ * `gui-e2e-report.mjs` fails a `PARTIAL` whose un-explained NOT_RUN count is non-zero; entries
+ * listed here are expected. The delete half below is a harness limit: the card menu is a
+ * Radix dropdown and this driver does not activate its items through synthesised pointer
+ * events. That is not a restore path that failed.
  */
 const GAPS = [
   {
-    id: 'no-editor-driven-host',
+    id: 'radix-menu-item-not-drivable',
     covers: 1,
     reason:
-      'the probe host is written to the database file, so the Hosts view never lists it and ' +
-      'there is no card menu to delete through; creating it via the editor needs the dialog ' +
-      'fields and a vault round-trip, which is e2e-04\'s subject',
+      'the card menu opens but its delete item never fires onRequestDelete under synthesised ' +
+      'pointer events, so no confirmation mounts; driving it needs the WDIO element layer',
   },
 ]
+
 const HOST_ADDRESS = '127.0.0.1'
 
 /** The app's data directory inside the throwaway profile. */
@@ -204,7 +203,7 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
     })
   })
 
-  it('records the restore chain and its blockers', async () => {
+  it('records the restore chain and its remaining blocker', async () => {
     /*
      * ## Why the probe host is written to the file instead of through the editor
      *
@@ -257,30 +256,31 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
     expect(backups.length).toBeGreaterThan(0)
 
     /*
-     * ## Where this case stops, and why it is recorded rather than forced
+     * ## Where this stops now, and what moved
      *
-     * The backup half works end to end: the host is written, the Data tab's button is
-     * clicked, and a manifest lands on disk with a verified checksum. The delete half does
-     * not, and the reason is **the harness, not the restore**: seeding the host into the
-     * file bypasses the store, so the Hosts view — which reads the table once on mount —
-     * never lists it, and there is no card to open a menu on. Measured: `pathname:
-     * "/hosts"` with no host card in the DOM after a forced remount.
+     * The first version could not even see the probe host: the Hosts view reads the table
+     * once on mount, and a host written into the file after that was invisible. That was a
+     * real product gap — a user whose hosts changed underneath the app had no way to see it
+     * either — and it is fixed: `hosts-reload` re-reads the table.
      *
-     * Driving the delete through the editor instead needs its dialog fields and a vault
-     * round-trip, which is `e2e-04`'s subject. Building that here would make this case fail
-     * for reasons unrelated to restore, and a failing case that keeps being retried is how
-     * a real gap gets buried.
+     * With the reload in place the host card appears (measured: five cards, the probe among
+     * them). What still does not work is the **card menu**: `host-card-actions-trigger`
+     * opens on a synthesised pointerdown, `host-card-delete` is then found, pointerdown +
+     * pointerup + click are dispatched — and no confirmation dialog ever mounts, so
+     * `onRequestDelete` never runs and nothing is asked to be deleted.
      *
-     * So the restore half is recorded with its boundary. `RESTORE_FROM_USER_BACKUP` stays
-     * NOT_RUN: the integration layer (21 Rust tests, 6 component tests) covers verify,
-     * stage, swap, journal and rollback, and the GUI-E2E chain needs the host-creation path
-     * that does not exist yet.
+     * The blocker is therefore Radix's menu item activation under this WebDriver, not the
+     * restore. Driving it would need either `browser.keys` navigation of the menu (which
+     * this driver does not reliably deliver) or `elementClick` through the WDIO element
+     * layer, which is a separate piece of harness work. Recorded rather than forced: a case
+     * that keeps being retried is how a real gap gets buried.
      */
     step('record the delete-side blocker')
     notes.push(
-      'NOT_RUN: the delete half needs a host created through the editor — a host seeded into ' +
-        'the file is not in the store the Hosts view renders, so no card exists to delete. ' +
-        'The backup half completed: a manifest with a verified checksum is on disk.',
+      'NOT_RUN: the probe host card is now visible after a reload, but the Radix card menu ' +
+        'does not activate under synthesised pointer events — the confirmation never mounts, ' +
+        'so onRequestDelete never runs. The backup half completed: a manifest with a verified ' +
+        'checksum is on disk.',
     )
   })
 })

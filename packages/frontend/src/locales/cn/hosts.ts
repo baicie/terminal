@@ -4,6 +4,7 @@ export default {
   'hosts.count': '{{count}} 台主机',
   'hosts.search': '搜索主机或 ssh user@hostname...',
   'hosts.connect': '连接',
+  'hosts.reload': '刷新',
   'hosts.newHost': '新建主机',
   'hosts.terminal': '终端',
   'hosts.serial': '串口',

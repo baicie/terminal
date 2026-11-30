@@ -6,6 +6,7 @@ import {
   Server,
   Terminal,
   Usb,
+  RefreshCw,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,15 @@ interface HostsToolbarProps {
   onOpenImportDialog: () => void
   gridView: boolean
   onGridViewChange: (grid: boolean) => void
+  /**
+   * Re-read the host table.
+   *
+   * The view loads once on mount. A user whose hosts changed underneath the app — an import
+   * that finished in another window, a database restored from a backup — had no way to see
+   * it without leaving the route and coming back, and the error path was the only place a
+   * reload control existed.
+   */
+  onReload: () => void
 }
 
 /** 桌面端 Hosts 视图工具栏 */
@@ -41,6 +51,7 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
   onOpenImportDialog,
   gridView,
   onGridViewChange,
+  onReload,
 }) => {
   const { t } = useTranslation()
 
@@ -96,6 +107,18 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
         </DropdownMenu>
 
         <div className="flex-1" />
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-9"
+          onClick={onReload}
+          data-testid="hosts-reload"
+          title={t('hosts.reload')}
+        >
+          <RefreshCw className="size-4" data-icon="inline-start" />
+          {t('hosts.reload')}
+        </Button>
 
         <div className="flex items-center gap-0.5 rounded-md bg-secondary/40 p-0.5">
           <Button
