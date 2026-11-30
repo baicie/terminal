@@ -521,56 +521,53 @@ describe('DDQ12 — working while output arrives', () => {
 
     const dragged = await browser.execute(() => {
       /*
-       * The divider is the `w-1` flex child between panes; it is found structurally
-       * because it carries no testid. Its `cursor` style is what identifies it.
+       * ## `mousedown` on the divider, `mousemove` on the document
+       *
+       * `split-pane/index.tsx` binds `onMouseDown` (a React **mouse** handler, not a
+       * pointer one) and then listens for `mousemove` on the document. The first version
+       * dispatched `pointerdown`/`pointermove`, which that component never reads — so the
+       * drag did nothing and the case failed on `dragged.found`.
+       *
+       * The divider is found by its class rather than by `getComputedStyle().cursor`:
+       * measured on Linux WebKitGTK (`run 46372027997`), the computed `cursor` did not
+       * come back as `col-resize`, so the style-based lookup found nothing.
        */
-      const handle = Array.from(document.querySelectorAll('div')).find(node => {
-        const style = getComputedStyle(node)
-        return (
-          style.cursor === 'col-resize' &&
-          node.getBoundingClientRect().width > 0 &&
-          node.getBoundingClientRect().height > 0
+      const handle = document.querySelector('.cursor-col-resize, .cursor-row-resize')
+      if (!(handle instanceof HTMLElement)) {
+        const candidates = Array.from(document.querySelectorAll('div')).filter(node =>
+          /\bw-1\b|\bh-1\b/.test(String(node.className)),
         )
-      })
-      if (handle === undefined) return { found: false }
+        return { found: false, candidates: candidates.length }
+      }
       const box = handle.getBoundingClientRect()
       const x = box.left + box.width / 2
       const y = box.top + box.height / 2
-      const fire = (type, extra) =>
-        handle.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            pointerId: 1,
-            pointerType: 'mouse',
-            isPrimary: true,
-            clientX: x,
-            clientY: y,
-            ...extra,
-          }),
-        )
-      fire('pointerdown', { buttons: 1 })
-      // `pointermove` targets the document, which is where the drag listener lives.
+      handle.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: 1,
+        }),
+      )
+      // The component listens on the document for the move and the release.
       document.dispatchEvent(
-        new PointerEvent('pointermove', {
+        new MouseEvent('mousemove', {
           bubbles: true,
           clientX: x + 120,
           clientY: y,
           buttons: 1,
-          pointerId: 1,
-          pointerType: 'mouse',
-          isPrimary: true,
         }),
       )
       document.dispatchEvent(
-        new PointerEvent('pointerup', {
+        new MouseEvent('mouseup', {
           bubbles: true,
           clientX: x + 120,
           clientY: y,
+          button: 0,
           buttons: 0,
-          pointerId: 1,
-          pointerType: 'mouse',
-          isPrimary: true,
         }),
       )
       return { found: true, handleWidth: Math.round(box.width) }
@@ -588,7 +585,12 @@ describe('DDQ12 — working while output arrives', () => {
     await browser.keys(['Control', 'c'])
     await waitUntilQuiet(2_500, 90_000)
 
-    expect(dragged.found).toBe(true)
+    if (dragged.found !== true) {
+      throw new Error(
+        `the split divider was not found (${JSON.stringify(dragged)}); ` +
+          `terminals: ${JSON.stringify(after)}`,
+      )
+    }
     expect(stillAfterRatio).toBe(true)
     /*
      * The ratio change is asserted on the **geometry**: one pane narrower and the other
