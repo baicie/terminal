@@ -19,8 +19,20 @@ export function installGuiE2EProbeIfBuilt(
 ): () => void {
   if (import.meta.env.VITE_TERMINAL_GUI_E2E !== '1') return () => undefined
   let dispose: () => void = () => undefined
-  void import('@/features/terminal/gui-e2e-probe').then(({ installGuiE2EProbe }) => {
-    if (!isDisposed()) dispose = installGuiE2EProbe(terminal)
-  })
+  /*
+   * The rejection is recorded, not swallowed.
+   *
+   * This promise had no `catch`, so a chunk that failed to load left the probe absent
+   * with no trace anywhere: every case that needed it reported "the probe is absent —
+   * the frontend was built without VITE_TERMINAL_GUI_E2E=1", which is a guess about the
+   * build flag rather than a statement about the import.
+   */
+  void import('@/features/terminal/gui-e2e-probe')
+    .then(({ installGuiE2EProbe }) => {
+      if (!isDisposed()) dispose = installGuiE2EProbe(terminal)
+    })
+    .catch(error => {
+      ;(window as unknown as { __probeImportError?: string }).__probeImportError = String(error)
+    })
   return () => dispose()
 }

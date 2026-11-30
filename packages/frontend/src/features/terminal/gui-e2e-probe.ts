@@ -1,3 +1,5 @@
+import { selectActiveTerminal } from './gui-e2e-probe-active-terminal'
+
 /**
  * Read-only terminal probe for native GUI E2E.
  *
@@ -45,11 +47,6 @@
  * marker behind the same condition is what makes "absent from the product"
  * checkable by grepping the bundle.
  */
-/*
- * Imported rather than inlined: the selection rule was wrong four different ways and
- * lives in its own file with its own tests (`gui-e2e-probe-active-terminal.ts`).
- */
-import { selectActiveTerminal } from './gui-e2e-probe-active-terminal'
 
 const GUI_E2E_PROBE_MARKER = 'terminal-gui-e2e-probe'
 
@@ -113,11 +110,7 @@ export function isGuiE2EEnabled(): boolean {
  * Returns a disposer so the caller can remove it on unmount — a lingering global
  * after the terminal is gone would report stale numbers.
  */
-export function installGuiE2EProbe(
-  terminal: ProbeTerminal,
-  /** The terminal's DOM node; xterm exposes none on its own type. */
-  element?: Element,
-): () => void {
+export function installGuiE2EProbe(terminal: ProbeTerminal): () => void {
   if (typeof window === 'undefined') return () => undefined
   if (!isGuiE2EEnabled()) return () => undefined
 
@@ -147,13 +140,18 @@ export function installGuiE2EProbe(
   ;(target as unknown as { __terminalGuiE2EProbes?: ProbeTerminal[] }).__terminalGuiE2EProbes =
     registry
   /*
-   * xterm sets `term.element` in `open()`, before this installs. The reference is read
-   * from the terminal because passing one **in** was measured to stop it installing.
+   * ## `term.element` is a read-only getter — assigning to it throws
+   *
+   * Measured: `TypeError: Attempted to assign to readonly property.` from inside
+   * `installGuiE2EProbe`, which left `__terminalGuiE2EProbes` at 0. Every case that needs
+   * the probe then reported "the frontend was built without VITE_TERMINAL_GUI_E2E=1" — a
+   * claim about the build flag that was simply false, and one that sent this
+   * investigation after the bundler for two rounds.
+   *
+   * Nothing is assigned and no element argument is taken: xterm sets `element` in
+   * `open()`, which runs before this installs, and `selectActiveTerminal` reads that
+   * getter. The second parameter existed for a caller that never arrived.
    */
-  const xtermNode = (terminal as unknown as { element?: Element }).element ?? element
-  if (xtermNode !== undefined) {
-    ;(terminal as unknown as { element?: Element }).element = xtermNode
-  }
   registry.push(terminal)
 
   const activeTerminal = (): ProbeTerminal =>
