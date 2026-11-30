@@ -20,9 +20,11 @@ import { after, describe, it } from 'node:test'
 
 import {
   MANIFEST_SCHEMA_VERSION,
+  artifactProblems,
   buildManifest,
   commandsPresent,
   manifestProblems,
+  readManifest,
   reuseProblems,
   sha256Tree,
 } from './build-manifest.mjs'
@@ -157,15 +159,24 @@ describe('RC TASK 02.3 — reuse has to be checked, not assumed', () => {
   }
 
   it('accepts an artifact of the right mode from a clean tree', () => {
+    /*
+     * This case used to pass `fingerprint: null` on both sides and assert agreement —
+     * which it got, because the comparison was a placeholder. A null fingerprint is a
+     * refusal now (see the TASK 17.2 cases), so the case carries a real value.
+     */
     const manifest = goodManifest()
-    manifest.source = { commit: 'abc123', dirty: false, fingerprint: null }
-    assert.deepEqual(reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: null }), [])
+    const fingerprint = 'c'.repeat(64)
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint }
+    assert.deepEqual(
+      reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint }),
+      [],
+    )
   })
 
   it('refuses an artifact built in another mode', () => {
     const manifest = goodManifest()
-    manifest.source = { commit: 'abc123', dirty: false, fingerprint: null }
-    const problems = reuseProblems(manifest, { mode: 'gui-e2e', commit: 'abc123', fingerprint: null })
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: 'c'.repeat(64) }
+    const problems = reuseProblems(manifest, { mode: 'gui-e2e', commit: 'abc123', fingerprint: 'c'.repeat(64) })
     assert.ok(problems.some(p => p.includes('was built in mode smoke-evidence')))
   })
 
@@ -176,16 +187,16 @@ describe('RC TASK 02.3 — reuse has to be checked, not assumed', () => {
      * this checkout's.
      */
     const manifest = goodManifest()
-    manifest.source = { commit: 'abc123', dirty: false, fingerprint: null }
-    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'def456', fingerprint: null })
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: 'c'.repeat(64) }
+    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'def456', fingerprint: 'c'.repeat(64) })
     assert.ok(problems.some(p => p.includes('this checkout is def456')))
   })
 
   it('refuses an artifact built from a dirty tree', () => {
     // A dirty build corresponds to no commit, so no evidence can be attributed to one.
     const manifest = goodManifest()
-    manifest.source = { commit: 'abc123', dirty: true, fingerprint: null }
-    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: null })
+    manifest.source = { commit: 'abc123', dirty: true, fingerprint: 'c'.repeat(64) }
+    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: 'c'.repeat(64) })
     assert.ok(problems.some(p => p.includes('dirty tree')))
   })
 
@@ -194,9 +205,75 @@ describe('RC TASK 02.3 — reuse has to be checked, not assumed', () => {
     // the cases it is about to be measured on.
     const { distDirectory, binaryFile } = artifact({ commands: [] })
     const manifest = buildManifest(base({ distDirectory, binaryFile }))
-    manifest.source = { commit: 'abc123', dirty: false, fingerprint: null }
-    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: null })
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: 'c'.repeat(64) }
+    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: 'c'.repeat(64) })
     assert.ok(problems.some(p => p.includes('registers no smoke commands')))
+  })
+})
+
+describe('RC TASK 17.2 — the fingerprint is recorded and compared', () => {
+  const FP = 'a'.repeat(64)
+
+  it('records the fingerprint it was given', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile, fingerprint: FP }))
+    assert.equal(manifest.source.fingerprint, FP)
+  })
+
+  it('leaves the fingerprint null when none was supplied', () => {
+    // Honest: a manifest that invented a fingerprint would be attributing the artifact
+    // to a source tree nobody measured.
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    assert.equal(manifest.source.fingerprint, null)
+  })
+
+  it('accepts an artifact built from the same sources', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile, fingerprint: FP }))
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: FP }
+    assert.deepEqual(
+      reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: FP }),
+      [],
+    )
+  })
+
+  it('refuses an artifact built from different sources', () => {
+    /*
+     * The gap this replaces: `reuseProblems` used to push a note saying comparison was
+     * "implemented elsewhere" and return with no problem, so a caller that passed a
+     * mismatched fingerprint was told the artifact was fine.
+     */
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile, fingerprint: FP }))
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: FP }
+    const problems = reuseProblems(manifest, {
+      mode: 'smoke-evidence',
+      commit: 'abc123',
+      fingerprint: 'b'.repeat(64),
+    })
+    assert.ok(
+      problems.some(p => p.includes('built from sources')),
+      `a mismatched fingerprint must be refused, got ${JSON.stringify(problems)}`,
+    )
+  })
+
+  it('refuses an artifact that records no fingerprint', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: null }
+    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: FP })
+    assert.ok(problems.some(p => p.includes('records no source fingerprint')))
+  })
+
+  it('refuses a caller that supplies no fingerprint', () => {
+    // Fail-closed in the other direction: a caller that cannot say what sources it is
+    // about to measure cannot be told "reuse is fine".
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile, fingerprint: FP }))
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint: FP }
+    const problems = reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: null })
+    assert.ok(problems.some(p => p.includes('caller supplied no source fingerprint')))
   })
 })
 
@@ -205,5 +282,182 @@ describe('RC TASK 02.3 — the observation is a substring match on real bytes', 
     const { binaryFile } = artifact({ commands: ['shell_probe_config'] })
     assert.deepEqual(commandsPresent(binaryFile, ['shell_probe_config']), ['shell_probe_config'])
     assert.deepEqual(commandsPresent(binaryFile, ['input_probe_config']), [])
+  })
+})
+
+describe('RC TASK 17.3 — reuse re-hashes the artifact instead of trusting the manifest', () => {
+  it('accepts an untouched artifact', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    assert.deepEqual(artifactProblems(manifest, { binaryFile, distDirectory }), [])
+  })
+
+  it('refuses a binary replaced after the build', () => {
+    /*
+     * The case the manifest comparison alone cannot catch: the manifest is intact and
+     * consistent, and the binary next to it is a different one. A rebuild in place, a
+     * partial copy from another job, or a hand-edited artifact all look like this.
+     */
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    writeFileSync(binaryFile, 'something else entirely')
+    const problems = artifactProblems(manifest, { binaryFile, distDirectory })
+    assert.ok(
+      problems.some(p => p.includes('the binary on disk is')),
+      `a replaced binary must be refused, got ${JSON.stringify(problems)}`,
+    )
+  })
+
+  it('refuses a dist tree changed after the build', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    writeFileSync(path.join(distDirectory, 'js', 'index.js'), 'console.log("rebuilt")')
+    const problems = artifactProblems(manifest, { binaryFile, distDirectory })
+    assert.ok(
+      problems.some(p => p.includes('the dist tree is')),
+      `a changed dist must be refused, got ${JSON.stringify(problems)}`,
+    )
+  })
+
+  it('names a missing binary rather than throwing', () => {
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    const problems = artifactProblems(manifest, {
+      binaryFile: path.join(distDirectory, 'absent'),
+      distDirectory,
+    })
+    assert.ok(problems.some(p => p.includes('does not exist')))
+  })
+
+  it('ignores a dist directory the caller did not pass', () => {
+    // A caller that only reuses the binary must not be failed for a dist it never
+    // claimed to have.
+    const { distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(base({ distDirectory, binaryFile }))
+    writeFileSync(path.join(distDirectory, 'js', 'index.js'), 'changed')
+    assert.deepEqual(artifactProblems(manifest, { binaryFile }), [])
+  })
+})
+
+describe('RC TASK 17.3 — a manifest that cannot be read is a refusal, not a crash', () => {
+  it('accepts a manifest it just wrote', () => {
+    const { dir, distDirectory, binaryFile } = artifact({ commands: ['terminal_smoke_config'] })
+    const manifestPath = path.join(dir, 'build-manifest.json')
+    writeFileSync(manifestPath, JSON.stringify(buildManifest(base({ distDirectory, binaryFile }))))
+    const { manifest, problem } = readManifest(manifestPath)
+    assert.equal(problem, null)
+    assert.equal(manifest.observed.hasSmokeProbe, true)
+  })
+
+  it('reports a missing manifest', () => {
+    const { manifest, problem } = readManifest('/nonexistent/build-manifest.json')
+    assert.equal(manifest, null)
+    assert.match(problem, /does not exist/)
+  })
+
+  it('reports a truncated manifest', () => {
+    const dir = tempDir()
+    const manifestPath = path.join(dir, 'build-manifest.json')
+    writeFileSync(manifestPath, '{"schemaVersion": 1,')
+    const { manifest, problem } = readManifest(manifestPath)
+    assert.equal(manifest, null)
+    assert.match(problem, /not readable JSON/)
+  })
+
+  it('reports a manifest that is not an object', () => {
+    const dir = tempDir()
+    const manifestPath = path.join(dir, 'build-manifest.json')
+    writeFileSync(manifestPath, '[1,2,3]')
+    assert.match(readManifest(manifestPath).problem, /not a manifest object/)
+  })
+})
+
+describe('RC TASK 17.8 — each reuse refusal corresponds to a distinct mutation', () => {
+  /*
+   * The task book asks for these as mutations against the gate. Written as cases rather
+   * than procedures: each one takes an artifact that passes and breaks exactly one
+   * thing, so a gate that stopped checking that thing would leave its case green while
+   * the others stayed red.
+   */
+  const fingerprint = 'd'.repeat(64)
+  const goodArtifact = () => {
+    const made = artifact({ commands: ['terminal_smoke_config'] })
+    const manifest = buildManifest(
+      base({ distDirectory: made.distDirectory, binaryFile: made.binaryFile, fingerprint }),
+    )
+    manifest.source = { commit: 'abc123', dirty: false, fingerprint }
+    const manifestPath = path.join(made.dir, 'build-manifest.json')
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    return { ...made, manifestPath, manifest }
+  }
+
+  it('a matching artifact passes every check', () => {
+    const { binaryFile, distDirectory, manifestPath } = goodArtifact()
+    const { manifest, problem } = readManifest(manifestPath)
+    assert.equal(problem, null)
+    const problems = [
+      ...reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint }),
+      ...artifactProblems(manifest, { binaryFile, distDirectory }),
+    ]
+    assert.deepEqual(problems, [])
+  })
+
+  it('binary mutated, manifest untouched → caught', () => {
+    const { binaryFile, distDirectory, manifestPath } = goodArtifact()
+    writeFileSync(binaryFile, 'swapped artifact')
+    const { manifest } = readManifest(manifestPath)
+    assert.ok(
+      artifactProblems(manifest, { binaryFile, distDirectory }).some(p =>
+        p.includes('the binary on disk is'),
+      ),
+    )
+  })
+
+  it('dist mutated, manifest untouched → caught', () => {
+    const { binaryFile, distDirectory, manifestPath } = goodArtifact()
+    writeFileSync(path.join(distDirectory, 'js', 'index.js'), 'regenerated')
+    const { manifest } = readManifest(manifestPath)
+    assert.ok(
+      artifactProblems(manifest, { binaryFile, distDirectory }).some(p =>
+        p.includes('the dist tree is'),
+      ),
+    )
+  })
+
+  it('stale fingerprint recorded → caught', () => {
+    const { manifestPath } = goodArtifact()
+    const { manifest } = readManifest(manifestPath)
+    assert.ok(
+      reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: 'e'.repeat(64) })
+        .some(p => p.includes('built from sources')),
+    )
+  })
+
+  it('null fingerprint → caught', () => {
+    const { manifestPath } = goodArtifact()
+    const { manifest } = readManifest(manifestPath)
+    assert.ok(
+      reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint: null })
+        .some(p => p.includes('caller supplied no source fingerprint')),
+    )
+  })
+
+  it('dirty source presented as a formal build → caught', () => {
+    const { manifestPath } = goodArtifact()
+    const { manifest } = readManifest(manifestPath)
+    manifest.source = { ...manifest.source, dirty: true }
+    assert.ok(
+      reuseProblems(manifest, { mode: 'smoke-evidence', commit: 'abc123', fingerprint })
+        .some(p => p.includes('dirty tree')),
+    )
+  })
+
+  it('a binary from another mode → caught', () => {
+    const { manifestPath } = goodArtifact()
+    const { manifest } = readManifest(manifestPath)
+    assert.ok(
+      reuseProblems(manifest, { mode: 'gui-e2e', commit: 'abc123', fingerprint })
+        .some(p => p.includes('was built in mode')),
+    )
   })
 })

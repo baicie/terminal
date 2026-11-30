@@ -25,6 +25,7 @@ import {
   mayEnterReleasePipeline,
 } from './build-contract.mjs'
 import { buildManifest, manifestProblems } from './build-manifest.mjs'
+import { computeSourceFingerprint } from './check-verification-evidence.mjs'
 
 function parseArgs(argv) {
   const flags = {}
@@ -97,6 +98,21 @@ async function main() {
    * this repository" has to say where the repository is.
    */
   const root = path.resolve(import.meta.dirname, '..')
+  /*
+   * ## The fingerprint is taken twice, and the pair has to agree
+   *
+   * A build reads the source tree over several minutes. If a file changes while it
+   * runs, the artifact corresponds to no single state of the tree, and any evidence
+   * collected against it is evidence about nothing. Recording only a post-build
+   * fingerprint would attribute that artifact to whatever the tree happened to look
+   * like at the end.
+   *
+   * So: sample before, sample after, refuse when they differ. The refusal is a failed
+   * build rather than a warning, because a build whose provenance cannot be stated is
+   * not usable for acceptance — which is the only reason this wrapper records a
+   * manifest at all.
+   */
+  const fingerprintBefore = await computeSourceFingerprint()
   const child = spawn('pnpm', argv, {
     cwd: root,
     stdio: 'inherit',
@@ -116,6 +132,14 @@ async function main() {
    */
   if (process.exitCode === 0) {
     const binaryFile = path.join(root, 'src-tauri', 'target', profile, 'terminal')
+    const fingerprintAfter = await computeSourceFingerprint()
+    const fingerprintStable = fingerprintBefore === fingerprintAfter
+    if (!fingerprintStable) {
+      console.error(
+        `[build-tauri] BUILD_SOURCE_CHANGED: sources changed during the build ` +
+          `(${fingerprintBefore} -> ${fingerprintAfter}); this artifact cannot be attributed`,
+      )
+    }
     const manifest = buildManifest({
       mode,
       profile,
@@ -127,6 +151,7 @@ async function main() {
       distDirectory: path.join(root, 'dist'),
       binaryFile,
       builtAt: new Date().toISOString(),
+      fingerprint: fingerprintAfter,
     })
     const manifestPath = path.join(
       root,
@@ -138,6 +163,12 @@ async function main() {
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
     console.log(`[build-tauri] manifest ${path.relative(root, manifestPath)}`)
     const problems = manifestProblems(manifest)
+    if (!fingerprintStable) {
+      problems.push(
+        'the source tree changed during the build, so the artifact does not correspond to ' +
+          `any one commit (${fingerprintBefore} -> ${fingerprintAfter})`,
+      )
+    }
     if (problems.length > 0) {
       /*
        * A disagreement between the request and the artifact fails the build. This is the

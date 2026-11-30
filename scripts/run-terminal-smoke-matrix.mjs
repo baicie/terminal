@@ -1,6 +1,13 @@
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import {
+  artifactProblems,
+  readManifest,
+  reuseProblems,
+} from './build-manifest.mjs'
+import { computeSourceFingerprint } from './check-verification-evidence.mjs'
 import {
   assertSmokeInstrumentedBinary,
   buildFreshTauriBinary,
@@ -8,6 +15,15 @@ import {
   resolveBuiltBinary,
   runTerminalSmoke,
 } from './run-terminal-smoke.mjs'
+
+/** The commit this checkout is at, or null outside a git tree. */
+function gitCommit(cwd) {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim()
+  } catch {
+    return null
+  }
+}
 
 /**
  * Runs the full real-SSH authentication matrix against one freshly built
@@ -227,6 +243,43 @@ async function main() {
       `Verified the reused binary carries smoke instrumentation ` +
         `(${instrumented.chunks.length} smoke/probe chunk(s), ` +
         `${instrumented.commands.length} smoke command(s)).`,
+    )
+    /*
+     * ## The reuse gate
+     *
+     * `--reuse-binary` measures whatever is on disk. Recording those measurements as
+     * acceptance evidence for *this* checkout is only honest if the artifact came from
+     * these sources — otherwise the run reports today's commit with yesterday's binary,
+     * and nothing in the output would say so.
+     *
+     * Three independent things have to agree, and each is a separate failure the others
+     * cannot see: the manifest's description of the artifact (mode), the artifact's own
+     * bytes (hash), and the source tree (fingerprint + commit).
+     */
+    const manifestPath = path.join(path.dirname(binary.executable), 'build-manifest.json')
+    const { manifest, problem: manifestProblem } = readManifest(manifestPath)
+    if (manifest === null) {
+      console.error(`[matrix] REUSE_REFUSED: ${manifestProblem}`)
+      process.exitCode = 1
+      return
+    }
+    const commit = gitCommit(PROJECT_ROOT)
+    const fingerprint = await computeSourceFingerprint()
+    const problems = [
+      ...reuseProblems(manifest, { mode: 'smoke-evidence', commit, fingerprint }),
+      ...artifactProblems(manifest, {
+        binaryFile: binary.executable,
+        distDirectory: path.join(PROJECT_ROOT, 'dist'),
+      }),
+    ]
+    if (problems.length > 0) {
+      for (const item of problems) console.error(`[matrix] REUSE_REFUSED: ${item}`)
+      process.exitCode = 1
+      return
+    }
+    console.log(
+      `Reuse verified against ${path.relative(PROJECT_ROOT, manifestPath)} ` +
+        `(mode, commit ${String(commit).slice(0, 8)}, fingerprint, binary and dist hashes).`,
     )
   }
   console.log(`Measured ${profileLabel} binary ${binary.sha256}`)

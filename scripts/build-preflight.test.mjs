@@ -11,7 +11,7 @@
 // The one positive case exists to show the others are not refusing everything.
 
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -124,9 +124,11 @@ describe('RC TASK 02.4 — the preflight refuses what the outage looked like', (
 
 describe('RC TASK 02.4 — the profile must resolve inside the throwaway root', () => {
   it('accepts a config directory under the home', () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'rc-profile-'))
+    scratch.push(home)
     const result = preflightProfile({
       configDir: 'Library/Application Support/com.baicie.termius',
-      home: '/tmp/throwaway-profile',
+      home,
     })
     assert.equal(result.ok, true, result.reason ?? '')
   })
@@ -148,5 +150,45 @@ describe('RC TASK 02.4 — the profile must resolve inside the throwaway root', 
   it('refuses when either variable is unset', () => {
     assert.equal(preflightProfile({ configDir: '', home: '/tmp/x' }).ok, false)
     assert.equal(preflightProfile({ configDir: 'x', home: '' }).ok, false)
+  })
+
+  it('refuses a symlink inside the profile that points outside it', () => {
+    /*
+     * The case a prefix test cannot see. `home/Library` is a symlink to a directory
+     * outside the profile; the string `home/Library/...` starts with `home`, so the
+     * first layer passes and the app writes into a real profile while the run believes
+     * it is isolated.
+     */
+    const home = mkdtempSync(path.join(os.tmpdir(), 'rc-profile-link-'))
+    scratch.push(home)
+    const outside = mkdtempSync(path.join(os.tmpdir(), 'rc-profile-outside-'))
+    scratch.push(outside)
+    symlinkSync(outside, path.join(home, 'Library'))
+
+    const result = preflightProfile({
+      configDir: 'Library/Application Support/com.baicie.termius',
+      home,
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.reason, /symlink escapes|outside/)
+  })
+
+  it('accepts a config directory the app has not created yet', () => {
+    // The common shape: the profile root exists, the app config directory does not. A
+    // missing component is not a symlink, so this must pass rather than fail closed on
+    // "does not exist".
+    const home = mkdtempSync(path.join(os.tmpdir(), 'rc-profile-fresh-'))
+    scratch.push(home)
+    const result = preflightProfile({ configDir: 'Library/Application Support/x', home })
+    assert.equal(result.ok, true, result.reason ?? '')
+  })
+
+  it('refuses when the profile root itself does not exist', () => {
+    const result = preflightProfile({
+      configDir: 'Library/x',
+      home: '/nonexistent/rc-profile-root',
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.reason, /does not exist/)
   })
 })

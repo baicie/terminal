@@ -17,7 +17,7 @@
 // Keeping the boundary honest matters: a preflight that claimed to prove readiness would be
 // read as replacing the matrix, and it does not.
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -124,21 +124,85 @@ export function preflightProfile({ configDir, home }) {
   } else if (home === undefined || home === '') {
     checks.push(check('profile root is set', false, 'GUI_E2E_HOME is unset'))
   } else {
+    /*
+     * ## `path.resolve` + `startsWith` is the first layer, not the check
+     *
+     * String comparison answers "does this path start with that one" for the ordinary
+     * case and fails open on every interesting one: a symlink inside the profile that
+     * points outside it passes the prefix test, and on a case-insensitive volume a
+     * differing case is the same directory. The prefix test is kept because it also
+     * catches a plainly absolute path, and then the **resolved** paths are compared.
+     *
+     * `realpath` requires the path to exist, so the profile root is canonicalised (the
+     * runner creates it before starting) and the config directory is resolved as far as
+     * it exists — a directory the app is about to create cannot escape by existing.
+     */
     const resolvedHome = path.resolve(home)
-    const resolvedConfig = path.resolve(home, configDir)
+    const resolvedConfig = path.resolve(resolvedHome, configDir)
+    const prefixOk =
+      resolvedConfig.startsWith(resolvedHome + path.sep) || resolvedConfig === resolvedHome
     checks.push(
       check(
         'config directory is inside the throwaway profile',
-        resolvedConfig.startsWith(resolvedHome + path.sep) || resolvedConfig === resolvedHome,
+        prefixOk,
         `${resolvedConfig} vs ${resolvedHome}`,
       ),
     )
+    if (prefixOk) {
+      const canonical = canonicalContainment(resolvedHome, resolvedConfig)
+      checks.push(check('no symlink escapes the profile', canonical.ok, canonical.detail))
+    }
   }
   const failed = checks.filter(item => !item.ok)
   return {
     ok: failed.length === 0,
     checks,
     reason: failed.length === 0 ? null : failed.map(item => `${item.name}: ${item.detail}`).join('; '),
+  }
+}
+
+/**
+ * Compare real paths, tolerating a leaf that does not exist yet.
+ *
+ * A config directory the app has not created yet still has to be checked: the common
+ * escape is `profile/Library -> /Users/someone/Library`, which exists before the app
+ * runs. So the deepest existing ancestor is canonicalised and the missing tail is
+ * appended verbatim — a missing component cannot be a symlink, because it is not there.
+ */
+function canonicalContainment(home, target) {
+  const realHome = realpathOf(home)
+  if (realHome === null) {
+    return { ok: false, detail: `${home} does not exist, so containment cannot be established` }
+  }
+  let existing = target
+  const missing = []
+  for (;;) {
+    const real = realpathOf(existing)
+    if (real !== null) {
+      const root = realHome.endsWith(path.sep) ? realHome : realHome + path.sep
+      const joined = missing.length === 0 ? real : path.join(real, ...missing)
+      const inside = joined === realHome || joined.startsWith(root)
+      return {
+        ok: inside,
+        detail: inside
+          ? `${joined} resolves inside ${realHome}`
+          : `${joined} resolves outside ${realHome} (symlink or junction)`,
+      }
+    }
+    const parent = path.dirname(existing)
+    if (parent === existing) {
+      return { ok: false, detail: `${target} has no existing ancestor under ${home}` }
+    }
+    missing.unshift(path.basename(existing))
+    existing = parent
+  }
+}
+
+function realpathOf(target) {
+  try {
+    return realpathSync.native ? realpathSync.native(target) : realpathSync(target)
+  } catch {
+    return null
   }
 }
 

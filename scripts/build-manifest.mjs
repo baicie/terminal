@@ -108,8 +108,17 @@ export function toolchainVersions({ cwd, env }) {
  *
  * `dirty: true` is recorded rather than refused: a developer build is legitimate, and a
  * manifest that hid it would make the artifact look reproducible when it is not.
+ *
+ * ## The fingerprint is the acceptance contract's own
+ *
+ * `null` here was a gap, not a placeholder: `reuseProblems` could not compare a
+ * fingerprint because no build ever recorded one. The value now comes from
+ * `check-verification-evidence.mjs` — the same function the acceptance gate uses to
+ * decide whether six evidence files describe the current sources. Two implementations
+ * of "which files identify this source tree" would drift, and the drift would show up
+ * as a build that claims to match evidence which the gate rejects.
  */
-export function sourceIdentity({ cwd, env }) {
+export function sourceIdentity({ cwd, env, fingerprint = undefined }) {
   const run = args => {
     try {
       return execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
@@ -122,6 +131,7 @@ export function sourceIdentity({ cwd, env }) {
   return {
     commit,
     dirty: status === null ? null : status.length > 0,
+    fingerprint: fingerprint ?? null,
   }
 }
 
@@ -143,6 +153,7 @@ export function buildManifest({
   distDirectory,
   binaryFile,
   builtAt,
+  fingerprint,
 }) {
   const observedCommands = existsSync(binaryFile)
     ? commandsPresent(binaryFile, SMOKE_COMMAND_MARKERS)
@@ -150,7 +161,7 @@ export function buildManifest({
   const observedGuiE2E = existsSync(binaryFile)
     ? commandsPresent(binaryFile, GUI_E2E_COMMAND_MARKERS)
     : []
-  const source = sourceIdentity({ cwd, env })
+  const source = sourceIdentity({ cwd, env, fingerprint })
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
     builtAt,
@@ -172,7 +183,7 @@ export function buildManifest({
       hasSmokeProbe: observedCommands.length > 0,
       hasGuiE2E: observedGuiE2E.length > 0,
     },
-    source: { ...source, fingerprint: null },
+    source,
     artifacts: {
       distHash: sha256Tree(distDirectory),
       binaryPath: path.basename(binaryFile),
@@ -229,8 +240,7 @@ export function manifestProblems(manifest) {
  * Used on the `--reuse-binary` path: a runner that reuses an artifact must check that the
  * artifact is the kind it needs and came from the sources it is about to claim.
  */
-export function reuseProblems(manifest, { mode, commit, fingerprint }) {
-  const problems = []
+export function reuseProblems(manifest, { mode, commit, fingerprint }) {  const problems = []
   if (manifest.mode !== mode) {
     problems.push(
       `the artifact was built in mode ${manifest.mode} but ${mode} was requested`,
@@ -246,9 +256,91 @@ export function reuseProblems(manifest, { mode, commit, fingerprint }) {
       'the artifact was built from a dirty tree, so it does not correspond to any commit',
     )
   }
-  if (fingerprint !== null && manifest.source.fingerprint !== null) {
-    problems.push('fingerprint comparison is implemented by check-verification-evidence')
+  /*
+   * Fingerprint comparison, not a placeholder.
+   *
+   * The previous line here said comparison "is implemented by
+   * check-verification-evidence" and pushed nothing, so a caller that passed a
+   * fingerprint got agreement for free. The values now come from the same function
+   * the acceptance gate uses, which is what makes the comparison mean something.
+   *
+   * A `null` on **either** side is a refusal rather than a skip: an artifact with no
+   * recorded fingerprint cannot be attributed to any source tree, and a caller with no
+   * current fingerprint cannot say what it is about to measure.
+   */
+  if (fingerprint === null) {
+    problems.push('the caller supplied no source fingerprint, so the artifact cannot be attributed')
+  } else if (manifest.source.fingerprint === null) {
+    problems.push(
+      'the artifact records no source fingerprint, so it cannot be attributed to any source tree',
+    )
+  } else if (manifest.source.fingerprint !== fingerprint) {
+    problems.push(
+      `the artifact was built from sources ${manifest.source.fingerprint} but this tree is ${fingerprint}`,
+    )
   }
   problems.push(...manifestProblems(manifest))
   return problems
+}
+
+/**
+ * Whether a reused artifact's own files still match the manifest that describes it.
+ *
+ * ## Why re-reading the manifest is not enough
+ *
+ * `reuseProblems` compares what the manifest *says* against what the caller expects.
+ * That catches "this binary was built in another mode" and "this binary is from another
+ * commit", but not "this binary is not the one the manifest describes": a rebuild in
+ * place, a partial copy, or a `dist/` regenerated after the build all leave a
+ * perfectly consistent manifest sitting next to a different artifact.
+ *
+ * So the hashes are recomputed here from the files on disk and compared with the
+ * recorded ones. `dist` is optional because a caller may legitimately reuse a binary
+ * without the directory it was built from — but when it is passed and present, it has
+ * to match.
+ */
+export function artifactProblems(manifest, { binaryFile, distDirectory = undefined }) {
+  const problems = []
+  if (!existsSync(binaryFile)) {
+    problems.push(`the reused binary ${binaryFile} does not exist`)
+    return problems
+  }
+  if (manifest.artifacts.binarySha256 === null) {
+    problems.push('the manifest records no binary hash, so the artifact cannot be matched to it')
+  } else {
+    const actual = sha256File(binaryFile)
+    if (actual !== manifest.artifacts.binarySha256) {
+      problems.push(
+        `the binary on disk is ${actual} but the manifest records ${manifest.artifacts.binarySha256}`,
+      )
+    }
+  }
+  if (distDirectory !== undefined && existsSync(distDirectory)) {
+    const actual = sha256Tree(distDirectory)
+    if (manifest.artifacts.distHash === null) {
+      problems.push('the manifest records no dist hash, so the frontend cannot be matched to it')
+    } else if (actual !== manifest.artifacts.distHash) {
+      problems.push(
+        `the dist tree is ${actual} but the manifest records ${manifest.artifacts.distHash}`,
+      )
+    }
+  }
+  return problems
+}
+
+/** Read a manifest from disk, reporting a missing or unreadable one as a problem. */
+export function readManifest(manifestPath) {
+  if (!existsSync(manifestPath)) {
+    return { manifest: null, problem: `${manifestPath} does not exist; the artifact has no manifest` }
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  } catch (error) {
+    return { manifest: null, problem: `${manifestPath} is not readable JSON: ${error.message}` }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { manifest: null, problem: `${manifestPath} is not a manifest object` }
+  }
+  return { manifest: parsed, problem: null }
 }
