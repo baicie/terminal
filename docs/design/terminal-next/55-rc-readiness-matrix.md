@@ -95,16 +95,53 @@ A 与 B 的唯一差异就是 `-- --features smoke-probe`，其余完全相同�
 | `--features` 移到 `--` 之前 | 1 红 |
 | 删掉 smoke 模式的 `smoke-probe` | 1 红 |
 
-### 3.2 尚未做（TASK 02 的剩余部分）
+### 3.2 已完成：manifest 与 preflight（PR #199）
+
+**manifest**（`scripts/build-manifest.mjs`）在构建成功后写
+`target/<profile>/build-manifest.json`，每个字段都来自**读回**而不是请求：
+
+| 来源 | 字段 |
+| --- | --- |
+| 文件系统 | `distHash`（按相对路径排序后哈希）、`binarySha256`、字节数 |
+| 二进制字节 | `smokeCommands` / `hasSmokeProbe` / `hasGuiE2E` |
+| 实际调用 | node / rustc / cargo / pnpm 版本 |
+| git | `commit`、`dirty` |
+
+`requested` 与 `observed` **并列存放**。这正是 run `46248678987` 需要的：
+三个平台的请求里都有 smoke，产物里都没有，而当时没有任何东西记录这个差别。
+
+manifest 写好后立刻检查；不一致就让构建失败并打印 `BUILD_CONTRACT_MISMATCH`。
+`reuseProblems()` 用于 `--reuse-binary`：模式不符、commit 不符、dirty 树、
+产物缺探针，任一都拒绝复用。
+
+**preflight**（`scripts/build-preflight.mjs`）在长矩阵之前检查四项：二进制存在、
+smoke 命令已注册、dist 存在、**二进制内嵌了前端**（最后一项区分 `tauri build`
+与裸 `cargo build --release`——后者有 dist 但一份都没编进去）。另有
+`preflightProfile`：配置目录必须解析在一次性 profile 之内。
+
+两个 preflight step 已接进 `real-machine-matrix.yml`（debug 与 release 各一次）。
+
+**实测的 manifest**（真实构建）：
+
+```
+mode smoke-evidence / debug
+requested features ['smoke-probe']
+hasSmokeProbe true
+smokeCommands [terminal_smoke_config, terminal_smoke_reconnect_policy,
+               input_probe_config, raw_input_probe_config, shell_probe_config]
+distHash ee02da22557a8b28   binarySha 35a6d8257cbda754
+source {commit f98c4879, dirty true}
+```
+
+**测试 23 项 + 2 处变异**：manifest 改为复制请求 → 3 红；preflight 跳过探针
+检查 → 1 红。
+
+### 3.3 仍未做
 
 | 项 | 状态 |
 | --- | --- |
-| build manifest（sourceCommit / fingerprint / distHash / binarySha256 / toolchain） | **NOT_RUN** |
-| reuse-binary 的 fingerprint 与模式匹配校验 | **NOT_RUN** |
-| preflight 能力探测（启动 / bootstrap / 探针响应） | **NOT_RUN** |
-
-这三项是 TASK 02.3 与 02.4 的要求，本轮只完成了 02.2（契约）与门禁修复。
-**不能因为契约建立了就说 TASK 02 完成。**
+| manifest 的 `source.fingerprint` | 字段存在但为 `null`；指纹由 `check-verification-evidence.mjs` 计算，两者尚未合并 |
+| preflight 的运行时探测（应用能启动 / bootstrap 能完成） | **NOT_RUN** —— 当前只做静态检查 |
 
 ---
 
@@ -194,8 +231,31 @@ manifest 落盘、checksum 校验通过。
 | `PERSISTENCE` | PASS | 同上，读的是文件不是页面 |
 | `RESTART_PERSISTENCE` | PASS | GUI spec 重新访问显示已存值 |
 | `LIVE_POLICY_APPLICATION` | PASS | 单元层驱动真实 `TerminalSessionManager`，含 ladder 逐级重读 |
-| `REAL_RECONNECT` | **NOT_RUN** | 没有在真实 fixture sshd 上断连并观测重试事件 |
+| `REAL_RECONNECT` | **NOT_RUN** | 见 §6.2 —— gated host 能连上，但代理控制通道不应答 HTTP |
 | `RESET_TO_DEFAULT` | **NOT_RUN** | 见下 |
+
+### 6.2 `REAL_RECONNECT`：连接与稳定态真跑通，断连卡在控制通道（PR #199）
+
+真实 GUI spec（`rc-task05-reconnect.e2e.mjs`）跑到的部分：
+
+- gated host 卡片被点击，会话建立
+- 面板显示 `E2E Gated · <user>@127.0.0.1:<port>`，无重连状态
+
+卡住的部分与**重连无关**——是代理的控制通道：
+
+| 检查 | 结果 |
+| --- | --- |
+| 代理启动并打印 `control on 127.0.0.1:<port>` | ✅ |
+| 对控制端口做裸 TCP 连接 | ✅ `open` |
+| 对它发 HTTP `/stats` | ❌ 无响应，超时 |
+
+端口在监听、请求不被应答。这一轮区分不出是控制处理器在自身回调上阻塞
+还是 worker 的 HTTP 客户端，而两种情况的修法不同——所以记录而不是猜。
+
+`fetch` 在这个 worker 里同样不返回，所以不是客户端选型的问题。
+
+阶梯本身在时钟由测试掌控的地方覆盖：`terminal-session-manager-reconnect-policy.test.ts`
+驱动真实 `TerminalSessionManager`，含 mid-ladder 策略变更。
 
 ### 6.1 清空字段：四种驱动方式全部失败，如实记录
 
