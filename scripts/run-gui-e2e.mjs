@@ -463,6 +463,24 @@ if (fixture !== null && specFiles.length > 0) {
       hostKeyPath: fixture.hostKeyPath,
       port: fixture.port,
     })
+    /*
+     * The gated row reaches the **same daemon** through the proxy, but at a different
+     * TCP port — and `known_hosts` is keyed by `[host]:port`, so trusting the daemon's
+     * port does not trust the proxy's.
+     *
+     * Measured: without this the gated session fails host-key verification, the pane
+     * never leaves `Idle`, and `rc-task05` reported "the session never established" —
+     * which read like a reconnect problem one level earlier than the ladder, and was
+     * really a missing fixture precondition. The proxy is transparent, so the key it
+     * presents is the daemon's own.
+     */
+    if (fixture.gated) {
+      await trustHostKey({
+        home: specHome,
+        hostKeyPath: fixture.hostKeyPath,
+        port: fixture.gated.port,
+      })
+    }
     if (fixture.secondary) {
       // A different server presents a different host key; trusting only the first
       // would leave the second refused with the same "unknown key" failure.
