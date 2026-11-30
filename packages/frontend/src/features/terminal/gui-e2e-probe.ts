@@ -146,20 +146,40 @@ export function installGuiE2EProbe(
   registry.push(terminal)
 
   /** Newest registered terminal outside an `.invisible` ancestor; falls back to newest. */
+  /**
+   * Whether a node is hidden by the layout.
+   *
+   * ## Two hiding mechanisms, not one
+   *
+   * `terminal-workbench.tsx` hides an inactive tab with `invisible`, and hides a tab
+   * that is **not part of the current split** with `hidden`. Checking only `.invisible`
+   * therefore treats a `hidden` pane as visible — measured on `rc-task05`: with one
+   * default local tab and one SSH session, the probe read the wrong buffer (`lines: 43`
+   * with an empty tail) and the spec reported "the command never printed" about a
+   * terminal the payload never reached.
+   *
+   * Deliberately **only** the two classes. `offsetParent === null` would be the browser's
+   * own answer, but jsdom never lays anything out, so it is `null` for every element —
+   * the same predicate would make every terminal look hidden under test and the probe
+   * would answer nothing. The classes are what the layout actually sets, and they are
+   * observable in both environments.
+   */
+  const isHidden = (node: Element): boolean =>
+    node.closest('.invisible') !== null || node.closest('.hidden') !== null
   const activeTerminal = (): ProbeTerminal => {
     // `.xterm` nodes appear in mount order = registry order, so position pairs them.
     // (Passing an element through the installer was measured to stop it installing.)
     const nodes = Array.from(document.querySelectorAll('.xterm'))
     if (nodes.length === registry.length) {
       for (let index = registry.length - 1; index >= 0; index -= 1) {
-        if (nodes[index].closest('.invisible') === null) return registry[index]
+        if (!isHidden(nodes[index])) return registry[index]
       }
     }
     for (let index = registry.length - 1; index >= 0; index -= 1) {
       const candidate = registry[index]
       const node = candidate.element
       if (!node || typeof node.closest !== 'function') continue
-      if (node.closest('.invisible') === null) return candidate
+      if (!isHidden(node)) return candidate
     }
     return registry[registry.length - 1] ?? terminal
   }

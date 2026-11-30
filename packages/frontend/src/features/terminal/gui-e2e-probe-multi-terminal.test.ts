@@ -105,6 +105,32 @@ describe('the probe follows the terminal the user is looking at', () => {
     disposeB()
   })
 
+  it('treats a `hidden` split pane as hidden, not just `invisible`', async () => {
+    /*
+     * ## The second hiding mechanism
+     *
+     * `terminal-workbench.tsx` hides an inactive tab with `invisible`, and hides a tab
+     * that is not part of the current split with **`hidden`**. The probe only knew about
+     * the first.
+     *
+     * Measured on `rc-task05` (`rev: 3`): the report said `lines: 43` with an empty
+     * `tail` — the probe had picked a terminal whose buffer was empty while the payload
+     * went to another, and the case recorded "the command never printed" about a
+     * terminal it had never read.
+     */
+    const { installGuiE2EProbe } = await loadProbe()
+    const a = fakeTerminal(['alpha-line'], { hiddenBy: null })
+    const b = fakeTerminal(['beta-line'], { hiddenBy: 'hidden' })
+
+    const disposeA = installGuiE2EProbe(a.terminal as never)
+    const disposeB = installGuiE2EProbe(b.terminal as never)
+
+    expect(window.__terminalGuiE2E?.readActiveTerminalTail()).toBe('alpha-line')
+
+    disposeA()
+    disposeB()
+  })
+
   it('moves to the other terminal when the visible one changes', async () => {
     /*
      * Switching tabs does not reinstall a probe — the same two instances swap which one
