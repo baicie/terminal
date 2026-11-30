@@ -450,17 +450,24 @@ describe('DDQ12 — working while output arrives', () => {
     const resizeStart = Date.now()
     await browser.setWindowSize(1180, 820)
     /*
-     * Wait for xterm's own report, not for a timer. `status-size` is published from
-     * `onResize`, so a new value there is proof the fit ran — a fixed pause would only
-     * prove the driver slept.
+     * ## Wait for the viewport to *change*, not to equal the requested number
+     *
+     * `setWindowSize` sets the **outer** window; `window.innerWidth` is the content box.
+     * On Windows the two differ by the frame, so `|innerWidth - 1180| <= 2` never holds
+     * and the wait timed out on a resize that had worked — measured on `windows-latest`,
+     * run 46387267336, `resizeObserved: false` while `sizeAfter.width` had in fact moved.
+     *
+     * "Changed from the value read before the call" is what the case actually needs, and
+     * it is platform-independent. `status-size` still has to be present: a terminal that
+     * never reported a size has not been fitted, whatever the viewport says.
      */
     const resizeObserved = await browser
       .waitUntil(
         async () =>
-          browser.execute(() => {
+          browser.execute(before => {
             const node = document.querySelector('[data-testid="status-size"]')
-            return node !== null && Math.abs(window.innerWidth - 1180) <= 2
-          }),
+            return node !== null && window.innerWidth !== before
+          }, sizeBefore.width),
         { timeout: 15_000, interval: 200 },
       )
       .then(() => true)
