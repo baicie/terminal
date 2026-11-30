@@ -268,6 +268,29 @@ terminal smoke finalized ok=true stage=complete
 8.39 MB 经真实 SSH 输出并被完整确认。**Rust 的 SSH 会话与输出通路是好的**，问题在
 前端把字节送到 xterm 这一段，或者在于会话状态先于 shell 数据被标成 `connected`。
 
+### 6.3.1 GUI probe 曾因给只读属性赋值而从不安装
+
+三平台 CI 在 `e2e-01` / `e2e-05` / `e2e-09` 同时报：
+
+    the read-only GUI E2E probe is absent — the frontend was built without
+    VITE_TERMINAL_GUI_E2E=1
+
+**那句话是假的。** 构建旗标一直正确。加上运行时记录后才看到真相：
+
+```json
+{"importError":"TypeError: Attempted to assign to readonly property.",
+ "installCalls":1, "probe":"undefined", "probes":0}
+```
+
+`installGuiE2EProbe` 被调用后立即崩溃：`term.element` 在 xterm 里是只读 getter，赋值
+抛 TypeError。异常发生在 `registry.push` 之前，而调用点的 promise **没有 `.catch`**
+—— 失败无声无息，spec 只能猜「构建旗标没传」。
+
+修复：不赋值（xterm 在 `open()` 里已经设好），并给那个 promise 补 `.catch`。
+
+**教训**：一个静默失败的动态 import 会让下游所有诊断都指向错误方向。这里为此绕了两轮
+—— 先怀疑 import 位置，再怀疑 chunk 内容，都是因为拿不到运行时的错误。
+
 ### 6.4 边界
 
 - `PROXY_CONTROL` = PASS（控制通道已修，`/pause`、`/resume` 都有应答）
