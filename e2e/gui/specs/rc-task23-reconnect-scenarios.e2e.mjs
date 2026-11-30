@@ -311,6 +311,30 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
 
   /** Establish, then prove the session with a command. */
   async function establish(notes, step, label = hostLabel) {
+    /*
+     * ## The tab strip only exists on the terminal route
+     *
+     * Measured on the macOS runner: the app cold-starts on `/`, not `/terminal`
+     * (`baseline reset {"pathname":"/"}`), and `closeRemoteTabs` then finds no tab strip
+     * at all — it reports "nothing to close" rather than failing, so the case went on
+     * with whatever state the first case had inherited. Case A runs first and is the
+     * only one that starts from that state; D, C and B start after the route has moved.
+     *
+     * Navigating first costs one round trip and makes the starting point the same for
+     * every case.
+     */
+    step('make sure the terminal route is mounted')
+    await browser.execute(() => {
+      window.history.pushState({}, '', '/terminal')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => document.querySelector('[role="tablist"]') !== null),
+        { timeout: 20_000, interval: 250 },
+      )
+      .catch(() => undefined)
     step('start from a clean tab list')
     await closeRemoteTabs(notes)
     step('open the Hosts view')
@@ -422,9 +446,36 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
       })
 
     step('prove the recovered session runs commands')
+    const attemptStarted = Date.now()
     const result = await runRemoteCommand(`rc23-after-${process.pid}`)
+    notes.push(`post-recovery command attempt took ${Date.now() - attemptStarted} ms`)
     verdicts.REAL_SESSION_RECOVERY = result.ran ? 'PASS' : 'FAIL'
-    if (!result.ran) throw new Error(`recovered to connected but ran no command — ${result.reason}`)
+    if (!result.ran) {
+      /*
+       * Record what the page actually held at the moment of failure. "never printed"
+       * alone has cost three runs here: it cannot distinguish "the keys went to a
+       * hidden terminal", "the shell never started", and "the tab count changed while
+       * the command was in flight".
+       */
+      notes.push(`at failure: ${JSON.stringify(await remoteState())}`)
+      notes.push(
+        `textarea visibility: ${JSON.stringify(
+          await browser.execute(() => {
+            const tabs = Array.from(document.querySelectorAll('.xterm'))
+            return tabs.map((node, index) => ({
+              index,
+              hidden:
+                node.closest('.invisible') !== null || node.closest('.hidden') !== null,
+              hasTextarea: node.querySelector('.xterm-helper-textarea') !== null,
+              rowsText: (node.querySelector('.xterm-rows')?.textContent ?? '')
+                .replace(/\s+/g, ' ')
+                .slice(-100),
+            }))
+          }),
+        )}`,
+      )
+      throw new Error(`recovered to connected but ran no command — ${result.reason}`)
+    }
     verdicts.REAL_RECONNECT = 'PASS'
     notes.push('REAL_RECONNECT: dropped and recovered, observed through the product UI')
   })
