@@ -45,6 +45,12 @@
  * marker behind the same condition is what makes "absent from the product"
  * checkable by grepping the bundle.
  */
+/*
+ * Imported rather than inlined: the selection rule was wrong four different ways and
+ * lives in its own file with its own tests (`gui-e2e-probe-active-terminal.ts`).
+ */
+import { selectActiveTerminal } from './gui-e2e-probe-active-terminal'
+
 const GUI_E2E_PROBE_MARKER = 'terminal-gui-e2e-probe'
 
 interface ProbeTerminal {
@@ -141,20 +147,8 @@ export function installGuiE2EProbe(
   ;(target as unknown as { __terminalGuiE2EProbes?: ProbeTerminal[] }).__terminalGuiE2EProbes =
     registry
   /*
-   * ## Pairing a terminal with its DOM node
-   *
-   * `installGuiE2EProbe(terminal)` is called with no second argument, so `element` was
-   * always `undefined` and `candidate.element` was `undefined` for every registry entry.
-   * The fallback loop in `activeTerminal` then skipped every candidate and returned
-   * `registry[registry.length - 1]` — the **newest** terminal, regardless of visibility.
-   *
-   * Measured on `rc-task05` with two terminals (a hidden one holding 43 lines of earlier
-   * output, a visible one where the command actually went): every read described the
-   * hidden one, so a command that ran successfully was reported as "never printed".
-   *
-   * xterm sets `term.element` in `open()`, which the container calls before this
-   * installs. Passing an element **into** the installer was measured to stop it
-   * installing at all, so the reference is read from the terminal instead.
+   * xterm sets `term.element` in `open()`, before this installs. The reference is read
+   * from the terminal because passing one **in** was measured to stop it installing.
    */
   const xtermNode = (terminal as unknown as { element?: Element }).element ?? element
   if (xtermNode !== undefined) {
@@ -162,44 +156,8 @@ export function installGuiE2EProbe(
   }
   registry.push(terminal)
 
-  /** Newest registered terminal outside an `.invisible` ancestor; falls back to newest. */
-  /**
-   * Whether a node is hidden by the layout.
-   *
-   * ## Two hiding mechanisms, not one
-   *
-   * `terminal-workbench.tsx` hides an inactive tab with `invisible`, and hides a tab
-   * that is **not part of the current split** with `hidden`. Checking only `.invisible`
-   * therefore treats a `hidden` pane as visible — measured on `rc-task05`: with one
-   * default local tab and one SSH session, the probe read the wrong buffer (`lines: 43`
-   * with an empty tail) and the spec reported "the command never printed" about a
-   * terminal the payload never reached.
-   *
-   * Deliberately **only** the two classes. `offsetParent === null` would be the browser's
-   * own answer, but jsdom never lays anything out, so it is `null` for every element —
-   * the same predicate would make every terminal look hidden under test and the probe
-   * would answer nothing. The classes are what the layout actually sets, and they are
-   * observable in both environments.
-   */
-  const isHidden = (node: Element): boolean =>
-    node.closest('.invisible') !== null || node.closest('.hidden') !== null
-  const activeTerminal = (): ProbeTerminal => {
-    // `.xterm` nodes appear in mount order = registry order, so position pairs them.
-    // (Passing an element through the installer was measured to stop it installing.)
-    const nodes = Array.from(document.querySelectorAll('.xterm'))
-    if (nodes.length === registry.length) {
-      for (let index = registry.length - 1; index >= 0; index -= 1) {
-        if (!isHidden(nodes[index])) return registry[index]
-      }
-    }
-    for (let index = registry.length - 1; index >= 0; index -= 1) {
-      const candidate = registry[index]
-      const node = candidate.element
-      if (!node || typeof node.closest !== 'function') continue
-      if (!isHidden(node)) return candidate
-    }
-    return registry[registry.length - 1] ?? terminal
-  }
+  const activeTerminal = (): ProbeTerminal =>
+    selectActiveTerminal(registry, terminal) as ProbeTerminal
 
   target.__terminalGuiE2E = {
     marker: GUI_E2E_PROBE_MARKER,
