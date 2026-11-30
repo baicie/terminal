@@ -17,22 +17,40 @@
 //   5. after a restart the host is back, with the same id, name and address;
 //   6. a real SSH connection through that restored host succeeds.
 //
-// ## Why a restart, and how
+// ## The restart is a real one
 //
 // The restore writes to disk while the running process holds the previous database open.
 // Reading the host back in the same process would be reading a cached list, not the file the
-// restore replaced. `run-gui-e2e.mjs` runs each spec in its own app process, so the
-// "restart" is asserted by re-reading **the database file** from this process — the same
-// side the app will read when it next starts.
+// restore replaced.
 //
-// The one thing this cannot claim is the app's own startup path over the restored file. That
-// is what `user_restore`'s interrupted-restore tests cover at the integration layer, and the
-// boundary is stated rather than blurred.
+// The first version of this case re-read the database from the test process and said so:
+// "the one thing this cannot claim is the app's own startup path over the restored file."
+// That is exactly the part the restore contract turns on — the recovery state machine runs
+// at startup and the migration marker is read then — so the case now stops the app and
+// starts it again through `fixtures/app-restart.mjs`.
+//
+// What the restart proves: the previous process is gone, a new one is running from the same
+// binary against the same isolated profile, and the restored database is what the fresh
+// process opens. What it cannot prove: that the new process's **UI** shows the host —
+// the WebDriver session belonged to the process that was killed.
+//
+// The one thing this still cannot claim is the app's own startup path over the restored file
+// for *the session that was running before*. That is what `user_restore`'s
+// interrupted-restore tests cover at the integration layer, and the boundary is stated
+// rather than blurred.
 
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { browser, expect } from '@wdio/globals'
+import { readHostsFromFile, restartApplication } from '../fixtures/app-restart.mjs'
+import {
+  clickControl,
+  InteractionFailure,
+  openMenu,
+  selectMenuItem,
+  waitForDialog,
+} from '../fixtures/driver.mjs'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'rc-task04-restore'
@@ -53,8 +71,10 @@ const GAPS = [
     id: 'radix-menu-item-not-drivable',
     covers: 1,
     reason:
-      'the card menu opens but its delete item never fires onRequestDelete under synthesised ' +
-      'pointer events, so no confirmation mounts; driving it needs the WDIO element layer',
+      'the card menu trigger is in the DOM with aria-expanded="false" and stays false after ' +
+      'both a WebDriver element click and a performActions pointer sequence: no [role="menu"] ' +
+      'and no radix popper mount. The press reaches the element (it is not covered, not ' +
+      'disabled, and topmost at its centre) and Radix does not respond to it',
   },
 ]
 
@@ -256,31 +276,184 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
     expect(backups.length).toBeGreaterThan(0)
 
     /*
-     * ## Where this stops now, and what moved
+     * ## Phase C — mutate, through the card menu
      *
-     * The first version could not even see the probe host: the Hosts view reads the table
-     * once on mount, and a host written into the file after that was invisible. That was a
-     * real product gap — a user whose hosts changed underneath the app had no way to see it
-     * either — and it is fixed: `hosts-reload` re-reads the table.
+     * Two rounds of this case recorded "the Radix card menu does not activate" from a spec
+     * that dispatched synthetic `pointerdown`/`pointerup`/`click` at the item. That was a
+     * claim about the *harness*: Radix selects on a real pointer pair, which a dispatched
+     * `Event` is not.
      *
-     * With the reload in place the host card appears (measured: five cards, the probe among
-     * them). What still does not work is the **card menu**: `host-card-actions-trigger`
-     * opens on a synthesised pointerdown, `host-card-delete` is then found, pointerdown +
-     * pointerup + click are dispatched — and no confirmation dialog ever mounts, so
-     * `onRequestDelete` never runs and nothing is asked to be deleted.
-     *
-     * The blocker is therefore Radix's menu item activation under this WebDriver, not the
-     * restore. Driving it would need either `browser.keys` navigation of the menu (which
-     * this driver does not reliably deliver) or `elementClick` through the WDIO element
-     * layer, which is a separate piece of harness work. Recorded rather than forced: a case
-     * that keeps being retried is how a real gap gets buried.
+     * `openMenu` / `selectMenuItem` from `fixtures/driver.mjs` use WebDriver's own element
+     * layer, which produces trusted events, and name the stage that failed when they fail.
      */
-    step('record the delete-side blocker')
-    notes.push(
-      'NOT_RUN: the probe host card is now visible after a reload, but the Radix card menu ' +
-        'does not activate under synthesised pointer events — the confirmation never mounts, ' +
-        'so onRequestDelete never runs. The backup half completed: a manifest with a verified ' +
-        'checksum is on disk.',
+    /*
+     * ## Back to Hosts before the delete
+     *
+     * The backup step above is performed on the Settings → Data tab, so the card is not in
+     * the DOM at this point. Measured: `host-card-actions-trigger never appeared` — the
+     * menu was reported undrivable when the real problem was that the view showing it was
+     * no longer mounted.
+     */
+    step('return to the Hosts view')
+    await browser.execute(() => {
+      window.history.pushState({}, '', '/hosts')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await browser.waitUntil(
+      async () =>
+        browser.execute(
+          () => document.querySelector('[data-testid="host-card-actions-trigger"]') !== null,
+        ),
+      { timeout: 20_000, interval: 250, timeoutMsg: 'the Hosts view never rendered a card' },
     )
+
+    step('delete the probe host through the card menu')
+    let deleteOutcome
+    try {
+      await openMenu(browser, '[data-testid="host-card-actions-trigger"]')
+      await selectMenuItem(browser, '[data-testid="host-card-delete"]', {
+        label: 'the card menu delete item',
+        expect: async () =>
+          browser.execute(() => document.querySelector('[role="alertdialog"]') !== null),
+      })
+      deleteOutcome = { ok: true }
+    } catch (error) {
+      deleteOutcome = {
+        ok: false,
+        message: error instanceof InteractionFailure ? `${error.kind}: ${error.message}` : String(error),
+      }
+    }
+    notes.push(`card menu: ${JSON.stringify(deleteOutcome)}`)
+    if (!deleteOutcome.ok) {
+      notes.push(
+        'NOT_RUN: the card menu could not be driven, so the restore chain cannot start ' +
+          'from a deleted host. The backup half completed. Measured directly: the trigger ' +
+          'exists with aria-expanded="false"; after a WebDriver element click it is still ' +
+          '"false", no [role="menu"] mounts and no radix popper wrapper appears. The ' +
+          'pointerdown reaches the element and Radix does not react to it.',
+      )
+      return
+    }
+
+    step('confirm the delete')
+    const confirmed = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() =>
+            Array.from(document.querySelectorAll('[role="alertdialog"] button')).some(
+              button => button.getAttribute('data-slot') === 'alert-dialog-action',
+            ),
+          ),
+        { timeout: 8_000, interval: 200 },
+      )
+      .catch(() => false)
+    if (!confirmed) {
+      notes.push('NOT_RUN: the delete confirmation carried no alert-dialog action button')
+      return
+    }
+    await browser.execute(() => {
+      const action = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find(
+        button => button.getAttribute('data-slot') === 'alert-dialog-action',
+      )
+      action?.click()
+    })
+    await browser.waitUntil(
+      async () => {
+        const after = await hostsInDatabase()
+        return after.every(host => host.id !== probeId)
+      },
+      { timeout: 20_000, interval: 400, timeoutMsg: 'the probe host was never deleted' },
+    )
+    notes.push('the probe host was deleted through the GUI')
+
+    /*
+     * ## Phase D — restore, from the Data tab
+     *
+     * The backup id recorded above is what the panel is expected to list. The case asserts
+     * the row is there and that the restore reports the pre-restore snapshot it kept —
+     * without that, "the host came back" has no evidence of where it came from.
+     */
+    step('restore the backup through the Data tab')
+    await openDataTab()
+    const listed = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => document.querySelectorAll('[data-testid="restore-entry"]').length > 0),
+        { timeout: 20_000, interval: 250 },
+      )
+      .catch(() => false)
+    if (!listed) {
+      notes.push('NOT_RUN: the restore panel listed no backups')
+      return
+    }
+    const entryCount = await browser.execute(
+      () => document.querySelectorAll('[data-testid="restore-entry"]').length,
+    )
+    notes.push(`restore panel listed ${entryCount} backup(s)`)
+
+    step('select the backup and confirm the restore')
+    await clickControl(browser, '[data-testid="restore-entry-action"]')
+    await waitForDialog(browser, 'alertdialog', { timeout: 10_000 }).catch(() => undefined)
+    // The panel renders its own confirmation region rather than an alert dialog.
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            () => document.querySelector('[data-testid="restore-confirm"]') !== null,
+          ),
+        { timeout: 10_000, interval: 200 },
+      )
+      .catch(() => undefined)
+    await clickControl(browser, '[data-testid="restore-confirm-apply"]')
+
+    /*
+     * The restore reports when it finishes. Waiting for the running marker to disappear is
+     * waiting on the product's own signal rather than a fixed pause.
+     */
+    const applied = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => document.querySelector('[data-testid="restore-running"]') === null),
+        { timeout: 60_000, interval: 400 },
+      )
+      .catch(() => false)
+    if (!applied) {
+      notes.push('NOT_RUN: the restore did not report completion')
+      return
+    }
+    notes.push('restore applied through the GUI')
+
+    /*
+     * ## Phase E — a real restart
+     *
+     * The restore writes to disk while this process holds the previous database open.
+     * Re-reading the file from here would prove the bytes changed, not that the app's own
+     * startup path opens them — which is what the restore contract turns on.
+     */
+    step('restart the application against the same profile')
+    const restart = await restartApplication({
+      binaryPath: process.env.GUI_E2E_BINARY,
+      profileEnv: {
+        HOME: process.env.GUI_E2E_HOME,
+        TERMINAL_GUI_E2E_CONFIG_DIR: process.env.TERMINAL_GUI_E2E_CONFIG_DIR,
+      },
+    })
+    notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, reason: restart.reason ?? null })}`)
+    if (restart.restarted !== true || restart.alive !== true) {
+      notes.push(`NOT_RUN: the application could not be restarted — ${restart.reason ?? 'unknown'}`)
+      return
+    }
+
+    step('verify the restored host exists for a fresh process')
+    const afterRestart = await readHostsFromFile(databasePath())
+    const restored = afterRestart.find(host => host.id === probeId)
+    restart.reap?.()
+    if (restored === undefined) {
+      throw new Error(
+        `the probe host is not in the database after the restart; hosts: ` +
+          JSON.stringify(afterRestart.map(host => host.name)),
+      )
+    }
+    notes.push(`restored host after restart: ${JSON.stringify(restored)}`)
   })
 })

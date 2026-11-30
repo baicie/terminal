@@ -131,6 +131,41 @@ export async function clickControl(browser, selector, { timeout = 15_000 } = {})
  */
 export async function openMenu(browser, triggerSelector, { timeout = 10_000 } = {}) {
   await clickControl(browser, triggerSelector)
+  /*
+   * ## Radix may need a real pointer sequence, so one is sent if the click is not enough
+   *
+   * `DropdownMenuTrigger` opens on **`pointerdown`**. WebDriver's element click does
+   * produce a pointer sequence in most drivers, but measured on this WebView (macOS,
+   * `rc-task04`): the click left `aria-expanded` at `false` and no menu mounted.
+   *
+   * `performActions` is the protocol's own pointer source — it sends
+   * `pointerdown`/`pointerup` with a real pointer id and `buttons` value, which is what
+   * Radix reads. Tried second so the cheaper route stays the default.
+   */
+  const openedByClick = await browser
+    .execute(
+      want => document.querySelector(want)?.getAttribute('aria-expanded') === 'true',
+      triggerSelector,
+    )
+    .catch(() => false)
+  if (!openedByClick) {
+    const element = await browser.$(triggerSelector)
+    await browser
+      .performActions([
+        {
+          type: 'pointer',
+          id: 'mouse',
+          parameters: { pointerType: 'mouse' },
+          actions: [
+            { type: 'pointerMove', x: 0, y: 0, origin: element },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pointerUp', button: 0 },
+          ],
+        },
+      ])
+      .catch(() => undefined)
+    await browser.releaseActions().catch(() => undefined)
+  }
   const opened = await browser
     .waitUntil(
       async () =>
