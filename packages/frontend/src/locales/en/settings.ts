@@ -108,6 +108,7 @@ export default {
   'settings.reconnect': 'Automatic Reconnect',
   'settings.reconnectDesc':
     'How a dropped SSH session retries. Leave a field empty to use the default.',
+  'settings.reconnectReset': 'Reset to default',
   'settings.reconnectMaxAttempts': 'Attempts',
   'settings.reconnectMaxAttemptsDesc':
     'How many times to retry before giving up. Default {{count}}.',

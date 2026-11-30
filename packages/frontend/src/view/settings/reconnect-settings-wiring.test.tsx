@@ -219,3 +219,90 @@ describe('DDQ16 — reconnect settings are editable from the GUI', () => {
     expect('reconnectMaxAttempts' in saved).toBe(false)
   })
 })
+
+describe('RC TASK 15 — the explicit reset goes through the same write pipeline', () => {
+  const stored = {
+    ...baseSettings,
+    reconnectMaxAttempts: 9,
+    reconnectBaseDelayMs: 4000,
+  }
+
+  it('is disabled when nothing is stored, because there is nothing to reset', async () => {
+    mocks.getAppSettings.mockResolvedValue({ ...baseSettings })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    const button = (await screen.findByTestId('reconnect-reset-default')) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+  })
+
+  it('removes both keys through saveAppSettings and applies the default policy', async () => {
+    /*
+     * The whole point of routing this through the existing pipeline: the keys are
+     * *removed*, not written as the current default numbers. Writing 5 and 500 would
+     * freeze today's values into the profile and defeat "absent means the shipped
+     * default".
+     */
+    mocks.getAppSettings.mockResolvedValue({ ...stored })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    fireEvent.click(await screen.findByTestId('reconnect-reset-default'))
+    fireEvent.click(screen.getByRole('button', { name: en['common.save'] }))
+
+    await waitFor(() => expect(mocks.saveAppSettings).toHaveBeenCalledTimes(1))
+    const [saved, options] = mocks.saveAppSettings.mock.calls[0]
+    expect(saved.reconnectMaxAttempts).toBeUndefined()
+    expect(saved.reconnectBaseDelayMs).toBeUndefined()
+    expect([...(options?.removeKeys ?? [])].sort()).toEqual([
+      'reconnectBaseDelayMs',
+      'reconnectMaxAttempts',
+    ])
+    expect(mocks.applyReconnectSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears what the fields showed, so the user sees the reset', async () => {
+    mocks.getAppSettings.mockResolvedValue({ ...stored })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    const attempts = (await screen.findByTestId('reconnectMaxAttempts')) as HTMLInputElement
+    expect(attempts.value).toBe('9')
+    fireEvent.click(screen.getByTestId('reconnect-reset-default'))
+    expect((screen.getByTestId('reconnectMaxAttempts') as HTMLInputElement).value).toBe('')
+    expect((screen.getByTestId('reconnectBaseDelayMs') as HTMLInputElement).value).toBe('')
+  })
+
+  it('does not touch a field the user edited after the reset', async () => {
+    /*
+     * Order matters: reset, then type, then save. The typed value has to win, otherwise
+     * the reset button would silently discard everything the user did after clicking it.
+     */
+    mocks.getAppSettings.mockResolvedValue({ ...stored })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    fireEvent.click(await screen.findByTestId('reconnect-reset-default'))
+    fireEvent.change(screen.getByTestId('reconnectMaxAttempts'), { target: { value: '7' } })
+    fireEvent.click(screen.getByRole('button', { name: en['common.save'] }))
+
+    await waitFor(() => expect(mocks.saveAppSettings).toHaveBeenCalledTimes(1))
+    const [saved, options] = mocks.saveAppSettings.mock.calls[0]
+    expect(saved.reconnectMaxAttempts).toBe(7)
+    expect(saved.reconnectBaseDelayMs).toBeUndefined()
+    expect([...(options?.removeKeys ?? [])]).toEqual(['reconnectBaseDelayMs'])
+  })
+
+  it('reset affects only the two reconnect keys', async () => {
+    mocks.getAppSettings.mockResolvedValue({ ...stored, fontSize: 18 })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    fireEvent.click(await screen.findByTestId('reconnect-reset-default'))
+    fireEvent.click(screen.getByRole('button', { name: en['common.save'] }))
+
+    await waitFor(() => expect(mocks.saveAppSettings).toHaveBeenCalledTimes(1))
+    const [saved] = mocks.saveAppSettings.mock.calls[0]
+    expect(saved.fontSize).toBe(18)
+  })
+})

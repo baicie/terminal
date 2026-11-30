@@ -230,7 +230,18 @@ export async function trustHostKey({ home, hostKeyPath, port, hostname = '127.0.
   // Non-default port is bracketed, which is how OpenSSH and russh both spell it.
   const hostField = port === 22 ? hostname : `[${hostname}]:${port}`
   const existing = await readFile(knownHosts, 'utf8').catch(() => '')
-  if (existing.includes(publicKey)) return knownHosts
+  /*
+   * Match the **host field**, not the key.
+   *
+   * The first version tested `existing.includes(publicKey)`, which is true as soon as
+   * *any* line carries this key. That made the second call a no-op: the daemon's port
+   * was trusted and the proxy's port — the same daemon, a different `[host]:port` key —
+   * was not, so a host seeded against the proxy failed verification. Two rows can
+   * legitimately present the same key under different ports.
+   */
+  if (existing.split('\n').some(line => line.trim().startsWith(`${hostField} `))) {
+    return knownHosts
+  }
   await writeFile(knownHosts, `${existing}${hostField} ${publicKey}\n`, { mode: 0o600 })
   return knownHosts
 }

@@ -127,6 +127,14 @@ export function reconnectRemoveKeys(
   removedKeys: readonly string[],
 ): string[] {
   const record = settings as Record<string, unknown>
+  /*
+   * Filtered to `CONNECTION_DEFAULTS_KEYS` on **both** sources, not just the draft.
+   *
+   * The `removedKeys` list arrives from the control's own events and today only ever
+   * carries these two names — but the save call removes whatever this returns, so a
+   * future caller passing the page's whole cleared-set would delete unrelated settings.
+   * The mistake would be silent and would look like "saving the page reset my font size".
+   */
   return CONNECTION_DEFAULTS_KEYS.filter(
     key => removedKeys.includes(key) || record[key] === undefined,
   )
