@@ -1,0 +1,236 @@
+// TASK 22 — where does the SSH session's output stop?
+//
+// ## What this spec is for
+//
+// `rc-task05` established that a gated SSH session reports `connected` while the visible
+// terminal stays empty — no prompt, no banner, nothing — across four sampling points
+// (after connect, after focus, after a click, after typing). The same build's smoke path
+// moves 8.39 MB over the same sshd.
+//
+// That leaves a range of causes, and reading the code cannot choose between them:
+//
+//   * the bytes never reach the frontend (listener registered late, wrong session id);
+//   * they reach the frontend and are dropped before xterm (queue never drained);
+//   * they reach xterm and the renderer shows nothing.
+//
+// This spec records one row per layer, in one run, on one connection. It asserts nothing:
+// a surprising result is data. `rc-task05` owns the acceptance claim; this owns the
+// diagnosis.
+
+import { browser } from '@wdio/globals'
+import { writeEvidence } from '../fixtures/evidence.mjs'
+
+const CASE = 'rc-ssh-output-diagnosis'
+
+/**
+ * Everything the page can say about the terminal the user is looking at.
+ *
+ * `snapshot()`/`readActiveTerminalTail` come from the probe; the scheduler and IO
+ * snapshots are reachable through the same window because the probe exposes the active
+ * terminal, and the container holds the diagnostics.
+ */
+async function layers(label) {
+  return browser.execute(want => {
+    const probe = globalThis.__terminalGuiE2E
+    const terminals = Array.from(document.querySelectorAll('.xterm'))
+    const visibleIndex = terminals.findIndex(
+      node => node.closest('.invisible') === null && node.closest('.hidden') === null,
+    )
+    const snapshot = probe?.snapshot?.() ?? null
+    return {
+      label: want,
+      // L3/L4 — what xterm holds.
+      probePresent: typeof probe === 'object' && probe !== null,
+      probeMarker: probe?.marker ?? null,
+      probeCount: globalThis.__terminalGuiE2EProbes?.length ?? 0,
+      xtermCount: terminals.length,
+      visibleIndex,
+      snapshotLines: snapshot?.lines ?? null,
+      snapshotCols: snapshot?.cols ?? null,
+      snapshotTextTail: (snapshot?.text ?? '').slice(-120),
+      tail: probe?.readActiveTerminalTail?.() ?? '',
+      /*
+       * ## L4 vs L5, per terminal
+       *
+       * The layer that decides this task: a terminal can hold the bytes in its buffer and
+       * render nothing. Measured once already — the visible SSH terminal reported
+       * `bufferLen: 43` from xterm while its `.xterm-rows` element did not exist at all,
+       * so the screen was blank for a reason no buffer read could show.
+       *
+       * Each row therefore carries both sides: what xterm holds, and what the renderer
+       * produced.
+       */
+      perTerminal: terminals.map((node, index) => {
+        const probe = (globalThis.__terminalGuiE2EProbes ?? [])[index]
+        let bufferLines = null
+        let bufferTail = null
+        try {
+          const buffer = probe?.buffer?.active
+          if (buffer !== undefined && buffer !== null) {
+            bufferLines = buffer.length
+            const rows = []
+            for (let y = Math.max(0, buffer.length - 6); y < buffer.length; y += 1) {
+              const line = buffer.getLine(y)
+              if (line) rows.push(line.translateToString(true))
+            }
+            bufferTail = rows.filter(Boolean).join(' | ').slice(-120)
+          }
+        } catch (error) {
+          bufferTail = `ERR:${error.message}`
+        }
+        const rowsElement = node.querySelector('.xterm-rows')
+        return {
+          index,
+          hidden:
+            node.closest('.invisible') !== null || node.closest('.hidden') !== null,
+          // L4 — xterm's own buffer.
+          bufferLines,
+          bufferTail,
+          cols: probe?.cols ?? null,
+          rows: probe?.rows ?? null,
+          // L5 — what the DOM renderer produced.
+          nodeClass: node.className,
+          hasRendererOwnerClass: /xterm-dom-renderer-owner-\d+/.test(node.className),
+          rowsElementPresent: rowsElement !== null,
+          renderedRowCount: rowsElement?.children?.length ?? null,
+          renderedText: (rowsElement?.textContent ?? '').replace(/\s+/g, ' ').slice(-100),
+        }
+      }),
+      // L1 — the page's own session diagnostics, when the app exposes them.
+      diagnostics: globalThis.__terminalSessionDiagnostics?.() ?? null,
+    }
+  }, label)
+}
+
+describe('TASK 22 — one SSH connection, every layer recorded', () => {
+  const rows = []
+  const notes = []
+
+  after(async () => {
+    await writeEvidence(CASE, {
+      verdict: 'PARTIAL',
+      extra: {
+        rows,
+        notes,
+        gaps: [
+          {
+            id: 'diagnosis-only',
+            covers: 1,
+            reason:
+              'this spec records the layers for one connection; the acceptance verdict ' +
+              'for the reconnect chain lives in rc-task05-reconnect',
+          },
+        ],
+        notRunCount: 1,
+      },
+    })
+  })
+
+  it('records each layer of a live SSH session that reports connected', async () => {
+    const port = process.env.GUI_E2E_SSH_PORT
+    if (port === undefined || port === '') {
+      notes.push('NOT_RUN: no SSH fixture in this run')
+      return
+    }
+
+    await browser.execute(() => {
+      window.history.pushState({}, '', '/hosts')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => Boolean(document.querySelector('[data-testid="hosts-reload"]'))),
+        { timeout: 20_000, interval: 250 },
+      )
+      .catch(() => undefined)
+
+    rows.push(await layers('hosts view rendered'))
+
+    const clicked = await browser.execute(() => {
+      const card = Array.from(document.querySelectorAll('button')).find(button =>
+        (button.textContent ?? '').includes('E2E Local'),
+      )
+      if (card === undefined) return false
+      card.click()
+      return true
+    })
+    notes.push(`E2E Local card clicked: ${clicked}`)
+    if (!clicked) {
+      notes.push('NOT_RUN: the seeded host row is not in this profile')
+      return
+    }
+
+    const connected = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            () => document.querySelector('[data-testid="tab-connection-connected"]') !== null,
+          ),
+        { timeout: 60_000, interval: 250 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    notes.push(`reported connected: ${connected}`)
+
+    // Sample immediately, then repeatedly — a burst that arrives late still shows up.
+    for (const waitMs of [0, 1_000, 3_000, 6_000]) {
+      if (waitMs > 0) await browser.pause(waitMs)
+      rows.push(await layers(`after connected +${waitMs}ms`))
+    }
+
+    /*
+     * Type a command and watch whether *anything* moves.
+     *
+     * The output of `echo <token>` is one line; the echo of the typed command is another.
+     * Recording both separately is what distinguishes "input never left" from "input left
+     * and output never came back".
+     */
+    const token = `task22${String(Date.now()).slice(-6)}`
+    await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
+    const typed = await browser
+      .execute(text => {
+        const terminals = Array.from(document.querySelectorAll('.xterm'))
+        const visible = terminals.find(
+          node => node.closest('.invisible') === null && node.closest('.hidden') === null,
+        )
+        const textarea = visible?.querySelector('.xterm-helper-textarea')
+        if (!(textarea instanceof HTMLTextAreaElement)) return { ok: false }
+        textarea.focus()
+        return { ok: document.activeElement === textarea }
+      }, token)
+      .catch(() => ({ ok: false }))
+    notes.push(`visible textarea focusable: ${JSON.stringify(typed)}`)
+
+    const beforeTyping = await layers('before typing')
+    rows.push(beforeTyping)
+
+    await browser.execute(text => {
+      const terminals = Array.from(document.querySelectorAll('.xterm'))
+      const visible = terminals.find(
+        node => node.closest('.invisible') === null && node.closest('.hidden') === null,
+      )
+      const textarea = visible?.querySelector('.xterm-helper-textarea')
+      if (textarea instanceof HTMLTextAreaElement) {
+        textarea.value = text
+        textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }, `echo ${token}`)
+    await browser.keys('Enter')
+    await browser.pause(4_000)
+
+    const afterTyping = await layers(`after typing echo ${token}`)
+    rows.push(afterTyping)
+    notes.push(`token appeared anywhere: ${JSON.stringify(
+      await browser.execute(want => {
+        const nodes = Array.from(document.querySelectorAll('.xterm'))
+        return {
+          inDom: nodes.map(node =>
+            (node.querySelector('.xterm-rows')?.textContent ?? '').includes(want),
+          ),
+          inProbe: (globalThis.__terminalGuiE2E?.snapshot?.()?.text ?? '').includes(want),
+        }
+      }, token),
+    )}`)
+  })
+})
