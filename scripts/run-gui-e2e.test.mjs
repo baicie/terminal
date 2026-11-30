@@ -95,3 +95,34 @@ test('the guard asks the runtime, it does not pattern-match a version string', (
     Object.defineProperty(process, 'version', { value: realVersion, configurable: true })
   }
 })
+
+// ## An explicit `--spec` that is not on disk must stop the run before the build
+//
+// Measured five times in one session: a GUI run compiles Rust for five to ten minutes
+// before the first assertion, and switching branches inside that window meant the run
+// measured a different file than intended. Twice the spec did not exist at all — wdio
+// then failed with `spec file(s) ... not found` *after* the whole build budget was spent.
+//
+// The guard is a source fact (the runner has no importable entry point), so it is
+// asserted by reading the file — the same technique the sibling cases in this file use
+// for preconditions that live at the top level of a script.
+test('the runner refuses an explicit spec that is not on disk', async () => {
+  const { readFileSync } = await import('node:fs')
+  const path = await import('node:path')
+  const source = readFileSync(
+    path.join(import.meta.dirname, 'run-gui-e2e.mjs'),
+    'utf8',
+  )
+  const guard = source.indexOf('refusing to start')
+  // The *call*, not the definition: the function is declared above the guard.
+  // The build, not just the spec run: a guard after compilation has already cost the
+  // budget it exists to save. Measured — the first version sat below the build.
+  const build = source.indexOf('const skipBuild')
+  assert.ok(guard > 0, 'the runner must have an on-disk guard for --spec')
+  assert.ok(
+    guard < build,
+    'the guard has to run before the build, or it costs the build budget to discover',
+  )
+  // The guard must be scoped to the explicit list: listing the directory cannot go stale.
+  assert.match(source.slice(guard - 400, guard), /explicitSpecsForGuard/)
+})

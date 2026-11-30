@@ -12,7 +12,7 @@
  *     reason spelled out rather than a bare timeout;
  *   • never turn a failed spawn into a silent exit 1 (see `gui-e2e-platform.mjs`).
  */
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { sqliteProblem } from './gui-e2e-preconditions.mjs'
 import os from 'node:os'
@@ -45,6 +45,38 @@ const specArgs = argv
   .filter(Boolean)
   .flat()
   .filter(v => v !== undefined)
+
+/*
+ * ## Refuse to start when an explicit spec is not on disk
+ *
+ * Measured five times in one session: a GUI run takes five to ten minutes of Rust
+ * compilation before the first assertion, and switching branches inside that window
+ * meant the run measured a different file than intended — an old case whose title read
+ * as a pass, or a spec that was not on disk at all (wdio then fails with
+ * `spec file(s) ... not found` *after* the build, having spent the whole budget).
+ *
+ * The explicit-spec path is the one a developer uses for a single case, and it is the
+ * one where the mistake happened. Listing the directory cannot go stale that way, so the
+ * check is scoped to `--spec` and costs one `existsSync` per argument.
+ *
+ * Placed **before the build**: a guard that runs after five minutes of compilation has
+ * already cost the thing it exists to save. Measured — the first version sat next to the
+ * spec list, which is below the build, and a missing `--spec` still compiled the whole
+ * binary before failing.
+ */
+const explicitSpecsForGuard = argv
+  .map((arg, index) => (arg === '--spec' ? argv[index + 1] : null))
+  .filter(value => typeof value === 'string')
+for (const spec of explicitSpecsForGuard) {
+  const resolved = path.resolve(path.join(ROOT, 'e2e/gui'), spec)
+  if (!existsSync(resolved)) {
+    console.error(
+      `[gui-e2e] refusing to start: ${spec} is not on disk. A run started from another ` +
+        'branch would compile for minutes and then measure nothing.',
+    )
+    process.exit(1)
+  }
+}
 
 const skipBuild = flags.has('--no-build')
 
