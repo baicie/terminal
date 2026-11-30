@@ -171,12 +171,27 @@ async function reapStaleDaemons() {
     // `ps` unavailable: the per-run exit hooks still cover the normal paths.
     return
   }
+  /*
+   * ## Only daemons whose parent is gone
+   *
+   * The first version killed every `terminal-gui-sftp-*` sshd it could see. That is
+   * wrong in the one case that matters: a single runner process starts several fixtures
+   * (the main one, plus one per spec that has to stop its own server), and each new
+   * `startSeededSshd` would then kill the daemons its siblings are still using.
+   *
+   * A leaked daemon is recognisable by its parent: the process that started it is gone,
+   * so `ppid` is 1 (or the launchd reaper on macOS). One this process started has this
+   * process as its parent, and it is kept. `liveDaemons` would answer the same question
+   * for this module's own instance, but the leak this cleans up was created by a
+   * *previous* process, whose registry no longer exists.
+   */
   const ownPid = String(process.pid)
   for (const line of listing.stdout.split('\n')) {
-    const match = line.trim().match(/^(\d+)\s+sshd: .*terminal-gui-sftp-[^/]+\/sshd_config/)
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+sshd: .*terminal-gui-sftp-[^/]+\/sshd_config/)
     if (match === null) continue
-    const pid = match[1]
+    const [, pid, ppid] = match
     if (pid === ownPid) continue
+    if (ppid !== '1' && ppid !== '0') continue
     try {
       process.kill(Number(pid), 'SIGKILL')
     } catch {
