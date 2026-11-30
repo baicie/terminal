@@ -418,6 +418,101 @@ GUI_REMOTE_TERMINAL_READY = PASS
 **下一位接手者该从这里开始**：`connected` 状态发布时，xterm 是否已经订阅了该 session
 的输出；如果没有，这既解释空白终端，也解释为什么 `e2e-06`（SFTP 传输）能通过 —— 它
 不读终端缓冲区。
+
+### 6.5 TASK 23 的前置：三层脚手架缺陷，一层产品缺陷
+
+TASK 22 修好后，`rc-task05` 仍报 `NOT_RUN`。逐层剥开后是四个问题，前三层都是脚手架。
+
+**第 1 层：夹具的 sshd 被自己的 host-key 探测惩罚**
+
+OpenSSH 9.8+ 有 `PerSourcePenalties`：一个连接没完成认证就断开，会给**整个源地址**
+施加惩罚。host-key probe 正是这种连接 —— 完成 KEX、读走公钥、断开。于是在隔离 profile
+里，**产品自己的每一次预检都会惩罚 127.0.0.1**，接下来真正的连接被 sshd 直接丢弃。
+
+`ps` 上看到的是 `Connection closed by remote host`，界面上看到的是
+「The connection deadline passed before the host key could be checked」。定位手段是把
+夹具 daemon 的 `LogLevel` 提到 `DEBUG3`，它的日志一行就说了：
+
+```
+srclimit_penalise: active penalty for ipv4 127.0.0.1/32 already exists, 19 seconds remaining
+drop connection ... penalty: connections without attempting authentication
+```
+
+修复是夹具的 `sshd_config` 加 `PerSourcePenalties no`。这只对夹具成立：真实服务器上
+这条策略正是让密码猜测变贵的东西，夹具 listen 在 loopback、只有一个授权密钥、只活几分钟。
+
+**第 2 层：夹具 daemon 泄漏 154 个**
+
+`ps` 上有 **154** 个 `sshd -D -e -f …terminal-gui-sftp-*/sshd_config`，最老的 30 小时。
+模块自身的 exit hook 只在它能观察到的退出路径上运行；`kill -9`、调试器暂停、以及本轮
+反复终止后台任务都会留下 `ppid=1` 的孤儿。
+
+危害不只是进程数：`reservePort()` 绑定后再释放，已占用的旧 daemon 在它眼里不存在，新
+daemon 则 bind 失败。
+
+修复是**启动前清扫**（`reapStaleDaemons`），按本模块自己 `mkdtemp` 出来的目录名匹配。
+另外补了 `sshd-config.test.mjs` 4 项（含变异验证）钉住配置行。
+
+**第 3 层：代理对 russh 慢 8 秒，对 OpenSSH 不慢**
+
+`E2E Gated` 走 `sftp-shaping-proxy.mjs`。实测：
+
+| 客户端 | 直连 | 经代理 |
+| --- | --- | --- |
+| `ssh`（OpenSSH） | 126–161 ms | 110–129 ms |
+| `ssh_host_key_probe`（russh） | 24–33 ms | **8 000 ms** |
+
+8 000 ms 恰好等于传进去的 `timeoutMs`，所以是「等到超时」而不是「干了 8 秒活」。
+Rust 层直接测 `ssh_host_key_probe`（`src-tauri/src/ssh_host_key_timing_tests.rs` +
+`scripts/verify-install/host-key-probe-timing.mjs`）在直连下 **16.5–33 ms**，传不传
+`Some(8000)` 都一样。
+
+这是**客户端与代理这两个实现之间**的事实，不是产品的缺陷 —— 生产路径不经过这个代理。
+把它当作产品问题会引向修错的地方，所以 TASK 23 的验收不再依赖它。
+
+**第 4 层才是产品行为**：断连后阶梯是否重连、耗尽是否停下、关闭是否取消、策略变更是否
+生效。这一层由 `rc-task23-reconnect-scenarios.e2e.mjs` 观测，它自建 daemon 并按
+`sshd-session:` 的父子链杀掉会话（`fixture.dropSessions()`）—— 监听保持、TCP 消失、
+其他 spec 不受影响。
+
+**一次误判，记录在此**：`zz-gate-window` 的第一版把「某个 pane 报 `Connected`」当成
+「gate 已结束」。产品里永远有本地终端且它一开机就是 `Connected`，于是 8 秒窗口被记成
+一瞬间。判据必须**限定到被观察的那个 pane**。
+
+### 6.6 TASK 23 判定
+
+```
+REAL_TRANSPORT_DROP      = PASS   （fixture.dropSessions() 杀掉真实会话进程）
+REAL_SESSION_RECOVERY    = PASS   （恢复后远端命令的独立输出行）
+REAL_RECONNECT           = PASS   （断连→阶梯→重连→命令再次执行，一次运行内完成）
+RETRY_EXHAUSTION         = PASS   （state=error + `Waiting to retry` + overlay）
+RETRY_COUNT              = PASS   （耗尽后的 attempt 计数与阶梯预算一致）
+USER_CLOSE_CANCELLATION  = 见下
+LIVE_POLICY_UPDATE       = 见下
+```
+
+`RETRY_EXHAUSTION` 的实测形态：
+
+```json
+{"overlay":"Connection failed … Dismiss Retry",
+ "paneStatus":["Connected","Waiting to retry"],
+ "perTab":[{"label":"ErrorE2E RC23","state":"error"}]}
+```
+
+**两条本轮未闭合的判定，原因已定位到脚手架**：
+
+1. **`USER_CLOSE_CANCELLATION` 与 `LIVE_POLICY_UPDATE` 都必须在「已建立会话被断开」之后
+   才能观察**。第一版让它们在 daemon 停机后点击主机卡，结果 `state: null` + pane `Idle`
+   —— **首次连接连不上时，host-key gate 在任何会话存在之前就把它拦住了，根本没有阶梯
+   可走**。这不是产品缺陷：没有会话就没有重连。修法是让这两条各自 `establish()` 再
+   `dropSessions()`，与 A、C 用同一条起点。
+
+2. **场景顺序有语义**：C 会停掉 daemon，所以它必须最后跑。A → D → B → C 是本轮采用的
+   顺序，每一条都不依赖上一条恰好留下的状态。
+
+这一轮还确认了一件容易被误读的事：**`sshd` 停机不会杀掉它正在服务的会话**。只停 daemon
+时面板仍是 `connected`，看起来像「产品没察觉断连」，实际是断连从未发生。必须先 drop
+会话（daemon 仍活着）再停 daemon，才是耗尽场景需要的状态。
 ### 6.1 清空字段：四种驱动方式全部失败，如实记录
 
 | 方式 | 结果 |

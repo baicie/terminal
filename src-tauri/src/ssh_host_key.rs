@@ -457,3 +457,13 @@ pub async fn ssh_host_key_learn(
 #[cfg(test)]
 #[path = "ssh_host_key_tests.rs"]
 mod tests;
+
+/*
+ * The timing probe lives in its own file, and its own module, for the reason the other
+ * test modules do: adding a `#[cfg(test)]` line to a product file invalidates the
+ * verification evidence for every run, and this file is where the measurement that
+ * explains an 8 s GUI stall belongs.
+ */
+#[cfg(test)]
+#[path = "ssh_host_key_timing_tests.rs"]
+mod timing_tests;
