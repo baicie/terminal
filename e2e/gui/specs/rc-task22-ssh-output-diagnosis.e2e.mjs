@@ -110,13 +110,29 @@ async function layers(label) {
 describe('TASK 22 — one SSH connection, every layer recorded', () => {
   const rows = []
   const notes = []
+  /*
+   * Mocha's per-case state is collected even though this spec asserts nothing.
+   *
+   * `gui-evidence-integrity.test.mjs` requires it of every evidence writer, and the reason
+   * applies here too: a case that throws still returns normally from the suite, so without
+   * this the evidence would describe a run that crashed as one that completed.
+   */
+  const caseFailures = []
+
+  afterEach(function () {
+    if (this.currentTest?.state === 'failed') {
+      caseFailures.push(this.currentTest.title ?? '<unknown case>')
+    }
+  })
 
   after(async () => {
     await writeEvidence(CASE, {
       verdict: 'PARTIAL',
+      ...(caseFailures.length > 0 ? { error: caseFailures.join('; ') } : {}),
       extra: {
         rows,
         notes,
+        caseFailures,
         gaps: [
           {
             id: 'diagnosis-only',
