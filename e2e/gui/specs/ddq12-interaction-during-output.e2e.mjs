@@ -509,76 +509,125 @@ describe('DDQ12 — working while output arrives', () => {
     await dispatchShortcut('split-vertical')
     await browser.pause(800)
 
-    const before = await browser.execute(() => {
-      const terminals = Array.from(document.querySelectorAll('.xterm'))
-      return terminals.map(node => Math.round(node.getBoundingClientRect().width))
-    })
+    /*
+     * ## The ratio lives in an inline style, and that is what is read
+     *
+     * `split-pane/index.tsx` renders its two panes with `style={{ width: '<n>%' }}` from
+     * a `useState`. That inline style is the component's own state made visible — reading
+     * it is reading the ratio. The `.xterm` inside is sized by xterm's `fit()`, which
+     * only runs on the next resize tick, so it still reports the old width immediately
+     * after a drag even when the ratio did change.
+     *
+     * Measured: both `.xterm` nodes read `1393` before and after, which is what made two
+     * attempts look like "the drag did nothing".
+     */
+    const paneWidths = () =>
+      browser.execute(() =>
+        Array.from(document.querySelectorAll('.xterm'))
+          .map(node => node.parentElement)
+          .filter(node => node !== null)
+          .map(node => node.style?.width ?? '')
+          .filter(value => value !== ''),
+      )
+    const before = await paneWidths()
     if (before.length < 2) {
       // A split that did not happen is a fact about this run; the ratio case cannot
       // exist without two panes.
-      throw new Error(`the split produced ${before.length} terminal(s); a ratio needs two`)
+      throw new Error(
+        `the split produced ${before.length} sized pane(s); a ratio needs two`,
+      )
     }
 
-    const dragged = await browser.execute(() => {
-      /*
-       * ## `mousedown` on the divider, `mousemove` on the document
-       *
-       * `split-pane/index.tsx` binds `onMouseDown` (a React **mouse** handler, not a
-       * pointer one) and then listens for `mousemove` on the document. The first version
-       * dispatched `pointerdown`/`pointermove`, which that component never reads — so the
-       * drag did nothing and the case failed on `dragged.found`.
-       *
-       * The divider is found by its class rather than by `getComputedStyle().cursor`:
-       * measured on Linux WebKitGTK (`run 46372027997`), the computed `cursor` did not
-       * come back as `col-resize`, so the style-based lookup found nothing.
-       */
+    /*
+     * ## The drag is dispatched in **two** calls, with the geometry read between them
+     *
+     * `split-pane/index.tsx` keeps the drag state in a `useRef` set by `onMouseDown` and
+     * read by a `mousemove` listener on the document. Dispatching mousedown and
+     * mousemove inside one `browser.execute` measured as no change at all — both panes
+     * stayed at 1393 px — so the move is sent in its own call, after the press has
+     * certainly been handled.
+     *
+     * The delta is also read from the container's real width instead of assuming it:
+     * `deltaPercent = delta / containerSize * 100`, and the component clamps each pane
+     * to 20–80 %.
+     */
+    const handleGeometry = await browser.execute(() => {
       const handle = document.querySelector('.cursor-col-resize, .cursor-row-resize')
       if (!(handle instanceof HTMLElement)) {
-        const candidates = Array.from(document.querySelectorAll('div')).filter(node =>
-          /\bw-1\b|\bh-1\b/.test(String(node.className)),
-        )
-        return { found: false, candidates: candidates.length }
+        return { found: false }
       }
       const box = handle.getBoundingClientRect()
-      const x = box.left + box.width / 2
-      const y = box.top + box.height / 2
-      handle.dispatchEvent(
-        new MouseEvent('mousedown', {
-          bubbles: true,
-          cancelable: true,
-          clientX: x,
-          clientY: y,
-          button: 0,
-          buttons: 1,
-        }),
-      )
-      // The component listens on the document for the move and the release.
-      document.dispatchEvent(
-        new MouseEvent('mousemove', {
-          bubbles: true,
-          clientX: x + 120,
-          clientY: y,
-          buttons: 1,
-        }),
-      )
-      document.dispatchEvent(
-        new MouseEvent('mouseup', {
-          bubbles: true,
-          clientX: x + 120,
-          clientY: y,
-          button: 0,
-          buttons: 0,
-        }),
-      )
-      return { found: true, handleWidth: Math.round(box.width) }
+      const parent = handle.parentElement
+      const parentWidth = parent === null ? 0 : parent.getBoundingClientRect().width
+      return {
+        found: true,
+        x: box.left + box.width / 2,
+        y: box.top + box.height / 2,
+        parentWidth,
+      }
     })
+    if (handleGeometry.found !== true) {
+      throw new Error('the split divider was not found in the DOM')
+    }
+
+    await browser.execute(
+      ({ x, y }) => {
+        const handle = document.querySelector('.cursor-col-resize, .cursor-row-resize')
+        if (!(handle instanceof HTMLElement)) return
+        handle.dispatchEvent(
+          new MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            clientX: x,
+            clientY: y,
+            button: 0,
+            buttons: 1,
+          }),
+        )
+      },
+      { x: handleGeometry.x, y: handleGeometry.y },
+    )
+    // A separate round trip: the press has to be handled before the move is read.
+    await browser.pause(200)
+
+    const dragged = await browser.execute(
+      ({ x, y, parentWidth }) => {
+        // Move 30 % of the container: far outside the 20–80 % clamp, so a handled move
+        // has to change the geometry.
+        const targetX = x + Math.round(parentWidth * 0.3)
+        document.dispatchEvent(
+          new MouseEvent('mousemove', {
+            bubbles: true,
+            clientX: targetX,
+            clientY: y,
+            buttons: 1,
+          }),
+        )
+        document.dispatchEvent(
+          new MouseEvent('mouseup', {
+            bubbles: true,
+            clientX: targetX,
+            clientY: y,
+            button: 0,
+            buttons: 0,
+          }),
+        )
+        return { found: true, targetX, parentWidth }
+      },
+      { x: handleGeometry.x, y: handleGeometry.y, parentWidth: handleGeometry.parentWidth },
+    )
     await browser.pause(600)
 
-    const after = await browser.execute(() =>
-      Array.from(document.querySelectorAll('.xterm')).map(node =>
-        Math.round(node.getBoundingClientRect().width),
-      ),
-    )
+    /*
+     * ## Measure the pane containers, not `.xterm`
+     *
+     * `split-pane/index.tsx` writes `sizes` as an inline **percentage width** on the two
+     * child divs. The `.xterm` inside each one is sized by xterm's own `fit()`, which
+     * runs on the next resize tick — so reading `.xterm` geometry right after the drag
+     * reports the old numbers even when the ratio did change. Measured: both panes read
+     * `1393` before and after, while the container style is what the component updates.
+     */
+    const after = await paneWidths()
     const stillAfterRatio = !/[$#%>]\s*$/.test(await tail())
 
     await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
