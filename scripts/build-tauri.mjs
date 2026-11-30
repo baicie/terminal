@@ -14,12 +14,17 @@
 import { spawn } from 'node:child_process'
 import process from 'node:process'
 
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+
 import {
   BUILD_MODES,
+  MODE_CAPABILITIES,
   buildArguments,
   buildEnvironment,
   mayEnterReleasePipeline,
 } from './build-contract.mjs'
+import { buildManifest, manifestProblems } from './build-manifest.mjs'
 
 function parseArgs(argv) {
   const flags = {}
@@ -83,7 +88,17 @@ async function main() {
   )
   console.log(`[build-tauri] pnpm ${argv.join(' ')}`)
 
+  /*
+   * `cwd` is the repository root, not the caller's directory.
+   *
+   * Measured: invoked from `packages/frontend`, the build ran that package's `build` script
+   * and failed with "node_modules missing" — the `pnpm tauri build` it was meant to run never
+   * started, and the wrapper reported the wrong failure. A command whose contract is "build
+   * this repository" has to say where the repository is.
+   */
+  const root = path.resolve(import.meta.dirname, '..')
   const child = spawn('pnpm', argv, {
+    cwd: root,
     stdio: 'inherit',
     env,
     shell: process.platform === 'win32',
@@ -93,6 +108,46 @@ async function main() {
     child.once('close', resolve)
   })
   process.exitCode = typeof code === 'number' ? code : 1
+
+  /*
+   * The manifest is written **after** the build and only if it succeeded, because its whole
+   * value is describing an artifact that exists. A manifest written before the build would
+   * describe an intention.
+   */
+  if (process.exitCode === 0) {
+    const binaryFile = path.join(root, 'src-tauri', 'target', profile, 'terminal')
+    const manifest = buildManifest({
+      mode,
+      profile,
+      target: typeof flags.target === 'string' ? flags.target : null,
+      cwd: root,
+      env,
+      requestedFeatures: MODE_CAPABILITIES[mode].rustFeatures,
+      requestedFrontendEnv: MODE_CAPABILITIES[mode].frontendEnv,
+      distDirectory: path.join(root, 'dist'),
+      binaryFile,
+      builtAt: new Date().toISOString(),
+    })
+    const manifestPath = path.join(
+      root,
+      'src-tauri',
+      'target',
+      profile,
+      'build-manifest.json',
+    )
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+    console.log(`[build-tauri] manifest ${path.relative(root, manifestPath)}`)
+    const problems = manifestProblems(manifest)
+    if (problems.length > 0) {
+      /*
+       * A disagreement between the request and the artifact fails the build. This is the
+       * gate the outage needed: the three platform jobs would have stopped here with
+       * "registers no smoke commands" instead of timing out 210 s later.
+       */
+      for (const problem of problems) console.error(`[build-tauri] BUILD_CONTRACT_MISMATCH: ${problem}`)
+      process.exitCode = 1
+    }
+  }
 }
 
 main().catch(error => {

@@ -133,6 +133,7 @@ const HostsView: React.FC = () => {
           onOpenImportDialog={() => setImportDialogOpen(true)}
           gridView={gridView}
           onGridViewChange={setGridView}
+          onReload={() => setReloadToken(token => token + 1)}
         />
       )}
 

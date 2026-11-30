@@ -87,6 +87,18 @@ jobs:
           shasum -a 256 src-tauri/target/debug/terminal > evidence-logs/debug.sha256
           echo "DEBUG_SHA=$(cut -d' ' -f1 evidence-logs/debug.sha256)" >> "$GITHUB_ENV"
 
+      - name: Preflight the debug artifact
+        # RC TASK 02.4 — before the long matrix, check what the artifact can do.
+        #
+        # Run 46248678987 spent 210 s per platform waiting for a timeout that this reads in
+        # five seconds: the binary carried a smoke frontend and no smoke Rust commands, so the
+        # app stalled after `main.tsx evaluated` and never wrote a result file. A preflight
+        # turns that hour into one line naming the missing feature.
+        run: |
+          node scripts/build-preflight.mjs \
+            --binary src-tauri/target/debug/terminal \
+            --dist dist --expect smoke-evidence
+
       - name: Measure local PTY cold-start to terminal marker
         # The marker is produced only after the nonce command traverses the
         # real WKWebView/xterm input path, Tauri session_write and the local
@@ -150,6 +162,12 @@ jobs:
           pnpm build:tauri --mode smoke-evidence --profile release
           shasum -a 256 src-tauri/target/release/terminal > evidence-logs/release.sha256
           echo "RELEASE_SHA=$(cut -d' ' -f1 evidence-logs/release.sha256)" >> "$GITHUB_ENV"
+
+      - name: Preflight the release artifact
+        run: |
+          node scripts/build-preflight.mjs \
+            --binary src-tauri/target/release/terminal \
+            --dist dist --expect smoke-evidence
 
       - name: Measure the release terminal marker three times
         run: |
