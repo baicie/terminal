@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-11-29T13:24:35.389Z",
+  "recordedAt": "2026-11-29T18:48:12.501Z",
   "recordedDate": "2026-11-29",
   "kind": "tauri-process-cold-start-stopwatch-current-worktree",
   "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --debug --no-bundle -- --features smoke-probe,custom-protocol && pnpm smoke:local-cold-start -- --app-path $PWD/src-tauri/target/debug/terminal (invoked 3 times, one measured run per invocation)",
@@ -10,12 +10,12 @@
   },
   "revision": {
     "head": "",
-    "commit": "545d2f4",
+    "commit": "2494c9a",
     "dirtyWorktree": false
   },
   "binary": {
     "path": "src-tauri/target/debug/terminal",
-    "sha256": "201a9b0a41b9401527d3809fe9846bffe5739a1c2e52d9c1055cbc24ffdb981b"
+    "sha256": "b97be81cf9278b56b5d3d860fb52e2ae6fa0050887120bd8db7bec4df5b3b460"
   },
   "measurement": {
     "probe": "Rust TERMINAL_SHELL_PROBE marker written only after the frontend sent its nonce through xterm -> session_write -> local PTY and read the marker back",
@@ -23,58 +23,58 @@
     "readinessTarget": "terminal",
     "caseName": "cat-eof",
     "repeatSpawnToReadyMs": [
-      3471,
-      1857,
-      1134
+      9452,
+      4942,
+      4194
     ],
     "readyUnder10s": true,
     "terminalRuns": [
       {
         "run": 1,
-        "capturedAt": "2026-11-29T13:16:17.449Z",
-        "pid": 20138,
-        "nonce": "local_55c962713138efe2fdc4f939",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_55c962713138efe2fdc4f939",
+        "capturedAt": "2026-11-29T18:31:37.786Z",
+        "pid": 28184,
+        "nonce": "local_5c1603d8244623f5b96cf614",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_5c1603d8244623f5b96cf614",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 3471,
-        "requestToReadyMs": 3474,
+        "spawnToReadyMs": 9452,
+        "requestToReadyMs": 9461,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 2,
-        "capturedAt": "2026-11-29T13:16:19.725Z",
-        "pid": 20206,
-        "nonce": "local_e3dd01a3b2402ade82b93498",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_e3dd01a3b2402ade82b93498",
+        "capturedAt": "2026-11-29T18:31:43.983Z",
+        "pid": 28485,
+        "nonce": "local_2a1f0885c86aa5c379f05d7a",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_2a1f0885c86aa5c379f05d7a",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 1857,
-        "requestToReadyMs": 1859,
+        "spawnToReadyMs": 4942,
+        "requestToReadyMs": 4947,
         "probeCaseName": "cat-eof",
         "ok": true
       },
       {
         "run": 3,
-        "capturedAt": "2026-11-29T13:16:21.380Z",
-        "pid": 20267,
-        "nonce": "local_48fb0db0ff8ba3c8b2e34112",
-        "marker": "TERMINAL_LOCAL_COLD_START_local_48fb0db0ff8ba3c8b2e34112",
+        "capturedAt": "2026-11-29T18:31:49.188Z",
+        "pid": 28552,
+        "nonce": "local_a97250a7d77fffa184ca98e0",
+        "marker": "TERMINAL_LOCAL_COLD_START_local_a97250a7d77fffa184ca98e0",
         "readyAt": "terminal",
         "terminalReady": true,
         "markerReady": true,
-        "spawnToReadyMs": 1134,
-        "requestToReadyMs": 1137,
+        "spawnToReadyMs": 4194,
+        "requestToReadyMs": 4198,
         "probeCaseName": "cat-eof",
         "ok": true
       }
     ]
   },
   "source": {
-    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
+    "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
     "note": "Computed over FINGERPRINT_PATHS by scripts/check-verification-evidence.mjs on the checked-out CI sources at evidence build time."
   },
   "limitations": [
@@ -85,12 +85,12 @@
   ],
   "provenance": {
     "source": "github-actions",
-    "runId": "46266359538",
+    "runId": "46295069499",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "545d2f4ce7d94eae7f3eda8d6d6ff71847905270",
-    "fingerprint": "fcd1f05b59ce282ad9b34e86ac6a276bac2aa14c826e6908b144eb8b2d8aca4f",
+    "commit": "2494c9a9595948f89069087efb90ebd9a6b5f396",
+    "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"
