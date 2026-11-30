@@ -442,19 +442,23 @@ describe('DDQ12 — working while output arrives', () => {
      * what the handler reads, and the assertion is on the resulting geometry rather than
      * on the events having been dispatched.
      */
-    await dispatchShortcut('split-vertical')
-    await browser.pause(800)
-
-    const before = await browser.execute(() => {
-      const terminals = Array.from(document.querySelectorAll('.xterm'))
-      return terminals.map(node => Math.round(node.getBoundingClientRect().width))
-    })
-    if (before.length < 2) {
-      // A split that did not happen is a fact about this run; the ratio case cannot
-      // exist without two panes.
-      throw new Error(`the split produced ${before.length} terminal(s); a ratio needs two`)
-    }
-
+    /*
+     * ## Flood first, split second — the order is the case
+     *
+     * Measured on CI (`macos-latest`, run 46367033950):
+     *
+     *     Error: the flood finished before the ratio could be changed during it
+     *
+     * The first version split, paused 800 ms and *then* started the flood. A split mounts
+     * a new terminal whose shell has not drawn a prompt yet, so `typeCommand` focused a
+     * pane that could not accept input and the payload went nowhere — the wait then timed
+     * out and blamed the flood.
+     *
+     * The main case in this file already had the working order: flood the **existing**
+     * pane, then split while it is producing. Same order here. The split's own new pane
+     * is not typed into, which is what keeps this case about the ratio rather than about
+     * a freshly spawned shell.
+     */
     const startedLines = (await snapshot())?.lines ?? 0
     const typed = await typeCommand(FLOOD)
     expect(typed).toBe(true)
@@ -468,6 +472,19 @@ describe('DDQ12 — working while output arrives', () => {
       .catch(() => false)
     if (!producing) {
       throw new Error('the flood finished before the ratio could be changed during it')
+    }
+
+    await dispatchShortcut('split-vertical')
+    await browser.pause(800)
+
+    const before = await browser.execute(() => {
+      const terminals = Array.from(document.querySelectorAll('.xterm'))
+      return terminals.map(node => Math.round(node.getBoundingClientRect().width))
+    })
+    if (before.length < 2) {
+      // A split that did not happen is a fact about this run; the ratio case cannot
+      // exist without two panes.
+      throw new Error(`the split produced ${before.length} terminal(s); a ratio needs two`)
     }
 
     const dragged = await browser.execute(() => {
