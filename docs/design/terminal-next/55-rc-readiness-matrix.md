@@ -368,9 +368,43 @@ selection container、没有 element**。一个空壳。
 按任务书 25.3，此处停止：继续需要读 addon 的真实注册点或给 `WebglAddon` 加装钩子，
 而这两者都会改动产品代码来让诊断跑通。
 
-`SSH_GUI_OUTPUT` 保持 **NOT_RUN**。下一位接手者从这里开始：给
-`use-terminal-webgl.ts` 的 `onContextLoss` 与 `catch` 分支加一条「确认 DOM renderer
-已恢复」的断言，因为当前代码在 addon 半安装时**不会**检查这一点。
+### 修复与验证
+
+`use-terminal-webgl.ts` 在 `loadAddon` 之后立刻检查 renderer 的**形状** ——
+DomRenderer 必有 `_rowContainer`；没有就 `setRenderer(_createRenderer())` 换回 DOM
+renderer。同一判据也放进 `dispose`，`onContextLoss` 与 `catch` 共用。
+
+真机复测，三个终端全部 `renderer=true`、`renderedRowCount=43`。可见的 SSH 终端从空白
+变成：
+
+```
+Last login: Mon Nov 30 16:42:07 2026
+[user]@[host] ~ % echo task22546472
+task22546472                      ← 独立输出行
+[user]@[host] ~ %                 ← shell 返回提示符
+```
+
+### TASK 22 验收
+
+```
+SSH_AUTHENTICATED        = PASS
+SSH_CHANNEL_READY        = PASS
+FIRST_OUTPUT_RECEIVED    = PASS
+IPC_DELIVERED            = PASS
+TERMINAL_ROUTED          = PASS
+XTERM_WRITE_COMPLETED    = PASS
+REMOTE_COMMAND_EXECUTED  = PASS   （独立输出行，非回显）
+GUI_REMOTE_TERMINAL_READY = PASS
+```
+
+八项全部由真机数据支撑，可以进入 TASK 23。
+
+### 顺带修正的一处测试方法
+
+诊断 spec 原先用「设置 textarea.value + dispatch input」打字。xterm 只把**键盘事件**
+转成 `onData`，所以那样写进去的内容对它不可见 —— 我把「命令打不进去」当成了产品缺陷。
+改用 WebDriver 的 *Element Send Keys*（`e2e-01` 与 `ddq12` 用的同一条路径）后命令正常
+执行。**这是一次误判，记录在此以免下一位重复。**
 
 ### 6.4 边界
 

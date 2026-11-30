@@ -290,18 +290,52 @@ describe('TASK 22 — one SSH connection, every layer recorded', () => {
     const beforeTyping = await layers('before typing')
     rows.push(beforeTyping)
 
-    await browser.execute(text => {
+    /*
+     * ## Real keystrokes, not a value assignment
+     *
+     * xterm turns **keyboard events** into `onData`; writing `textarea.value` and
+     * dispatching `input` is invisible to it. The first version of this case did exactly
+     * that and recorded "the command never appeared", which reads like a broken input
+     * path and was really a harness that never sent a key.
+     *
+     * `addValue` on the visible terminal's textarea is WebDriver's *Element Send Keys* —
+     * the same path `e2e-01` and `ddq12` use, and the one a user's keystrokes take.
+     */
+    const typedVisible = await browser.execute(() => {
       const terminals = Array.from(document.querySelectorAll('.xterm'))
       const visible = terminals.find(
         node => node.closest('.invisible') === null && node.closest('.hidden') === null,
       )
       const textarea = visible?.querySelector('.xterm-helper-textarea')
-      if (textarea instanceof HTMLTextAreaElement) {
-        textarea.value = text
-        textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      if (!(textarea instanceof HTMLTextAreaElement)) return { ok: false }
+      textarea.focus()
+      return { ok: document.activeElement === textarea }
+    })
+    notes.push(`visible textarea focused for typing: ${JSON.stringify(typedVisible)}`)
+    if (typedVisible.ok) {
+      /*
+       * `$()` returns the first match, which is the hidden local terminal — the same
+       * trap `rc-task05` hit. The visible one is selected the way the probe does it.
+       */
+      const helpers = await browser.$$('.xterm-helper-textarea')
+      let target = null
+      for (const candidate of helpers) {
+        const isVisible = await browser.execute(
+          node => node.closest('.invisible') === null && node.closest('.hidden') === null,
+          candidate,
+        )
+        if (isVisible) {
+          target = candidate
+          break
+        }
       }
-    }, `echo ${token}`)
-    await browser.keys('Enter')
+      if (target !== null) {
+        await target.addValue(`echo ${token}`).catch(() => undefined)
+        await browser.keys('Enter')
+      } else {
+        notes.push('NOT_RUN: no visible xterm textarea to type into')
+      }
+    }
     await browser.pause(4_000)
 
     const afterTyping = await layers(`after typing echo ${token}`)
