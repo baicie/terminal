@@ -369,7 +369,22 @@ export async function seedSftpHost({
   return dbPath
 }
 
-export async function sshdConfig({ port, paths, username, chroot, sftpStart }) {
+/**
+ * The sshd configuration this fixture writes.
+ *
+ * `platform` is an argument rather than a read of `process.platform` so the test can
+ * assert what Windows would get without running on Windows: one directive in this file
+ * is fatal there, and a guard that can only be checked by a CI run is a guard that
+ * regresses silently.
+ */
+export async function sshdConfig({
+  port,
+  paths,
+  username,
+  chroot,
+  sftpStart,
+  platform = process.platform,
+}) {
   const text = [
     `Port ${port}`,
     'ListenAddress 127.0.0.1',
@@ -422,8 +437,20 @@ export async function sshdConfig({ port, paths, username, chroot, sftpStart }) {
      * expensive. This daemon listens on loopback, is reachable only by the run that
      * started it, authorises exactly one key, and exists for minutes. The protection
      * buys nothing here and the false failure is total.
+     *
+     * ## Why it is Unix-only
+     *
+     * Windows' OpenSSH rejects the directive outright:
+     *
+     *     sshd_config: line 14: Bad configuration option: PerSourcePenalties
+     *     sshd_config: terminating, 1 bad configuration options
+     *
+     * Measured on `windows-latest`: the fixture daemon exited on its own config, the
+     * harness reported `no SSH fixture`, and every spec that needs a seeded host failed
+     * with an empty host list — a whole platform's suite lost to one line that only
+     * exists to work around a Unix-only behaviour.
      */
-    'PerSourcePenalties no',
+    ...(platform === 'win32' ? [] : ['PerSourcePenalties no']),
     /*
      * Stated explicitly rather than inherited: a stock `MaxStartups` is small enough
      * that a suite making several probe connections plus the session itself can reach

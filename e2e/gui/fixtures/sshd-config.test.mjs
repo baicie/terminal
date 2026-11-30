@@ -50,6 +50,27 @@ describe('the fixture sshd configuration', () => {
     assert.match(line, /\bno\b/i)
   })
 
+  it('omits the directive on a platform whose sshd rejects it', async () => {
+    /*
+     * Windows' OpenSSH does not know `PerSourcePenalties`, and an unknown directive is
+     * fatal rather than ignored:
+     *
+     *     sshd_config: line 14: Bad configuration option: PerSourcePenalties
+     *     sshd_config: terminating, 1 bad configuration options
+     *
+     * Measured on `windows-latest`: the daemon exited on its own config, the harness
+     * reported "no SSH fixture", and every spec that needs a seeded host failed with an
+     * empty host list. The guard is therefore asserted from both sides — present where
+     * it is needed, absent where it breaks the daemon.
+     */
+    const text = await config({ platform: 'win32' })
+    assert.doesNotMatch(
+      text,
+      /^PerSourcePenalties/m,
+      'Windows sshd refuses to start with this directive; it must not be emitted there',
+    )
+  })
+
   it('raises the pre-auth connection budget above the stock value', async () => {
     /*
      * The suite makes a probe connection per host per attempt. The stock
