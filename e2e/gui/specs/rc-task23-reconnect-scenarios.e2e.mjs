@@ -391,6 +391,36 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
       throw error
     })
 
+    /*
+     * ## A reconnected session publishes `connected` before its prompt is drawn
+     *
+     * Measured on the macOS runner: `recovered to connected but ran no command — echo
+     * rc23-after-61273 never printed`, while the same case passed on a developer
+     * machine. The keystrokes went into a shell that had not finished starting, which is
+     * the failure `establish` already guards against with a prompt wait — this case did
+     * not repeat it because on a fast machine the prompt is there by the time the state
+     * flips.
+     *
+     * Waiting on the prompt is waiting on the product's own output rather than on a
+     * pause, so a slow runner costs time instead of correctness.
+     */
+    step('wait for the recovered shell to draw a prompt')
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() =>
+            /[$#%>]\s*$/.test(String(globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '')),
+          ),
+        { timeout: 45_000, interval: 500, timeoutMsg: 'the recovered shell drew no prompt' },
+      )
+      .catch(async () => {
+        notes.push(
+          `no prompt after recovery; tail=${JSON.stringify(
+            await browser.execute(() => globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? ''),
+          )}`,
+        )
+      })
+
     step('prove the recovered session runs commands')
     const result = await runRemoteCommand(`rc23-after-${process.pid}`)
     verdicts.REAL_SESSION_RECOVERY = result.ran ? 'PASS' : 'FAIL'
