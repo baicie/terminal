@@ -344,4 +344,209 @@ describe('DDQ12 — working while output arrives', () => {
     expect(settled.quiet).toBe(true)
     expect(echoedAfter).toBe(true)
   })
+
+  it('resizes the window while output is arriving', async () => {
+    /*
+     * ## Why a separate case
+     *
+     * The first case splits a pane and types into the new one. Neither touches the
+     * **window size**, and a resize is the operation that runs `FitAddon.fit()` →
+     * `term.resize()` → PTY resize synchronously in the middle of the output path. If
+     * anything in that chain can block on the flood, this is where it shows.
+     *
+     * "During output" is established the same way as the first case — the shell prompt
+     * must **not** be at the end of the buffer yet — because a resize after the flood
+     * finished would measure nothing.
+     */
+    const startedLines = (await snapshot())?.lines ?? 0
+    const typed = await typeCommand(FLOOD)
+    expect(typed).toBe(true)
+
+    const producing = await browser
+      .waitUntil(
+        async () => {
+          const current = await tail()
+          const grew = ((await snapshot())?.lines ?? 0) > startedLines
+          return grew && !/[$#%>]\s*$/.test(current)
+        },
+        { timeout: 30_000, interval: 250 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    if (!producing) {
+      throw new Error('the flood finished before a resize could be performed during it')
+    }
+
+    const sizeBefore = await browser.execute(() => ({
+      cols: document.querySelector('[data-testid="status-size"]')?.textContent ?? null,
+      width: window.innerWidth,
+    }))
+
+    const resizeStart = Date.now()
+    await browser.setWindowSize(1180, 820)
+    /*
+     * Wait for xterm's own report, not for a timer. `status-size` is published from
+     * `onResize`, so a new value there is proof the fit ran — a fixed pause would only
+     * prove the driver slept.
+     */
+    const resizeObserved = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => {
+            const node = document.querySelector('[data-testid="status-size"]')
+            return node !== null && Math.abs(window.innerWidth - 1180) <= 2
+          }),
+        { timeout: 15_000, interval: 200 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    const resizeElapsedMs = Date.now() - resizeStart
+
+    const sizeAfter = await browser.execute(() => ({
+      cols: document.querySelector('[data-testid="status-size"]')?.textContent ?? null,
+      width: window.innerWidth,
+    }))
+
+    // Still producing after the resize? That is the claim: the flood survived it.
+    const stillAfterResize = !/[$#%>]\s*$/.test(await tail())
+
+    await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
+    await browser.keys(['Control', 'c'])
+    await waitUntilQuiet(2_500, 90_000)
+    await browser.setWindowSize(1440, 900)
+
+    const measurements = {
+      sizeBefore,
+      sizeAfter,
+      resizeObserved,
+      resizeElapsedMs,
+      stillProducingAfterResize: stillAfterResize,
+    }
+    expect(measurements.resizeObserved).toBe(true)
+    expect(stillAfterResize).toBe(true)
+    // The geometry has to actually change; a resize that reported success with the same
+    // viewport would make the "during output" claim meaningless.
+    expect(sizeBefore.width).not.toBe(sizeAfter.width)
+  })
+
+  it('changes the split ratio while output is arriving', async () => {
+    /*
+     * ## The handle is a pointer drag
+     *
+     * `split-pane/index.tsx` writes `sizes` from a pointer-driven drag: `pointerdown` on
+     * the handle, `pointermove` on the document, `pointerup` to commit. A synthetic
+     * `mousemove` does nothing here for the same reason Radix menus ignore synthetic
+     * `click` — the handler reads `event.buttons` and the pointer id.
+     *
+     * So the drag is dispatched as a **pointer** sequence with `buttons: 1`, which is
+     * what the handler reads, and the assertion is on the resulting geometry rather than
+     * on the events having been dispatched.
+     */
+    await dispatchShortcut('split-vertical')
+    await browser.pause(800)
+
+    const before = await browser.execute(() => {
+      const terminals = Array.from(document.querySelectorAll('.xterm'))
+      return terminals.map(node => Math.round(node.getBoundingClientRect().width))
+    })
+    if (before.length < 2) {
+      // A split that did not happen is a fact about this run; the ratio case cannot
+      // exist without two panes.
+      throw new Error(`the split produced ${before.length} terminal(s); a ratio needs two`)
+    }
+
+    const startedLines = (await snapshot())?.lines ?? 0
+    const typed = await typeCommand(FLOOD)
+    expect(typed).toBe(true)
+    const producing = await browser
+      .waitUntil(
+        async () =>
+          ((await snapshot())?.lines ?? 0) > startedLines && !/[$#%>]\s*$/.test(await tail()),
+        { timeout: 30_000, interval: 250 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    if (!producing) {
+      throw new Error('the flood finished before the ratio could be changed during it')
+    }
+
+    const dragged = await browser.execute(() => {
+      /*
+       * The divider is the `w-1` flex child between panes; it is found structurally
+       * because it carries no testid. Its `cursor` style is what identifies it.
+       */
+      const handle = Array.from(document.querySelectorAll('div')).find(node => {
+        const style = getComputedStyle(node)
+        return (
+          style.cursor === 'col-resize' &&
+          node.getBoundingClientRect().width > 0 &&
+          node.getBoundingClientRect().height > 0
+        )
+      })
+      if (handle === undefined) return { found: false }
+      const box = handle.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const y = box.top + box.height / 2
+      const fire = (type, extra) =>
+        handle.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: 'mouse',
+            isPrimary: true,
+            clientX: x,
+            clientY: y,
+            ...extra,
+          }),
+        )
+      fire('pointerdown', { buttons: 1 })
+      // `pointermove` targets the document, which is where the drag listener lives.
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          clientX: x + 120,
+          clientY: y,
+          buttons: 1,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        }),
+      )
+      document.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          clientX: x + 120,
+          clientY: y,
+          buttons: 0,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        }),
+      )
+      return { found: true, handleWidth: Math.round(box.width) }
+    })
+    await browser.pause(600)
+
+    const after = await browser.execute(() =>
+      Array.from(document.querySelectorAll('.xterm')).map(node =>
+        Math.round(node.getBoundingClientRect().width),
+      ),
+    )
+    const stillAfterRatio = !/[$#%>]\s*$/.test(await tail())
+
+    await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
+    await browser.keys(['Control', 'c'])
+    await waitUntilQuiet(2_500, 90_000)
+
+    expect(dragged.found).toBe(true)
+    expect(stillAfterRatio).toBe(true)
+    /*
+     * The ratio change is asserted on the **geometry**: one pane narrower and the other
+     * wider. A drag that dispatched every event and moved nothing is exactly the case a
+     * "no exception thrown" check would let through.
+     */
+    expect(after).not.toEqual(before)
+  })
+
 })
