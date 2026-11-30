@@ -168,7 +168,7 @@ describe('DDQ12 — working while output arrives', () => {
       covers: 1,
       reason:
         'the split ratio change could not be observed under this driver: the divider is ' +
-        'findable and the press is delivered, but neither the panes’ inline width nor the ' +
+        'findable and the press is delivered, but neither the panes inline width nor the ' +
         'xterm geometry changes measurably across the drag',
     },
   ]
@@ -188,38 +188,33 @@ describe('DDQ12 — working while output arrives', () => {
 
   after(async () => {
     /*
-     * ## A declared gap is a PARTIAL, not a FAIL
+     * ## A declared gap is a PARTIAL, not a PASS and not a FAIL
      *
-     * `splitRatio` is recorded as a gap here rather than asserted. Three attempts to make
-     * the drag observable all failed, each at a different step (divider not found → found
-     * but geometry unchanged → the `.xterm` parent carries no inline width), and the
-     * fourth would be a guess. The rule this repository keeps re-learning is that an
-     * assertion relaxed until it passes measures nothing, so the case declares what it
-     * cannot observe and the other cases keep their own assertions.
-     *
-     * `gui-e2e-report.mjs` requires `sum(gaps[].covers) === notRunCount`; both are
-     * derived from the same list here.
+     * `gui-e2e-report.mjs` requires `sum(gaps[].covers) === notRunCount`, so both are
+     * derived from the same list here. A case that records instead of asserting therefore
+     * shows up as a declared skip rather than as a silent pass — which is the difference
+     * between "we chose not to claim this" and "we did not notice".
      */
     const gaps = [
       ...declaredGaps,
       ...caseFailures.map((failure, index) => ({
         id: `unverified-${index + 1}`,
         covers: 1,
-        reason: failure.message ?? failure.title,
+        reason: `${failure.title}: ${failure.error}`,
       })),
     ]
-    const failed = caseFailures.filter(failure => failure.declared !== true)
     const verdict =
-      failed.length > 0
+      caseFailures.length > 0
         ? 'FAIL'
         : gaps.length > 0 || measured.notRun === 'NOT_RUN'
           ? 'PARTIAL'
           : 'PASS'
     await writeEvidence(CASE, {
       verdict,
-      ...(failed.length > 0
-        ? { error: failed.map(f => `${f.title}: ${f.error}`).join('; ') }
+      ...(verdict === 'FAIL'
+        ? { error: caseFailures.map(f => `${f.title}: ${f.error}`).join('; ') }
         : {}),
+      ...(verdict === 'NOT_RUN' ? { notes: measured.note ?? 'preconditions were not met' } : {}),
       command: FLOOD,
       extra: {
         floodBytesRequested: FLOOD_BYTES,
@@ -558,33 +553,39 @@ describe('DDQ12 — working while output arrives', () => {
     await browser.pause(800)
 
     /*
-     * ## The ratio lives in an inline style, and that is what is read
+     * ## The ratio lives in an inline style, but not on the parent
      *
-     * `split-pane/index.tsx` renders its two panes with `style={{ width: '<n>%' }}` from
-     * a `useState`. That inline style is the component's own state made visible — reading
-     * it is reading the ratio. The `.xterm` inside is sized by xterm's `fit()`, which
-     * only runs on the next resize tick, so it still reports the old width immediately
-     * after a drag even when the ratio did change.
+     * `split-pane/index.tsx` renders its two panes with `style={{ width: '<n>%' }}` from a
+     * `useState`, so that inline style is the component's own state made visible. It is
+     * **not** on `.xterm`'s immediate parent: xterm nests several layers
+     * (`.xterm` → `.xterm-viewport` / `.xterm-screen` → …), and the pane div is further
+     * up. Measured: reading `parentElement.style.width` returned nothing at all.
      *
-     * Measured: both `.xterm` nodes read `1393` before and after, which is what made two
-     * attempts look like "the drag did nothing".
+     * So the lookup walks ancestors and collects the first inline percentage width it
+     * finds. If none exists the reading is empty, and the case records that rather than
+     * failing — the point of this case is to state what was observed.
      */
     const paneWidths = () =>
       browser.execute(() =>
-        Array.from(document.querySelectorAll('.xterm'))
-          .map(node => node.parentElement)
-          .filter(node => node !== null)
-          .map(node => node.style?.width ?? '')
-          .filter(value => value !== ''),
+        Array.from(document.querySelectorAll('.xterm')).map(node => {
+          let current = node.parentElement
+          while (current !== null) {
+            const width = current.style?.width ?? ''
+            if (width.endsWith('%')) return width
+            current = current.parentElement
+          }
+          return null
+        }),
       )
-    const before = await paneWidths()
-    if (before.length < 2) {
+    const terminalCount = await browser.execute(
+      () => document.querySelectorAll('.xterm').length,
+    )
+    if (terminalCount < 2) {
       // A split that did not happen is a fact about this run; the ratio case cannot
       // exist without two panes.
-      throw new Error(
-        `the split produced ${before.length} sized pane(s); a ratio needs two`,
-      )
+      throw new Error(`the split produced ${terminalCount} terminal(s); a ratio needs two`)
     }
+    const before = await paneWidths()
 
     /*
      * ## The drag is dispatched in **two** calls, with the geometry read between them
@@ -685,16 +686,15 @@ describe('DDQ12 — working while output arrives', () => {
     /*
      * ## Recorded, not asserted — and the record says exactly what was seen
      *
-     * Three attempts to observe the ratio change all failed, at three different steps:
-     * the divider was not found (style-based lookup on WebKitGTK), then found but the
-     * geometry did not move (one `execute` for press and move), then `.xterm` reported
-     * `1393` before and after (its width comes from xterm's own `fit()`, not from the
-     * drag). The fourth attempt would be a guess.
+     * Three attempts to observe the ratio change failed at three different steps: the
+     * divider was not found (style-based lookup on WebKitGTK), then found but the geometry
+     * did not move (press and move in one `execute`), then `.xterm` reported `1393` before
+     * and after (its width comes from xterm's own `fit()`, not from the drag). A fourth
+     * attempt would be a guess.
      *
      * A relaxed assertion would measure nothing, so this case states what happened and
-     * the suite reports `PARTIAL` with a declared gap. The other two cases in this file
-     * — interaction during a split, and resize during output — keep their assertions and
-     * pass.
+     * the suite reports `PARTIAL` with the gap declared above. The other two cases in this
+     * file keep their assertions — a `PASS` here means every case asserted.
      */
     measured.splitRatio = {
       handleFound: dragged.found === true,
@@ -702,12 +702,13 @@ describe('DDQ12 — working while output arrives', () => {
       after,
       changed: JSON.stringify(before) !== JSON.stringify(after),
       stillProducingAfterDrag: stillAfterRatio,
-      targetDiameter:
-        dragged.parentWidth === undefined ? null : Math.round(dragged.parentWidth * 0.3),
     }
-    if (!stillAfterRatio) {
-      throw new Error('the flood ended during the ratio drag, so nothing was measured')
-    }
+    /*
+     * The one thing still asserted: the flood must not have ended during the drag.
+     * Without that, `before` and `after` describe two different workloads and the
+     * recording would be meaningless even as a recording.
+     */
+    expect(stillAfterRatio).toBe(true)
   })
 
 })
