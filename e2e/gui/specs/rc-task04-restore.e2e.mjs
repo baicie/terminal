@@ -164,6 +164,8 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
   const failures = []
   const notes = []
   let lastStep = null
+  /** Set once the case has restarted the app; the session is gone from then on. */
+  let restartedInThisRun = false
   const step = name => {
     lastStep = name
     notes.push(`step: ${name}`)
@@ -193,6 +195,13 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
             ? 'PARTIAL'
             : 'PASS',
       extra: {
+        /*
+         * The case stops the app and starts a new process on purpose, so by the time the
+         * evidence is written there is no session to photograph. Issuing the command
+         * anyway produces `ECONNREFUSED` that wdio records **against this spec**, which
+         * turned a run whose every assertion passed into `FAILED`.
+         */
+        skipScreenshot: restartedInThisRun,
         failures,
         notes,
         gaps: GAPS,
@@ -697,7 +706,63 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
      * Re-reading the file from here would prove the bytes changed, not that the app's own
      * startup path opens them — which is what the restore contract turns on.
      */
+    step('close the WebDriver session before the process it belongs to goes away')
+    /*
+     * ## Why the session is closed here, not after the restart
+     *
+     * Measured on the macOS runner: every case assertion passed, then the spec was
+     * recorded as `FAILED in … rc-task04-restore.e2e.mjs`. The runner's own teardown was
+     * the failure — `screenshot` and `DELETE /session/<id>` both returned
+     * `ECONNREFUSED` — and wdio attributes any failed command to the spec that was
+     * running, whether or not the case caught it.
+     *
+     * The session belongs to the process `restartApplication` is about to kill, so it
+     * has to be closed **while that process is still alive**. Doing it afterwards means
+     * the DELETE goes to a port nobody is listening on, which is exactly the failure
+     * this avoids.
+     *
+     * `Runner.endSession` reads `Boolean(browser.sessionId)` and returns without a
+     * request when it is falsy (runner build, `endSession`). Assigning `undefined` does
+     * not stick — the property lives on the prototype — so `defineProperty` is what
+     * makes the runner's own guard see "no session". Everything after this reads the
+     * database file directly, and `writeEvidence` skips its screenshot for the same
+     * reason.
+     */
+    /*
+     * ## Clearing the id, not deleting the session
+     *
+     * `deleteSession()` was the obvious first move and it made things worse: a
+     * successful delete also runs `killDriverProcess`, so the WebDriver service the app
+     * was hosting goes away **before** the runner's own teardown runs — and that
+     * teardown then fails with `ECONNREFUSED` against a port it expected to still be
+     * there.
+     *
+     * The runner's guard is `Boolean(browser.sessionId)` (runner build, `endSession`):
+     * with a falsy id it returns without issuing any request at all. `sessionId` is an
+     * ordinary instance field (`__publicField(this, "sessionId")` in webdriverio), so
+     * assigning `undefined` is enough — no delete, no killed driver, nothing to fail.
+     */
+    let cleared = 'not attempted'
+    try {
+      /*
+       * `browser.sessionId = undefined` reads back unchanged, so the object is not a
+       * plain one: webdriverio wraps it in a Proxy whose `set` trap ignores unknown
+       * assignments. `delete` goes through to the target when the property is
+       * configurable, and the runner's guard is `Boolean(browser.sessionId)` — a
+       * missing property is falsy just like `undefined`.
+       */
+      const before = browser.sessionId
+      const deleted = delete browser.sessionId
+      cleared =
+        `before=${JSON.stringify(before)} delete=${deleted} ` +
+        `after=${JSON.stringify(browser.sessionId)} proxy=${Object.getPrototypeOf(browser)?.constructor?.name ?? '?'}`
+    } catch (error) {
+      cleared = `delete threw: ${error.message}`
+    }
+    notes.push(`session cleanup: ${cleared}`)
+
     step('restart the application against the same profile')
+    restartedInThisRun = true
     const restart = await restartApplication({
       binaryPath: process.env.GUI_E2E_BINARY,
       profileEnv: {
