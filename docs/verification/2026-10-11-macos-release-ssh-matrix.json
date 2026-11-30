@@ -1,8 +1,8 @@
 {
-  "recordedAt": "2026-11-29T18:48:12.501Z",
-  "recordedDate": "2026-11-29",
+  "recordedAt": "2026-11-30T04:57:16.905Z",
+  "recordedDate": "2026-11-30",
   "kind": "tauri-release-ssh-and-shell-matrix",
-  "why": "Release artifact 1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a was built and measured by GitHub Actions run 46295069499 attempt 1 at commit 2494c9a9595948f89069087efb90ebd9a6b5f396; this records the 8-case authentication matrix the gate requires, on that artifact.",
+  "why": "Release artifact e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e was built and measured by GitHub Actions run 46354264613 attempt 1 at commit a8769d092a18ad8b2113960e3c1221f2971a64e7; this records the 8-case authentication matrix the gate requires, on that artifact.",
   "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle -- --features smoke-probe,custom-protocol && pnpm smoke:ssh-matrix --reuse-binary --release key,key-reconnect,agent,agent-reconnect,cert,cert-reconnect,jump,jump-reconnect",
   "environment": {
     "os": "macOS 26.7.2",
@@ -11,13 +11,13 @@
   },
   "revision": {
     "head": "",
-    "commit": "2494c9a",
+    "commit": "a8769d0",
     "dirtyWorktree": false
   },
   "build": {
     "command": "VITE_TERMINAL_SMOKE_BUILD=1 pnpm tauri build --no-bundle -- --features smoke-probe,custom-protocol",
     "binary": "src-tauri/target/release/terminal",
-    "sha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
+    "sha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
     "devServerRequired": false,
     "smokeInstrumented": true
   },
@@ -26,72 +26,72 @@
     "passed": 8,
     "failed": 0,
     "firstConnectionMsRange": [
-      2290,
-      3627
+      2734,
+      3531
     ],
     "cases": [
       {
         "name": "key",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2290,
-        "durationMs": 8127,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 3496,
+        "durationMs": 9411,
         "uniqueSessionCount": 10
       },
       {
         "name": "key-reconnect",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2584,
-        "durationMs": 8586,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 3531,
+        "durationMs": 11094,
         "uniqueSessionCount": 11
       },
       {
         "name": "agent",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2343,
-        "durationMs": 7972,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 2928,
+        "durationMs": 10438,
         "uniqueSessionCount": 10
       },
       {
         "name": "agent-reconnect",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2464,
-        "durationMs": 10147,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 3065,
+        "durationMs": 11048,
         "uniqueSessionCount": 11
       },
       {
         "name": "cert",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2504,
-        "durationMs": 8296,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 2892,
+        "durationMs": 9690,
         "uniqueSessionCount": 10
       },
       {
         "name": "cert-reconnect",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2455,
-        "durationMs": 8782,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 3116,
+        "durationMs": 12260,
         "uniqueSessionCount": 11
       },
       {
         "name": "jump",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 2667,
-        "durationMs": 10153,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 2734,
+        "durationMs": 10431,
         "uniqueSessionCount": 10
       },
       {
         "name": "jump-reconnect",
         "ok": true,
-        "binarySha256": "1682967b255a43389b3c0480ae05d3219619a64c0f69669a117483c9f56d673a",
-        "firstConnectionMs": 3627,
-        "durationMs": 10370,
+        "binarySha256": "e1ead10bb0138574a5ad583219cfb220083148c46329559ad1d9fdb5d9dfe16e",
+        "firstConnectionMs": 3144,
+        "durationMs": 12168,
         "uniqueSessionCount": 11
       }
     ]
@@ -104,12 +104,12 @@
   ],
   "provenance": {
     "source": "github-actions",
-    "runId": "46295069499",
+    "runId": "46354264613",
     "runAttempt": "1",
     "workflow": "Real-machine terminal matrix",
     "job": "macos-ssh-matrix",
-    "commit": "2494c9a9595948f89069087efb90ebd9a6b5f396",
-    "fingerprint": "a11163b4418e1a7233c36a96ac8304e7b71006390289044328011e01d87bfb41",
+    "commit": "a8769d092a18ad8b2113960e3c1221f2971a64e7",
+    "fingerprint": "cf2a306a0ea023d55ac6ddd1e4f95f5b6fbbfe7fffe154f9009386fd20efc590",
     "runner": {
       "os": "macOS",
       "arch": "ARM64"
