@@ -404,6 +404,7 @@ describe('DDQ12 — working while output arrives', () => {
      * `splitTab()` adds a tab, and a run where the shortcut did nothing would make (1)
      * meaningless — it would be a single-pane run reported as a two-pane one.
      */
+    console.log(`[ddq12] split measurements: ${JSON.stringify(measured.split)}`)
     expect(measured.outputStillArriving).toBe(true)
     expect(measured.split.happened).toBe(true)
     expect(settled.quiet).toBe(true)
@@ -503,6 +504,18 @@ describe('DDQ12 — working while output arrives', () => {
       resizeElapsedMs,
       stillProducingAfterResize: stillAfterResize,
     }
+    /*
+     * ## Record the numbers before asserting on them
+     *
+     * Measured on `ubuntu` runners twice: the two assertions below came back `false`
+     * with `Expected: true / Received: false` and nothing else — the widths that would
+     * say *why* (a window manager that ignored the request, a viewport that moved by
+     * one pixel, a terminal that reported no size at all) only existed inside the
+     * evidence file, which is unreadable from the run log a CI reader actually looks at.
+     *
+     * One line here turns the next failure into a measurement instead of a guess.
+     */
+    console.log(`[ddq12] resize measurements: ${JSON.stringify(measurements)}`)
     expect(measurements.resizeObserved).toBe(true)
     expect(stillAfterResize).toBe(true)
     // The geometry has to actually change; a resize that reported success with the same
