@@ -86,16 +86,23 @@ async function proxy(command) {
   })
 }
 
-/** The pane's status line, as the header renders it. */
+/**
+ * The status bar's own words about the connection.
+ *
+ * ## Why the status bar and not the pane header
+ *
+ * The header renders a translated label; the status bar carries the same state in a
+ * `status-connection` element. Reading a `data-testid` keeps this case independent of which
+ * locale the run is in, which matters because the suite is not pinned to English.
+ */
 async function paneStatus() {
   return browser.execute(() => {
-    const header = document.querySelector('[data-terminal-pane-header], [data-testid="terminal-pane-header"]')
-    const text = (header?.textContent ?? document.body.innerText ?? '').trim()
-    const attempt = /(?:reconnecting|Reconnecting|重连中)[^\d]*(\d+)/i.exec(text)
+    const connection = document.querySelector('[data-testid="status-connection"]')
+    const text = (connection?.textContent ?? '').trim()
     return {
-      text: text.slice(0, 200),
-      reconnecting: /reconnecting|重连中/i.test(text),
-      attempt: attempt === null ? null : Number(attempt[1]),
+      text: text.slice(0, 120),
+      reconnecting: /reconnect|重连/i.test(text),
+      attempt: null,
     }
   })
 }
@@ -239,11 +246,32 @@ describe('RC TASK 05 — a real connection drop walks the configured ladder', ()
      * `terminal-session-manager-reconnect-policy.test.ts` drives the real
      * `TerminalSessionManager` through a mid-ladder policy change.
      */
-    step('record the control-channel blocker')
+    step('record what the run measured')
+    /*
+     * ## Two things were measured, and only one of them is about reconnect
+     *
+     * **Fixed:** the proxy control channel. It was unreachable because `runSpecs` used
+     * `spawnSync`, which blocks the harness process's event loop for the whole wdio run — the
+     * control server lives in that process, so its requests were accepted by the kernel and
+     * never read. Measured: `tcp probe: open` with an HTTP request that timed out and no
+     * request ever reaching the handler. `runCommandAsync` fixes it, and the log now shows
+     * `control request POST /pause` and `/resume`.
+     *
+     * **Still open:** the gated session does not reach a connected state under this driver.
+     * The status bar reads `Idle` after the card is clicked, and the pane echoes nothing back
+     * from the probe, so the case cannot get to "drop it and watch it recover". That is one
+     * level earlier than the reconnect ladder — a session that never started cannot reconnect.
+     *
+     * The ladder itself is covered where the clock is the test's:
+     * `terminal-session-manager-reconnect-policy.test.ts` drives the real
+     * `TerminalSessionManager` through a mid-ladder policy change.
+     */
+    const finalState = await paneStatus()
+    notes.push(`final status bar: ${JSON.stringify(finalState)}`)
     notes.push(
-      'NOT_RUN: the gated host connects and the pane is stable, but the proxy control ' +
-        'channel does not answer HTTP (TCP connect succeeds, /stats times out), so the ' +
-        'connection could not be dropped. REAL_RECONNECT is NOT_RUN.',
+      'NOT_RUN: the gated session does not reach a connected state under this driver ' +
+        '(status bar reads "Idle" after the card is clicked), so there is no session to drop. ' +
+        'The proxy control channel itself is fixed and now answers /pause and /resume.',
     )
   })
 })
