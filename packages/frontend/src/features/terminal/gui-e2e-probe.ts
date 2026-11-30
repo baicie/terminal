@@ -1,3 +1,5 @@
+import { selectActiveTerminal } from './gui-e2e-probe-active-terminal'
+
 /**
  * Read-only terminal probe for native GUI E2E.
  *
@@ -45,6 +47,7 @@
  * marker behind the same condition is what makes "absent from the product"
  * checkable by grepping the bundle.
  */
+
 const GUI_E2E_PROBE_MARKER = 'terminal-gui-e2e-probe'
 
 interface ProbeTerminal {
@@ -107,11 +110,7 @@ export function isGuiE2EEnabled(): boolean {
  * Returns a disposer so the caller can remove it on unmount — a lingering global
  * after the terminal is gone would report stale numbers.
  */
-export function installGuiE2EProbe(
-  terminal: ProbeTerminal,
-  /** The terminal's DOM node; xterm exposes none on its own type. */
-  element?: Element,
-): () => void {
+export function installGuiE2EProbe(terminal: ProbeTerminal): () => void {
   if (typeof window === 'undefined') return () => undefined
   if (!isGuiE2EEnabled()) return () => undefined
 
@@ -140,29 +139,23 @@ export function installGuiE2EProbe(
     .__terminalGuiE2EProbes ?? []
   ;(target as unknown as { __terminalGuiE2EProbes?: ProbeTerminal[] }).__terminalGuiE2EProbes =
     registry
-  if (element !== undefined) {
-    ;(terminal as unknown as { element?: Element }).element = element
-  }
+  /*
+   * ## `term.element` is a read-only getter — assigning to it throws
+   *
+   * Measured: `TypeError: Attempted to assign to readonly property.` from inside
+   * `installGuiE2EProbe`, which left `__terminalGuiE2EProbes` at 0. Every case that needs
+   * the probe then reported "the frontend was built without VITE_TERMINAL_GUI_E2E=1" — a
+   * claim about the build flag that was simply false, and one that sent this
+   * investigation after the bundler for two rounds.
+   *
+   * Nothing is assigned and no element argument is taken: xterm sets `element` in
+   * `open()`, which runs before this installs, and `selectActiveTerminal` reads that
+   * getter. The second parameter existed for a caller that never arrived.
+   */
   registry.push(terminal)
 
-  /** Newest registered terminal outside an `.invisible` ancestor; falls back to newest. */
-  const activeTerminal = (): ProbeTerminal => {
-    // `.xterm` nodes appear in mount order = registry order, so position pairs them.
-    // (Passing an element through the installer was measured to stop it installing.)
-    const nodes = Array.from(document.querySelectorAll('.xterm'))
-    if (nodes.length === registry.length) {
-      for (let index = registry.length - 1; index >= 0; index -= 1) {
-        if (nodes[index].closest('.invisible') === null) return registry[index]
-      }
-    }
-    for (let index = registry.length - 1; index >= 0; index -= 1) {
-      const candidate = registry[index]
-      const node = candidate.element
-      if (!node || typeof node.closest !== 'function') continue
-      if (node.closest('.invisible') === null) return candidate
-    }
-    return registry[registry.length - 1] ?? terminal
-  }
+  const activeTerminal = (): ProbeTerminal =>
+    selectActiveTerminal(registry, terminal) as ProbeTerminal
 
   target.__terminalGuiE2E = {
     marker: GUI_E2E_PROBE_MARKER,

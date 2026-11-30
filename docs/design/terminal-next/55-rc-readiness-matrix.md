@@ -231,32 +231,78 @@ manifest 落盘、checksum 校验通过。
 | `PERSISTENCE` | PASS | 同上，读的是文件不是页面 |
 | `RESTART_PERSISTENCE` | PASS | GUI spec 重新访问显示已存值 |
 | `LIVE_POLICY_APPLICATION` | PASS | 单元层驱动真实 `TerminalSessionManager`，含 ladder 逐级重读 |
-| `REAL_RECONNECT` | **NOT_RUN** | 见 §6.2 —— gated host 能连上，但代理控制通道不应答 HTTP |
-| `RESET_TO_DEFAULT` | **NOT_RUN** | 见下 |
+| `REAL_RECONNECT` | **NOT_RUN** | 见 §6.2 —— 会话报告 `connected`，但**可见终端始终空白** |
+| `RESET_TO_DEFAULT` | **NOT_RUN** | 控件已实现并单测（PR #206），真机未点过 |
 
-### 6.2 `REAL_RECONNECT`：连接与稳定态真跑通，断连卡在控制通道（PR #199）
+### 6.2 `REAL_RECONNECT`：五层逐层剥开，最后停在「终端没有内容」
 
-真实 GUI spec（`rc-task05-reconnect.e2e.mjs`）跑到的部分：
+每一层都由真机测量推翻上一层假设，没有一层是猜的。
 
-- gated host 卡片被点击，会话建立
-- 面板显示 `E2E Gated · <user>@127.0.0.1:<port>`，无重连状态
+| 层 | 观察 | 根因 | 处理 |
+| --- | --- | --- | --- |
+| 1 | 控制端口 TCP 通、HTTP 超时 | `runSpecs` 用 `spawnSync`，阻塞了持有控制服务器的事件循环 | ✅ PR #202（`3b976cd3`） |
+| 2 | 点卡片后会话不建立 | `trustHostKey` 按 key 判重；gated 行走代理端口，从未被信任 | ✅ PR #203（`b3c59f04`） |
+| 3 | 「等待连接」立即返回 | `!reconnecting && text.length > 0` 对 `Idle` 恒真 | ✅ 改读 `tab-connection-<state>` |
+| 4 | 按键报 "did not become interactable" | `$('.xterm-helper-textarea')` 取 DOM 第一个 = 隐藏的 local 标签 | ✅ 按可见性选 |
+| 5 | 找不到命令输出行 | probe 安装时从未拿到 `element`，fallback 返回最新注册的终端 | ✅ PR（`cf8419c1`） |
 
-卡住的部分与**重连无关**——是代理的控制通道：
+第 5 层修好后仍失败，而最小实验给出了更基础的事实：
 
-| 检查 | 结果 |
-| --- | --- |
-| 代理启动并打印 `control on 127.0.0.1:<port>` | ✅ |
-| 对控制端口做裸 TCP 连接 | ✅ `open` |
-| 对它发 HTTP `/stats` | ❌ 无响应，超时 |
+```json
+index 0  hidden=true   domText="[user]@[host] … % "   ← 本地 shell，有提示符
+index 1  hidden=false  domText=""                      ← 可见的 SSH 终端，完全空白
+```
 
-端口在监听、请求不被应答。这一轮区分不出是控制处理器在自身回调上阻塞
-还是 worker 的 HTTP 客户端，而两种情况的修法不同——所以记录而不是猜。
+连接后 3 秒、聚焦后、点击后、打字后，**可见终端在四个采样点上都是空字符串**：没有
+提示符、没有 banner、没有任何字节。
 
-`fetch` 在这个 worker 里同样不返回，所以不是客户端选型的问题。
+### 6.3 这不是脚手架问题：Rust 侧输出通路验证正常
 
-阶梯本身在时钟由测试掌控的地方覆盖：`terminal-session-manager-reconnect-policy.test.ts`
-驱动真实 `TerminalSessionManager`，含 mid-ladder 策略变更。
+同一台机器上跑 `node scripts/run-terminal-smoke.mjs --reconnect`（真实 sshd，CLI 层）：
 
+```
+terminal smoke output ACK progress acknowledged_bytes=8389665 outstanding_bytes=0
+terminal smoke finalized ok=true stage=complete
+```
+
+8.39 MB 经真实 SSH 输出并被完整确认。**Rust 的 SSH 会话与输出通路是好的**，问题在
+前端把字节送到 xterm 这一段，或者在于会话状态先于 shell 数据被标成 `connected`。
+
+### 6.3.1 GUI probe 曾因给只读属性赋值而从不安装
+
+三平台 CI 在 `e2e-01` / `e2e-05` / `e2e-09` 同时报：
+
+    the read-only GUI E2E probe is absent — the frontend was built without
+    VITE_TERMINAL_GUI_E2E=1
+
+**那句话是假的。** 构建旗标一直正确。加上运行时记录后才看到真相：
+
+```json
+{"importError":"TypeError: Attempted to assign to readonly property.",
+ "installCalls":1, "probe":"undefined", "probes":0}
+```
+
+`installGuiE2EProbe` 被调用后立即崩溃：`term.element` 在 xterm 里是只读 getter，赋值
+抛 TypeError。异常发生在 `registry.push` 之前，而调用点的 promise **没有 `.catch`**
+—— 失败无声无息，spec 只能猜「构建旗标没传」。
+
+修复：不赋值（xterm 在 `open()` 里已经设好），并给那个 promise 补 `.catch`。
+
+**教训**：一个静默失败的动态 import 会让下游所有诊断都指向错误方向。这里为此绕了两轮
+—— 先怀疑 import 位置，再怀疑 chunk 内容，都是因为拿不到运行时的错误。
+
+### 6.4 边界
+
+- `PROXY_CONTROL` = PASS（控制通道已修，`/pause`、`/resume` 都有应答）
+- `REAL_TRANSPORT_DROP` / `RECONNECT_STATE_TRANSITION` / `RETRY_COUNT` /
+  `LIVE_POLICY_UPDATE` / `REAL_SESSION_RECOVERY` / `RETRY_EXHAUSTION` = **NOT_RUN**
+  —— 没有内容的终端没有「断连后恢复」可言
+- 阶梯本身仍在时钟由测试掌控的地方覆盖：
+  `terminal-session-manager-reconnect-policy.test.ts`
+
+**下一位接手者该从这里开始**：`connected` 状态发布时，xterm 是否已经订阅了该 session
+的输出；如果没有，这既解释空白终端，也解释为什么 `e2e-06`（SFTP 传输）能通过 —— 它
+不读终端缓冲区。
 ### 6.1 清空字段：四种驱动方式全部失败，如实记录
 
 | 方式 | 结果 |
@@ -355,6 +401,10 @@ manifest 落盘、checksum 校验通过。
 CORE_FEATURE_IMPLEMENTATION   = PASS
 INTERNAL_QA_READY             = YES
 NATIVE_GUI_ACCEPTANCE         = PARTIAL
+REAL_RECONNECT                = NOT_RUN   （五层已剥到「终端无内容」，见 §6.2）
+RESTORE_FROM_USER_BACKUP      = NOT_RUN
+RESET_TO_DEFAULT              = NOT_RUN   （控件与单测就绪，真机未点）
+PRODUCTION_ARTIFACT_SAFETY    = PARTIAL
 HEADLESS_SSH_STABILITY        = PASS
 GUI_RESOURCE_STABILITY        = PASS
 WINDOWS_INSTALL_UPGRADE       = NOT_RUN   （阻塞公开发行）
@@ -406,7 +456,8 @@ TASK 10.2 的必要条件逐条对照：
 
 | 风险 | 说明 |
 | --- | --- |
-| `RESET_TO_DEFAULT` 未定位 | 四种驱动方式全失败而 jsdom 全过，属 renderer 差异，未找到根因 |
+| `RESET_TO_DEFAULT` 未定位 | 多种驱动方式在真实 WebView 上失败而 jsdom 全过，属 renderer 差异；控件已实现，真机未验证 |
+| `REAL_RECONNECT` 终端空白 | 会话报 `connected`，可见终端 `domText` 恒为空；Rust 侧 SSH 输出通路验证正常（8.39 MB ACK 完成），问题在字节送不到 xterm |
 | evidence 已重采 | run `46266359538` 三平台 success，门禁 passed —— TASK 01 的修复被真实矩阵证实 |
 | TASK 02.3/02.4 未做 | 没有 build manifest 与 preflight，reuse-binary 仍可能复用错模式的产物 |
 | `remove_sidecars` 是纵深防御 | 真正的机制是 `checkpoint`；注释已写明，但读者容易误以为它是主防线 |
