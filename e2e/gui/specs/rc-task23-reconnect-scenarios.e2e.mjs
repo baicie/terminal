@@ -86,28 +86,30 @@ async function waitForState(state, timeout, label) {
 
 }
 
-/** Click the tab's close control — a sibling `button[aria-label]`, not a descendant. */
-const CLOSE_LABEL = /^(close|关闭|fermer)\b/i
-
+/**
+ * Click the tab's close control.
+ *
+ * ## Why `data-testid` and not the label
+ *
+ * The close control sits **beside** the tab button, not inside it. Its only identity
+ * used to be `aria-label`, which embeds the tab's display name — and that name belongs
+ * to the remote shell, which rewrites it through OSC 0/2 while the user works.
+ * `scripts/gui-spec-tab-identity.test.mjs` forbids selecting a tab by that string, and
+ * it cannot distinguish "found the close button" from "found the tab" because both read
+ * `aria-label` in a comparison.
+ *
+ * The product now carries `data-testid="tab-close"` next to the same `data-tab-type`
+ * the tab uses, so this selection is on the structural vocabulary rather than on a
+ * name the far end owns.
+ */
 async function clickTabClose(tab) {
-  return browser.execute(
-    (node, pattern) => {
-      if (node === undefined || node === null) return { ok: false, reason: 'no tab' }
-      const candidates = Array.from(
-        node.parentElement?.querySelectorAll('button[aria-label]') ?? [],
-      )
-      const close = candidates.find(button =>
-        new RegExp(pattern, 'i').test(button.getAttribute('aria-label') ?? ''),
-      )
-      if (close === undefined) {
-        return { ok: false, reason: 'no close control', labels: candidates.map(b => b.getAttribute('aria-label')) }
-      }
-      close.click()
-      return { ok: true }
-    },
-    tab,
-    CLOSE_LABEL.source,
-  )
+  return browser.execute(node => {
+    if (node === undefined || node === null) return { ok: false, reason: 'no tab' }
+    const close = node.parentElement?.querySelector('[data-testid="tab-close"]')
+    if (!(close instanceof HTMLElement)) return { ok: false, reason: 'no close control' }
+    close.click()
+    return { ok: true }
+  }, tab)
 }
 
 async function closeRemoteTabs(notes) {

@@ -556,6 +556,13 @@ jobs:
             exit 0
           }
           if ($json.status -eq 'FAIL') { throw 'the Windows upgrade failed' }
+          # A NOT_RUN that is **not** the shared-profile refusal means the adapter gave
+          # up for a reason this job has no account of. The harness exits 0 for NOT_RUN
+          # (the evidence contract owns that status), so without this line the job would
+          # report success for a run that did nothing and could not say why.
+          if ($json.status -eq 'NOT_RUN') {
+            throw "the Windows adapter returned NOT_RUN without an isolation refusal: $($json.status)"
+          }
       - name: Upload Windows upgrade evidence
         if: always()
         uses: actions/upload-artifact@v4

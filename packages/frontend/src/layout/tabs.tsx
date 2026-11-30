@@ -84,6 +84,18 @@ const MenuTabs: React.FC = () => {
         const canMoveRight = groupEnd < tabs.length - 1
         const canSplit = !split && tab.type !== 'serial'
 
+        /*
+         * The wrapper holds two siblings: the tab button (`role="tab"`,
+         * `data-tab-type`) and the close control. The close control used to be
+         * addressable only through its `aria-label`, which embeds the tab's display
+         * name — a string the **remote shell** owns, since OSC 0/2 rewrites it while
+         * the user works. A spec matching on that selects by the one unstable thing,
+         * which is what `scripts/gui-spec-tab-identity.test.mjs` forbids; the guard
+         * cannot tell it apart from selecting the tab itself, because both read
+         * `aria-label` in a comparison. `data-testid="tab-close"` plus the same
+         * `data-tab-type` the tab carries is what makes the control addressable
+         * without the name.
+         */
         return (
           <div
             key={tab.id}
@@ -183,6 +195,8 @@ const MenuTabs: React.FC = () => {
               aria-label={t('tabs.closeNamed', { name: displayLabel })}
               onClick={() => removeTab(tab.id)}
               data-tauri-drag-region="false"
+              data-testid="tab-close"
+              data-tab-type={tab.type}
             >
               <X />
             </Button>
