@@ -16,6 +16,7 @@
 // The second group is the one that would have caught it.
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import {
@@ -124,5 +125,35 @@ describe('RC TASK 02 — a test build can never be mistaken for a shipping one',
   it('rejects a mode it does not know, naming the accepted ones', () => {
     assert.throws(() => assertBuildMode('release'), /expected one of production/)
     assert.throws(() => buildArguments({ mode: 'smoke' }), /unknown build mode/)
+  })
+})
+
+describe('RC TASK 02.3 — the build entry point pins its working directory', () => {
+  it('spawns from the repository root, not the caller directory', () => {
+    /*
+     * Measured: invoked from `packages/frontend`, the wrapper ran that package's `build`
+     * script and failed with "node_modules missing" — `pnpm tauri build` never started, and
+     * the reported failure named the wrong thing. A command whose contract is "build this
+     * repository" has to say where the repository is.
+     */
+    const entry = readFileSync(new URL('./build-tauri.mjs', import.meta.url), 'utf8')
+    assert.match(entry, /cwd: root,/, 'the spawn must pin cwd to the repository root')
+    assert.match(
+      entry,
+      /const root = path\.resolve\(import\.meta\.dirname, '\.\.'\)/,
+      'the root must be derived from the script location, not from process.cwd()',
+    )
+  })
+
+  it('writes a build manifest only after a successful build', () => {
+    /*
+     * A manifest written before the build describes an intention. Its value is that its
+     * fields were read back from an artifact, so it must not exist when there is none.
+     */
+    const entry = readFileSync(new URL('./build-tauri.mjs', import.meta.url), 'utf8')
+    const manifestWrite = entry.indexOf('writeFileSync(manifestPath')
+    assert.ok(manifestWrite > 0, 'the entry point must write a manifest')
+    const guard = entry.lastIndexOf('if (process.exitCode === 0)', manifestWrite)
+    assert.ok(guard > 0, 'the manifest write must be behind a success check')
   })
 })
