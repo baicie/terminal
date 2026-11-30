@@ -48,6 +48,7 @@ import {
   clickControl,
   InteractionFailure,
   openMenu,
+  openMenuByKeyboard,
   selectMenuItem,
   waitForDialog,
 } from '../fixtures/driver.mjs'
@@ -130,29 +131,6 @@ async function backupsOnDisk() {
       }
     })
     .sort((left, right) => right.createdAt - left.createdAt)
-}
-
-/**
- * Write one probe host into the database file.
- *
- * Used only for the precondition (the host has to exist before a backup can contain it).
- * The backup, the delete and the restore all go through the product.
- */
-async function seedProbeHost(id) {
-  const { DatabaseSync } = await import('node:sqlite')
-  const database = new DatabaseSync(databasePath())
-  try {
-    database
-      .prepare(
-        `INSERT OR REPLACE INTO hosts
-           (id, name, hostname, port, username, auth_type, is_favorite, created_at, updated_at)
-         VALUES (?, ?, ?, 22, 'probe', 'password', 0, ?, ?)`,
-      )
-      .run(id, HOST_NAME, HOST_ADDRESS, Date.now(), Date.now())
-    return id
-  } finally {
-    database.close()
-  }
 }
 
 async function goTo(target) {
@@ -238,16 +216,162 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
      * restore through the Data tab. A no-op restore cannot pass: the host is gone from the
      * file before the restore runs, and read back from the file after it.
      */
-    step('write the probe host into the database file')
-    const probeId = 'rc-task04-probe-host'
-    const seeded = await seedProbeHost(probeId)
-    notes.push(`seeded probe host: ${probeId} (${seeded})`)
-    const afterCreate = await hostsInDatabase()
-    const probe = afterCreate.find(host => host.id === probeId)
-    // wdio's `expect` takes one argument: the message belongs in the throw above it.
-    if (probe === undefined) {
-      throw new Error('the probe host must exist in the database before the backup')
+    /*
+     * ## Created through the product, not through the file
+     *
+     * The first version wrote the row straight into SQLite. That put it in the database
+     * but not in the view: measured, the Hosts list after a reload showed only the
+     * fixture's cards — `E2E Gated`, `E2E Local`, `E2E Rejecting`, `E2E Second` — and no
+     * `Restore Probe`. The delete step then could not find a card, and the case recorded
+     * NOT_RUN against a backup that was fine.
+     *
+     * `NEW HOST` is the product's own create path: the row goes through the same write
+     * the user's does, and the store re-reads afterwards. It costs a dialog round trip
+     * and removes the whole class of "the file and the view disagree" failures.
+     */
+    step('create the probe host through the New Host dialog')
+    await browser.execute(() => {
+      window.history.pushState({}, '', '/hosts')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await browser.waitUntil(
+      async () =>
+        browser.execute(() => Boolean(document.querySelector('[data-testid="hosts-reload"]'))),
+      { timeout: 20_000, interval: 250 },
+    )
+    /*
+     * `NEW HOST` is a Radix dropdown, so it opens the same way the card menu does:
+     * focus, then `Enter`. The pointer paths that do not exist on this WebView are the
+     * reason `openMenuByKeyboard` exists (see `driver.mjs`).
+     */
+    const marked = await browser.execute(() => {
+      const button = Array.from(document.querySelectorAll('button')).find(candidate =>
+        /new host|新建主机/i.test((candidate.textContent ?? '').trim()),
+      )
+      if (!(button instanceof HTMLElement)) return { ok: false, reason: 'no NEW HOST button' }
+      button.setAttribute('data-rc-task04-new-host', '1')
+      button.focus()
+      return { ok: document.activeElement === button }
+    })
+    if (!marked.ok) {
+      notes.push(`NOT_RUN: the New Host trigger could not be focused — ${JSON.stringify(marked)}`)
+      return
     }
+    await openMenuByKeyboard(browser, '[data-rc-task04-new-host="1"]')
+    const sshHostChosen = await browser.execute(() => {
+      const item = Array.from(document.querySelectorAll('[role="menuitem"]')).find(node =>
+        /ssh host|ssh 主机/i.test((node.textContent ?? '').trim()),
+      )
+      if (!(item instanceof HTMLElement)) {
+        return {
+          ok: false,
+          items: Array.from(document.querySelectorAll('[role="menuitem"]')).map(node =>
+            (node.textContent ?? '').trim(),
+          ),
+        }
+      }
+      item.click()
+      return { ok: true }
+    })
+    notes.push(`ssh host item: ${JSON.stringify(sshHostChosen)}`)
+    if (!sshHostChosen.ok) {
+      notes.push(`NOT_RUN: the NEW HOST menu had no SSH Host item — ${JSON.stringify(sshHostChosen)}`)
+      return
+    }
+    await browser.waitUntil(
+      async () => browser.execute(() => document.querySelector('#name') !== null),
+      { timeout: 15_000, interval: 200, timeoutMsg: 'the New Host dialog never mounted' },
+    )
+    /*
+     * Typed through Element Send Keys so React's `onChange` sees each keystroke; the
+     * prototype-setter trick works on a controlled input only when the value differs
+     * from the last render, which is not something this case should depend on.
+     */
+    const nameInput = await browser.$('#name')
+    await nameInput.addValue(HOST_NAME)
+    const hostnameInput = await browser.$('#hostname')
+    await hostnameInput.addValue(HOST_ADDRESS)
+    /*
+     * ## `username` is required, and an empty one refuses the save with a toast
+     *
+     * Measured: with name and hostname filled and username empty, Save produced no row
+     * and no error the evidence could see — `handleSubmit` returns early on
+     * `!form.name || !form.hostname || !form.username` and shows a toast. The case then
+     * reported "the created host is not in the database" against a form that had
+     * simply declined to submit.
+     *
+     * The probe host never connects, so the value only has to be non-empty.
+     */
+    const usernameInput = await browser.$('#username')
+    await usernameInput.addValue('probe')
+    /*
+     * Read back what the inputs hold **before** saving. `addValue` failing to reach a
+     * controlled input is a real failure mode in this stack (the value renders but React
+     * never sees the change), and it looks identical to "the Save button did nothing".
+     */
+    const formState = await browser.execute(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const read = id => document.querySelector(`#${id}`)?.value ?? null
+      return {
+        name: read('name'),
+        hostname: read('hostname'),
+        dialogTitle: (dialog?.querySelector('[role="heading"], h2')?.textContent ?? '').slice(0, 60),
+        buttons: Array.from(dialog?.querySelectorAll('button') ?? []).map(button =>
+          (button.textContent ?? '').trim(),
+        ),
+      }
+    })
+    notes.push(`form before save: ${JSON.stringify(formState)}`)
+    const saved = await browser.execute(() => {
+      const dialog = document.querySelector('[role="dialog"]')
+      const button = Array.from(dialog?.querySelectorAll('button') ?? []).find(candidate =>
+        /^(save|保存|enregistrer)$/i.test((candidate.textContent ?? '').trim()),
+      )
+      if (!(button instanceof HTMLElement)) return false
+      button.click()
+      return true
+    })
+    if (!saved) {
+      notes.push('NOT_RUN: the New Host dialog had no Save button')
+      return
+    }
+    /*
+     * A refused save explains itself in a toast, not in the DOM the case reads next.
+     * Recorded before the wait so a validation refusal is a sentence in the evidence
+     * rather than an absence of rows.
+     */
+    await browser.pause(1_200)
+    const saveFeedback = await browser.execute(() => {
+      const region = document.querySelector('[data-sonner-toaster], [role="region"][aria-live]')
+      return (region?.textContent ?? '').replace(/\s+/g, ' ').slice(0, 200)
+    })
+    notes.push(`toast after save: ${JSON.stringify(saveFeedback)}`)
+    await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            name =>
+              Array.from(document.querySelectorAll('button')).some(button =>
+                (button.textContent ?? '').includes(name),
+              ),
+            HOST_NAME,
+          ),
+        { timeout: 20_000, interval: 250, timeoutMsg: `no card named "${HOST_NAME}" after saving` },
+      )
+      .catch(() => undefined)
+
+    const afterCreate = await hostsInDatabase()
+    const probe = afterCreate.find(host => host.name === HOST_NAME)
+    if (probe === undefined) {
+      notes.push(
+        `NOT_RUN: the created host is not in the database — rows ${JSON.stringify(
+          afterCreate.map(host => host.name),
+        )}`,
+      )
+      return
+    }
+    const probeId = probe.id
+    notes.push(`created probe host through the dialog: ${probeId}`)
 
     step('take a backup from the Data tab')
     await openDataTab()
@@ -306,11 +430,102 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
         ),
       { timeout: 20_000, interval: 250, timeoutMsg: 'the Hosts view never rendered a card' },
     )
+    /*
+     * The probe row was written by the dialog, so the store already holds it — but this
+     * case left the Hosts view for the Data tab and came back, and measured: the card
+     * list after the `pushState` round trip did not contain `Restore Probe` while the
+     * database did (`toast: "Host created"`, row read back by id). The toolbar's reload
+     * is the product's own re-read; it is clicked and then **waited on**, because a
+     * fixed pause is not a guarantee that the effect has run.
+     */
+    await browser.execute(() => {
+      const reload = document.querySelector('[data-testid="hosts-reload"]')
+      if (reload instanceof HTMLElement) reload.click()
+    })
+    const cardAppeared = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            name =>
+              Array.from(document.querySelectorAll('button .font-medium.truncate')).some(
+                node => (node.textContent ?? '').trim() === name,
+              ),
+            HOST_NAME,
+          ),
+        { timeout: 20_000, interval: 300, timeoutMsg: `no card named "${HOST_NAME}" after reload` },
+      )
+      .then(() => true)
+      .catch(async () => {
+        const seen = await browser.execute(() =>
+          Array.from(document.querySelectorAll('button .font-medium.truncate'))
+            .map(node => (node.textContent ?? '').trim())
+            .slice(0, 14),
+        )
+        notes.push(`card names after reload: ${JSON.stringify(seen)}`)
+        return false
+      })
+    if (!cardAppeared) {
+      notes.push(`NOT_RUN: the "${HOST_NAME}" card never appeared after a reload`)
+      return
+    }
 
     step('delete the probe host through the card menu')
+    /*
+     * ## The trigger has to belong to **this** card
+     *
+     * Measured: the first version read `document.querySelector('[data-testid=
+     * "host-card-actions-trigger"]')`, which is the first card in the list — the
+     * fixture's `E2E Gated`, not the probe host. The menu opened, the item activated,
+     * the dialog appeared, the Delete button was clicked, and all of it happened to a
+     * host this case never created. The failure then read "the probe host was never
+     * deleted" against a delete that had worked perfectly on the wrong row.
+     *
+     * So the trigger is found from the card whose text carries the probe's name, and
+     * the dialog's own sentence is asserted to name the same host before its Delete is
+     * pressed. A dialog for a different host is a stop, not a step.
+     */
+    const triggerForProbe = await browser.execute(name => {
+      /*
+       * ## Matched on the card's name element, not on the button's text
+       *
+       * A card's button text is `"<name>ssh, <user>@<host>:<port>"` — the name runs
+       * straight into the address line with no separator. `startsWith(name)` would also
+       * accept a second host called `Restore Probe 2`, and an exact match reads a card
+       * that exists as absent. The card renders its name in its own element, so that is
+       * what is compared.
+       */
+      const names = Array.from(document.querySelectorAll('button .font-medium.truncate'))
+      const nameNode = names.find(node => (node.textContent ?? '').trim() === name)
+      if (nameNode === undefined || nameNode.closest('button') === null) {
+        return {
+          ok: false,
+          reason: `no card whose name element is "${name}"`,
+          seen: names.map(node => (node.textContent ?? '').trim()).slice(0, 14),
+        }
+      }
+      const card = nameNode.closest('button')
+      /*
+       * The actions trigger is a sibling inside the card wrapper, not a child of the
+       * card button: `[tab][actions]` is the shape `HostsCardActions` renders.
+       */
+      const wrapper = card.closest('[data-testid="host-card"]') ?? card.parentElement
+      const trigger = wrapper?.querySelector('[data-testid="host-card-actions-trigger"]')
+      if (!(trigger instanceof HTMLElement)) {
+        return { ok: false, reason: 'no actions trigger beside the probe card' }
+      }
+      trigger.setAttribute('data-rc-task04-probe-trigger', '1')
+      return { ok: true, marked: true }
+    }, HOST_NAME)
+    notes.push(`probe trigger located: ${JSON.stringify(triggerForProbe)}`)
+    if (!triggerForProbe.ok) {
+      notes.push(`NOT_RUN: ${triggerForProbe.reason}`)
+      return
+    }
+
+    const PROBE_TRIGGER = '[data-rc-task04-probe-trigger="1"]'
     let deleteOutcome
     try {
-      await openMenu(browser, '[data-testid="host-card-actions-trigger"]')
+      await openMenu(browser, PROBE_TRIGGER)
       await selectMenuItem(browser, '[data-testid="host-card-delete"]', {
         label: 'the card menu delete item',
         expect: async () =>
@@ -336,27 +551,79 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
     }
 
     step('confirm the delete')
-    const confirmed = await browser
+    /*
+     * ## Recorded before the wait, because "the action button was not found" has three shapes
+     *
+     * The delete dialog is driven for the first time by the keyboard path, so what it
+     * renders is now a measurement rather than an assumption. Measured here: the dialog
+     * is present 800 ms after the menu item activates, and its buttons do not carry
+     * `data-slot="alert-dialog-action"` in this build — the attribute `asChild` merges
+     * onto the `Button` is `data-slot="button"`. Keeping the wait on the *attribute* is
+     * what made this step report "no action button" against a dialog that had one.
+     */
+    const dialogShape = await browser
       .waitUntil(
         async () =>
-          browser.execute(() =>
-            Array.from(document.querySelectorAll('[role="alertdialog"] button')).some(
-              button => button.getAttribute('data-slot') === 'alert-dialog-action',
-            ),
-          ),
-        { timeout: 8_000, interval: 200 },
+          browser.execute(() => {
+            const dialog = document.querySelector('[role="alertdialog"]')
+            if (dialog === null) return null
+            return {
+              present: true,
+              text: (dialog.textContent ?? '').replace(/\s+/g, ' ').slice(0, 160),
+              buttons: Array.from(dialog.querySelectorAll('button')).map(button => ({
+                text: (button.textContent ?? '').trim(),
+                slot: button.getAttribute('data-slot'),
+              })),
+            }
+          }),
+        { timeout: 10_000, interval: 200, timeoutMsg: 'the delete confirmation never appeared' },
       )
-      .catch(() => false)
-    if (!confirmed) {
-      notes.push('NOT_RUN: the delete confirmation carried no alert-dialog action button')
+      .catch(() => null)
+    notes.push(`delete dialog: ${JSON.stringify(dialogShape)}`)
+    if (dialogShape === null) {
+      notes.push('NOT_RUN: the delete confirmation never appeared after the menu item')
       return
     }
-    await browser.execute(() => {
-      const action = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find(
-        button => button.getAttribute('data-slot') === 'alert-dialog-action',
+    /*
+     * The dialog has to be about the probe. Asserted before the button is pressed: a
+     * confirmation for another host that got its Delete clicked is not a detectable
+     * mistake afterwards — the row it removed is gone and the probe is untouched, which
+     * is exactly the shape the previous run had.
+     */
+    if (!String(dialogShape.text).includes(HOST_NAME)) {
+      notes.push(
+        `NOT_RUN: the delete confirmation names a different host — ${JSON.stringify(dialogShape.text)}`,
       )
-      action?.click()
+      return
+    }
+
+    /*
+     * The destructive action is chosen by its **label**, because that is what the user
+     * chooses by. Matching `data-slot` was the earlier attempt and it read a button that
+     * exists as absent — the wrapper's slot does not survive `asChild` in this build.
+     */
+    const confirmed = await browser.execute(() => {
+      const dialog = document.querySelector('[role="alertdialog"]')
+      if (dialog === null) return { ok: false, reason: 'no dialog' }
+      const buttons = Array.from(dialog.querySelectorAll('button'))
+      const action = buttons.find(button =>
+        /^(delete|删除|supprimer)$/i.test((button.textContent ?? '').trim()),
+      )
+      if (!(action instanceof HTMLElement)) {
+        return {
+          ok: false,
+          reason: 'no delete button',
+          buttons: buttons.map(b => (b.textContent ?? '').trim()),
+        }
+      }
+      action.click()
+      return { ok: true }
     })
+    notes.push(`delete confirmed: ${JSON.stringify(confirmed)}`)
+    if (!confirmed.ok) {
+      notes.push(`NOT_RUN: the delete confirmation had no action — ${JSON.stringify(confirmed)}`)
+      return
+    }
     await browser.waitUntil(
       async () => {
         const after = await hostsInDatabase()

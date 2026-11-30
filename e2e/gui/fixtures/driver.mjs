@@ -118,82 +118,135 @@ export async function clickControl(browser, selector, { timeout = 15_000 } = {})
 /**
  * Open a Radix menu, and prove it opened.
  *
- * ## The measured event contract
+ * ## What this repository measured, after three rounds of guessing
  *
- * `DropdownMenuTrigger` opens on **`pointerdown`**, not on `click`. WebDriver's element
- * click sends a real pointer sequence so it works; a synthetic `.click()` does not, which
- * is why `rc-task04` spent two rounds reporting "the card menu does not work" against a
- * product that was fine.
+ * The comment below used to say "WebDriver's element click sends a real pointer
+ * sequence so it works". On this WebView it does not, and the listeners say so:
  *
- * The proof is `aria-expanded="true"` **and** a mounted `[role="menu"]`. Both are needed:
- * the attribute flipping without a menu means the content portal did not mount, and a menu
- * with the attribute false means something re-rendered it closed.
+ *   * both a page `.click()` and a WebDriver element click deliver a single `click`
+ *     with `isTrusted: false`, and **no `pointerdown` at all**;
+ *   * `performActions` is rejected by the driver:
+ *     `Failed to deserialize the JSON body … data did not match any variant of untagged
+ *     enum Origin at line 1 column 788`;
+ *   * `Enter` on the focused trigger opens the menu.
+ *
+ * Radix opens on `pointerdown`. With no pointer path available, the keyboard is the
+ * only route that exists in this environment — and it is a real user route, which is
+ * why it is used here rather than recorded as a harness limitation.
+ *
+ * The proof stays the same: `aria-expanded="true"` **and** a mounted `[role="menu"]`.
+ * Both are needed — the attribute flipping without a menu means the content portal did
+ * not mount, and a menu with the attribute false means something re-rendered it closed.
  */
 export async function openMenu(browser, triggerSelector, { timeout = 10_000 } = {}) {
-  await clickControl(browser, triggerSelector)
   /*
-   * ## Radix may need a real pointer sequence, so one is sent if the click is not enough
-   *
-   * `DropdownMenuTrigger` opens on **`pointerdown`**. WebDriver's element click does
-   * produce a pointer sequence in most drivers, but measured on this WebView (macOS,
-   * `rc-task04`): the click left `aria-expanded` at `false` and no menu mounted.
-   *
-   * `performActions` is the protocol's own pointer source — it sends
-   * `pointerdown`/`pointerup` with a real pointer id and `buttons` value, which is what
-   * Radix reads. Tried second so the cheaper route stays the default.
+   * Keyboard first. The mouse paths were tried for three rounds; the measurements above
+   * are why they are no longer in the default route.
    */
-  const openedByClick = await browser
-    .execute(
-      want => document.querySelector(want)?.getAttribute('aria-expanded') === 'true',
-      triggerSelector,
-    )
-    .catch(() => false)
-  if (!openedByClick) {
-    const element = await browser.$(triggerSelector)
-    await browser
-      .performActions([
-        {
-          type: 'pointer',
-          id: 'mouse',
-          parameters: { pointerType: 'mouse' },
-          actions: [
-            { type: 'pointerMove', x: 0, y: 0, origin: element },
-            { type: 'pointerDown', button: 0 },
-            { type: 'pointerUp', button: 0 },
-          ],
-        },
-      ])
-      .catch(() => undefined)
-    await browser.releaseActions().catch(() => undefined)
-  }
+  const openedByKeyboard = await openMenuByKeyboard(browser, triggerSelector, { timeout }).catch(
+    error => {
+      if (error instanceof InteractionFailure) return error
+      throw error
+    },
+  )
+  if (openedByKeyboard === true) return true
+  /*
+   * A pointer click is still attempted once, for the platforms where it does work
+   * (the Linux and Windows runners have their own drivers). Its failure is not what
+   * decides the error: the keyboard attempt already recorded the detail.
+   */
+  await browser.$(triggerSelector).click().catch(() => undefined)
   const opened = await browser
     .waitUntil(
       async () =>
         browser.execute(want => {
           const trigger = document.querySelector(want)
-          const menu = document.querySelector('[role="menu"][data-state="open"], [role="menu"]')
+          const menu = document.querySelector('[role="menu"]')
           return trigger?.getAttribute('aria-expanded') === 'true' && menu !== null
         }, triggerSelector),
-      { timeout, interval: 150 },
+      { timeout: Math.floor(timeout / 2), interval: 150 },
     )
+    .then(() => true)
     .catch(() => false)
-  if (opened === false) {
-    const detail = await browser.execute(want => {
-      const trigger = document.querySelector(want)
-      return {
-        triggerFound: trigger !== null,
-        ariaExpanded: trigger?.getAttribute('aria-expanded') ?? null,
-        menus: document.querySelectorAll('[role="menu"]').length,
-        portals: document.querySelectorAll('[data-radix-popper-content-wrapper]').length,
-      }
-    }, triggerSelector)
+  if (opened) return true
+  throw openedByKeyboard instanceof InteractionFailure
+    ? openedByKeyboard
+    : new InteractionFailure(
+        FAILURE_KINDS.ACTION_NOT_DELIVERED,
+        `${triggerSelector} did not open its menu by keyboard or by click`,
+        { triggerSelector },
+      )
+}
+
+/**
+ * Open a Radix dropdown with the keyboard.
+ *
+ * ## Why this exists, and why it is not a workaround
+ *
+ * Measured on this WebView with listeners installed on the trigger:
+ *
+ *   * a page `.click()` and a WebDriver element click both deliver **one** `click` with
+ *     `isTrusted: false` — no `pointerdown`, no `mousedown`;
+ *   * `performActions` is rejected outright by this driver:
+ *     `Failed to deserialize the JSON body … data did not match any variant of untagged
+ *     enum Origin`;
+ *   * `Enter` on the focused trigger opens the menu: `aria-expanded="true"`,
+ *     `data-state="open"`, three `[role="menuitem"]` mounted.
+ *
+ * Radix opens on `pointerdown`, so no mouse path can work here. The keyboard is not a
+ * fallback bolted on for the test: `HostCardActions` is a `<button aria-haspopup="menu">`
+ * with `focus-visible:opacity-100`, which is exactly the accessibility affordance that
+ * makes the menu reachable without a pointer. Driving it that way tests the path a
+ * keyboard user takes, not a hole in the page.
+ */
+export async function openMenuByKeyboard(browser, triggerSelector, { timeout = 10_000 } = {}) {
+  const focused = await browser.execute(want => {
+    const trigger = document.querySelector(want)
+    if (!(trigger instanceof HTMLElement)) return { ok: false, reason: 'trigger missing' }
+    trigger.focus()
+    return { ok: document.activeElement === trigger }
+  }, triggerSelector)
+  if (!focused.ok) {
     throw new InteractionFailure(
-      FAILURE_KINDS.ACTION_NOT_DELIVERED,
-      `${triggerSelector} did not open its menu`,
-      { triggerSelector, detail },
+      FAILURE_KINDS.ELEMENT_MISSING,
+      `${triggerSelector} could not take focus (${focused.reason})`,
+      { triggerSelector },
     )
   }
-  return true
+  /*
+   * `Enter` first: it is the key a user presses on a focused button. `ArrowDown` is the
+   * second because Radix also supports it, and a build that changed the binding would
+   * show up here rather than as a mystery in a downstream case.
+   */
+  for (const key of ['Enter', 'ArrowDown']) {
+    await browser.keys(key)
+    const opened = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(want => {
+            const trigger = document.querySelector(want)
+            const menu = document.querySelector('[role="menu"]')
+            return trigger?.getAttribute('aria-expanded') === 'true' && menu !== null
+          }, triggerSelector),
+        { timeout: Math.max(2_000, Math.floor(timeout / 2)), interval: 150 },
+      )
+      .then(() => true)
+      .catch(() => false)
+    if (opened) return true
+  }
+  const detail = await browser.execute(want => {
+    const trigger = document.querySelector(want)
+    return {
+      triggerFound: trigger !== null,
+      ariaExpanded: trigger?.getAttribute('aria-expanded') ?? null,
+      menus: document.querySelectorAll('[role="menu"]').length,
+    }
+  }, triggerSelector)
+  throw new InteractionFailure(
+    FAILURE_KINDS.ACTION_NOT_DELIVERED,
+    `${triggerSelector} did not open its menu from the keyboard either`,
+    { triggerSelector, detail },
+  )
 }
 
 /**
