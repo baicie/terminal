@@ -122,20 +122,34 @@ async function activateTab(index) {
 
 /** Wait until the buffer stops growing for `quietMs`, or the deadline passes. */
 async function waitUntilQuiet(quietMs = 2_000, deadlineMs = 120_000) {
+  /*
+   * ## Line count alone goes quiet on a full buffer
+   *
+   * `LINES` is 100 000 against a 10 000-line scrollback, so once the buffer is full
+   * `snapshot().lines` stops changing while output is still arriving — this helper then
+   * reports `quiet: true` immediately. Measured on CI (run 46369334929, macOS and Linux),
+   * where the ratio case waited on exactly this and declared the flood finished.
+   *
+   * The buffer's **text** keeps changing while a flood runs, because the visible window
+   * scrolls even when the length is capped. Quiet means neither changed.
+   */
   const started = Date.now()
-  let last = (await snapshot())?.lines ?? 0
+  let last = `${(await snapshot())?.lines ?? 0}\u0000${await tail()}`
+  let lastLines = (await snapshot())?.lines ?? 0
   let lastChange = Date.now()
   while (Date.now() - started < deadlineMs) {
     await browser.pause(400)
-    const current = (await snapshot())?.lines ?? 0
+    const currentLines = (await snapshot())?.lines ?? 0
+    const current = `${currentLines}\u0000${await tail()}`
     if (current !== last) {
       last = current
+      lastLines = currentLines
       lastChange = Date.now()
     } else if (Date.now() - lastChange >= quietMs) {
-      return { quiet: true, lines: current, elapsedMs: Date.now() - started }
+      return { quiet: true, lines: currentLines, elapsedMs: Date.now() - started }
     }
   }
-  return { quiet: false, lines: last, elapsedMs: Date.now() - started }
+  return { quiet: false, lines: lastLines, elapsedMs: Date.now() - started }
 }
 
 describe('DDQ12 — working while output arrives', () => {
@@ -459,19 +473,37 @@ describe('DDQ12 — working while output arrives', () => {
      * is not typed into, which is what keeps this case about the ratio rather than about
      * a freshly spawned shell.
      */
-    const startedLines = (await snapshot())?.lines ?? 0
+    /*
+     * ## `lines` saturates, so it cannot be the liveness signal
+     *
+     * `LINES` is 100 000 and the default scrollback is 10 000, so a flood in this same
+     * process — the previous case in this file already ran one — fills the buffer and
+     * then `snapshot().lines` stops changing while output is still arriving. Waiting on
+     * that reported "the flood finished" on CI (run 46369334929, macOS and Linux).
+     *
+     * The prompt is the honest signal: while the shell has not printed its prompt, the
+     * command it was given has not finished. Checked together with "the buffer is not
+     * empty", which rules out "nothing was typed at all".
+     */
+    const startedText = await tail()
     const typed = await typeCommand(FLOOD)
     expect(typed).toBe(true)
     const producing = await browser
       .waitUntil(
-        async () =>
-          ((await snapshot())?.lines ?? 0) > startedLines && !/[$#%>]\s*$/.test(await tail()),
+        async () => {
+          const current = await tail()
+          // Output is arriving if the tail changed and no prompt is showing at its end.
+          return current !== startedText && !/[$#%>]\s*$/.test(current)
+        },
         { timeout: 30_000, interval: 250 },
       )
       .then(() => true)
       .catch(() => false)
     if (!producing) {
-      throw new Error('the flood finished before the ratio could be changed during it')
+      throw new Error(
+        'the flood finished before the ratio could be changed during it ' +
+          `(tail now ends with ${JSON.stringify((await tail()).slice(-40))})`,
+      )
     }
 
     await dispatchShortcut('split-vertical')
