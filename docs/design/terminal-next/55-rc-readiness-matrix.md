@@ -236,20 +236,24 @@ manifest 落盘、checksum 校验通过。
 
 ## 八、TASK 09 — 证据链
 
-### 8.1 已完成：三平台矩阵首次在 DDQ14 之后全绿
+### 8.1 已完成：三平台矩阵连续两轮全绿
 
-run `46266359538`（`545d2f4c`），macOS / Linux / Windows **三个 job 全部 success**。
+| run | commit | 结果 |
+| --- | --- | --- |
+| `46266359538` | `545d2f4c` | 三平台 success — DDQ14 之后首次 |
+| `46295069499` | `2494c9a9` | 三平台 success — 恢复 GUI 与依赖修复之后 |
 
-这是 TASK 01 的最终验收。修复前同一 workflow 三平台都停在 `main.tsx evaluated`
-后超时，失败形态一致，因为根因是同一个。
+第一次是 TASK 01 的最终验收：修复前同一 workflow 三平台都停在 `main.tsx evaluated`
+后超时，失败形态一致，因为根因是同一个（缺 `--features smoke-probe`，且写在
+`--` 之前）。第二次证明修复在后续改动上仍然成立。
 
-新证据已取回并入库：
+当前证据来自 run `46295069499`：
 
 | 项 | 值 |
 | --- | --- |
-| fingerprint | `fcd1f05b…`（旧 `3cfd2c24…`） |
-| commit | `545d2f4c` |
-| run | 46266359538 |
+| fingerprint | `a11163b4…`（`3cfd2c24…` → `fcd1f05b…` → `a11163b4…`） |
+| commit | `2494c9a9` |
+| run | 46295069499 |
 | debugSha | `201a9b0a…` |
 
 `node scripts/check-verification-evidence.mjs` → **passed for 6 current evidence file(s)**。
@@ -330,7 +334,7 @@ TASK 10.2 的必要条件逐条对照：
 
 | 项 | 数值 |
 | --- | --- |
-| 前端测试 | 353 文件 / 3223 项 |
+| 前端测试 | 354 文件 / 3229 项 |
 | Rust 测试 | 470 项 |
 | scripts + verify-install | 1047 项（1041 通过 / 6 跳过） |
 | 新增测试（本轮） | 构建契约 9、生产二进制 4、恢复 20、smoke 门禁 2 |
