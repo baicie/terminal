@@ -100,6 +100,7 @@ export default {
   'settings.reconnect': '自动重连',
   'settings.reconnectDesc':
     'SSH 会话断开后如何重试。留空表示使用默认值。',
+  'settings.reconnectReset': '恢复默认值',
   'settings.reconnectMaxAttempts': '重试次数',
   'settings.reconnectMaxAttemptsDesc': '放弃前最多重试几次。默认 {{count}} 次。',
   'settings.reconnectBaseDelayMs': '首次重试等待（毫秒）',

@@ -29,6 +29,7 @@
 
 import type { AppSettings } from '@/service/database'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -105,13 +106,48 @@ export const ReconnectSettings: React.FC<ReconnectSettingsProps> = ({
     )
   }
   const { t } = useTranslation()
+  /*
+   * ## The explicit reset, beside the empty-field behaviour
+   *
+   * The task book is explicit that adding this button does **not** verify the clear-to-
+   * empty gesture — they are two entries and both have to be accepted separately. It is
+   * here because discoverability is a real gap: "empty the box and save" is a convention
+   * nothing in the UI states, and a user who has set 30 s backoff has no visible way back.
+   *
+   * It writes through the **same** pipeline as the fields: the same `onChange`, the same
+   * cleared-key reporting, the same save. A second persistence path here would be a
+   * second place for "absent means default" to be got wrong.
+   */
+  const resetAll = () => {
+    onChange(
+      {
+        reconnectMaxAttempts: undefined,
+        reconnectBaseDelayMs: undefined,
+      } as Partial<AppSettings>,
+      ['reconnectMaxAttempts', 'reconnectBaseDelayMs'],
+    )
+  }
+  const isDefault =
+    settings.reconnectMaxAttempts === undefined && settings.reconnectBaseDelayMs === undefined
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className="text-sm font-medium">{t('settings.reconnect')}</h3>
-        <p className="text-xs text-muted-foreground">
-          {t('settings.reconnectDesc')}
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-medium">{t('settings.reconnect')}</h3>
+          <p className="text-xs text-muted-foreground">
+            {t('settings.reconnectDesc')}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="reconnect-reset-default"
+          disabled={isDefault}
+          onClick={resetAll}
+        >
+          {t('settings.reconnectReset')}
+        </Button>
       </div>
       <ReconnectField
         id="reconnectMaxAttempts"

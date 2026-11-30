@@ -114,6 +114,7 @@ export default {
   'settings.reconnect': 'Reconnexion automatique',
   'settings.reconnectDesc':
     'Comment une session SSH interrompue réessaie. Laissez un champ vide pour la valeur par défaut.',
+  'settings.reconnectReset': 'Rétablir la valeur par défaut',
   'settings.reconnectMaxAttempts': 'Tentatives',
   'settings.reconnectMaxAttemptsDesc':
     "Nombre de tentatives avant d'abandonner. Par défaut {{count}}.",
