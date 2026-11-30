@@ -207,12 +207,30 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
       notes.push('NOT_RUN: TERMINAL_GUI_E2E_CONFIG_DIR is unset; the row cannot be seeded')
       return
     }
-    fixture = await startSeededSshd({
-      home: os.homedir(),
-      configDir,
-      label: 'E2E RC23',
-      hostId: 'e2e-rc23-host',
-    })
+    /*
+     * ## The fixture needs an SSH *server*, which Windows does not ship
+     *
+     * Measured on the Windows runner: this `before` threw `sshd did not listen on
+     * 60922`, and mocha reports a failed `before all` for the whole file — so all four
+     * cases were recorded as failures of a spec that never ran. Windows ships
+     * `ssh.exe` and `ssh-keygen.exe` but the server is an optional feature
+     * (`scripts/seed-sftp-host.mjs` says so where it looks for the binary).
+     *
+     * The other SSH-backed specs handle this by taking their fixture from the runner and
+     * recording NOT_RUN when it is absent; this one starts its own, so it records the
+     * same thing from here. The four verdicts then stay unreported rather than wrong.
+     */
+    try {
+      fixture = await startSeededSshd({
+        home: os.homedir(),
+        configDir,
+        label: 'E2E RC23',
+        hostId: 'e2e-rc23-host',
+      })
+    } catch (error) {
+      notes.push(`NOT_RUN: this spec cannot start its own sshd — ${error.message.split('\n')[0]}`)
+      return
+    }
     hostLabel = 'E2E RC23'
     /*
      * The app refuses an unknown host key, and this daemon is not the runner's, so its
@@ -275,7 +293,14 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
   async function startOwnFixture(label, hostId) {
     const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
     if (configDir === undefined || configDir === '') return null
-    const started = await startSeededSshd({ home: os.homedir(), configDir, label, hostId })
+    let started
+    try {
+      started = await startSeededSshd({ home: os.homedir(), configDir, label, hostId })
+    } catch {
+      // Same reason as the `before` hook: a platform without an SSH server keeps the
+      // case at NOT_RUN instead of turning it into a failure of a spec that never ran.
+      return null
+    }
     await trustHostKey({
       home: process.env.GUI_E2E_HOME ?? os.homedir(),
       hostKeyPath: started.hostKeyPath,

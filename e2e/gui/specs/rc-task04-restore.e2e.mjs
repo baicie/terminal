@@ -100,10 +100,32 @@ function backupsPath() {
   return path.join(path.dirname(databasePath()), 'backups')
 }
 
-/** Hosts as the **file** holds them — not as the page renders them. */
-async function hostsInDatabase() {
+/**
+ * Hosts as the **file** holds them — not as the page renders them.
+ *
+ * ## Waiting for the file, not assuming it
+ *
+ * Measured on the Windows runner: `unable to open database file` at 23.9 s, on the
+ * first read this case makes. `node:sqlite` refuses `readOnly` against a path that does
+ * not exist, and on Windows the app's config directory is two levels below the one the
+ * runner creates (`AppData/Roaming` vs `AppData/Roaming/com.baicie.termius`), so the
+ * database file appears only once the app has written it.
+ *
+ * The earlier version of this spec first read the database *after* taking a backup,
+ * by which time the file existed — so the pass was a property of the order, not of the
+ * platform. This waits for the file instead, which is true on every platform.
+ */
+async function hostsInDatabase({ timeoutMs = 20_000 } = {}) {
+  const file = databasePath()
+  const deadline = Date.now() + timeoutMs
+  while (!existsSync(file)) {
+    if (Date.now() >= deadline) {
+      throw new Error(`the application never created ${file} within ${timeoutMs} ms`)
+    }
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
   const { DatabaseSync } = await import('node:sqlite')
-  const database = new DatabaseSync(databasePath(), { readOnly: true })
+  const database = new DatabaseSync(file, { readOnly: true })
   try {
     return database
       .prepare('SELECT id, name, hostname, port FROM hosts ORDER BY name')
