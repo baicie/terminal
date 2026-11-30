@@ -98,6 +98,11 @@ async function layers(label) {
       }),
       // L1 — the page's own session diagnostics, when the app exposes them.
       diagnostics: globalThis.__terminalSessionDiagnostics?.() ?? null,
+      // Did `term.open` throw? A blank terminal with no renderer and no error on screen
+      // is the shape of an exception swallowed by the container's own catch.
+      openFailure: globalThis.__terminalOpenFailure ?? null,
+      openCalls: globalThis.__terminalOpenCalls ?? null,
+      openHadElementBefore: globalThis.__terminalOpenHadElement ?? null,
     }
   }, label)
 }
@@ -232,5 +237,51 @@ describe('TASK 22 — one SSH connection, every layer recorded', () => {
         }
       }, token),
     )}`)
+
+    /*
+     * ## Does the renderer ever appear?
+     *
+     * The first failure boundary is that the visible terminal's xterm has 43 buffered
+     * lines and no DomRenderer — `xterm-dom-renderer-owner-*` is absent and
+     * `.xterm-rows` was never created. What that does NOT establish is whether the
+     * renderer is permanently missing or merely late.
+     *
+     * A terminal attached a second time is the cheapest falsifier: if a fresh mount
+     * produces a renderer, the defect is in the first attach's ordering; if it does not,
+     * the fault is in something every mount shares.
+     *
+     * This opens a *second* tab to a different seeded host, so the comparison is between
+     * two first-attaches rather than between a first and a second attach on the same
+     * instance.
+     */
+    const otherHost = await browser.execute(() => {
+      window.history.pushState({}, '', '/hosts')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+      return true
+    })
+    if (otherHost) {
+      await browser.pause(1_500)
+      const openedSecond = await browser.execute(() => {
+        const card = Array.from(document.querySelectorAll('button')).find(button =>
+          (button.textContent ?? '').includes('E2E Second'),
+        )
+        if (card === undefined) return false
+        card.click()
+        return true
+      })
+      notes.push(`second host card clicked: ${openedSecond}`)
+      if (openedSecond) {
+        await browser.pause(6_000)
+        const afterSecond = await layers('after connecting a second SSH host')
+        rows.push(afterSecond)
+        const renderers = (afterSecond.perTerminal ?? []).map(entry => ({
+          index: entry.index,
+          hidden: entry.hidden,
+          bufferLines: entry.bufferLines,
+          hasRenderer: entry.hasRendererOwnerClass,
+        }))
+        notes.push(`renderer presence after a second SSH host: ${JSON.stringify(renderers)}`)
+      }
+    }
   })
 })

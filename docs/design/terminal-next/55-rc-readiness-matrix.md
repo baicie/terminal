@@ -291,6 +291,55 @@ terminal smoke finalized ok=true stage=complete
 **教训**：一个静默失败的动态 import 会让下游所有诊断都指向错误方向。这里为此绕了两轮
 —— 先怀疑 import 位置，再怀疑 chunk 内容，都是因为拿不到运行时的错误。
 
+### 6.3.2 SSH 空白终端的首个失效边界：xterm renderer 从未构造
+
+分层采样（一次连接、七个采样点、逐终端记录 L4 与 L5）：
+
+```
+term 0  hidden=true   bufferLines=43  rendererOwnerClass=true   renderedRows=43  有文字
+term 1  hidden=false  bufferLines=43  rendererOwnerClass=false  .xterm-rows 不存在  空白
+openFailure: null（贯穿全部采样）
+```
+
+**数据到达了 xterm**（缓冲区 43 行、`cols/rows` 已按 resize 更新），但 `.xterm` 节点上没有
+`xterm-dom-renderer-owner-N` class，`.xterm-rows` 从未创建。`term.open` 也没有抛错。
+
+任务书列出的七个假设没有一个覆盖它：H1 listener 竞态（`terminal-session-manager.ts:113`
+先 `attach` 再 `beginStart`，代码上不成立）、H2 会话串号、H3 附着竞态、H4 队列不排水、
+H5 ACK 语义、H6 可见性错配、H7 代理行为。
+
+### 一个关键的否证实验
+
+连接第二个 SSH 主机后：
+
+```
+term 0  hidden=true   renderer=true     ← 本地，一直有
+term 1  hidden=true   renderer=true     ← 第一个 SSH 主机：可见时没有，切到隐藏后有了
+term 2  hidden=false  renderer=false    ← 第二个 SSH 主机：可见，没有
+```
+
+**可见的那一个永远没有 renderer**，隐藏的反而有。这把「一次性时序问题」排除掉了 ——
+不是某次 open 的偶发失败，而是与可见性相关的确定性行为。
+
+### 三个被这次诊断否证的假设
+
+| 假设 | 否证方式 | 结果 |
+| --- | --- | --- |
+| 依赖树损坏导致假象 | 重装 `node_modules` 后重跑 | 结论不变，是真实缺陷 |
+| `open()` 因已持有 element 而 early return | 记录 `openCalls` 与 `openHadElementBefore` | `openCalls: 3`，`hadElementBefore: null`，每次都正常进入 |
+| `term.open` 抛错被吞 | 记录 `openFailure` | 全部采样均为 `null` |
+
+xterm 的 `open()` 里 `_renderService` 在第 17131 行创建、renderer 在第 17157 行用
+`if (!hasRenderer()) setRenderer(createRenderer())` 建，中间只有 `_onWillOpen.fire()`
+（被空 `catch` 包住）。`hasRenderer()` 是 `!!this._renderer.value`，一旦设过不会被清空。
+
+**已确定的边界**：数据到达 xterm（缓冲区 43 行），renderer 从未构造，且与可见性相关 ——
+可见的终端没有，隐藏的反而有。**未确定的是为什么第 17157 行没有生效**，这需要读 xterm
+实例的私有状态或加装一个 renderer 钩子，超出本轮按任务书 25.3 的继续条件。
+
+`SSH_GUI_OUTPUT` 保持 **NOT_RUN**。诊断 spec 与其数据已入库，下一步从
+`gui-e2e-probe` 暴露 `_renderService.hasRenderer()` 开始。
+
 ### 6.4 边界
 
 - `PROXY_CONTROL` = PASS（控制通道已修，`/pause`、`/resume` 都有应答）
