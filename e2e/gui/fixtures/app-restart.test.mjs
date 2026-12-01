@@ -23,7 +23,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { after, describe, it } from 'node:test'
 
-import { STARTUP_LOG_MARKER, databaseFingerprint, normaliseWindowsPath, readHostsFromFile, restartApplication } from './app-restart.mjs'
+import { STARTUP_LOG_MARKER, databaseFingerprint, normaliseWindowsPath, readHostsFromFile, restartApplication, waitForRestoredHost } from './app-restart.mjs'
 
 const scratch = []
 const children = []
@@ -442,4 +442,66 @@ describe('the bootstrap wait against a real binary', () => {
       )
     },
   )
+})
+
+describe('waitForRestoredHost', () => {
+  /** A SQLite file with a hosts table, created empty. */
+  async function freshDatabase() {
+    const { DatabaseSync } = await import('node:sqlite')
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'restore-wait-'))
+    scratch.push(dir)
+    const file = path.join(dir, 'terminal.db')
+    const db = new DatabaseSync(file)
+    db.exec('CREATE TABLE hosts (id TEXT, name TEXT, hostname TEXT, port INTEGER)')
+    db.close()
+    return { file, dir }
+  }
+
+  async function insertHost(file, host) {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(file)
+    db.prepare('INSERT INTO hosts VALUES (?, ?, ?, ?)').run(host.id, host.name, host.hostname, host.port)
+    db.close()
+  }
+
+  it('finds a row that appears after the first read', async () => {
+    /*
+     * ## The measured shape
+     *
+     * On `windows-latest` the restarted app had printed its startup line but not yet opened
+     * the database when the case read the file once — so a restore that worked was reported
+     * as `the probe host is not in the database after the restart`. macOS and Linux happened
+     * to be fast enough, which is why one platform failed and two did not.
+     *
+     * This case makes the late appearance explicit rather than hoping for it: the row lands
+     * after 1.2 s, well past the first poll.
+     */
+    const { file } = await freshDatabase()
+    const notes = []
+    setTimeout(() => {
+      void insertHost(file, { id: 'probe-1', name: 'Restore Probe', hostname: '127.0.0.1', port: 22 })
+    }, 1_200)
+    const found = await waitForRestoredHost(file, 'probe-1', notes, { timeoutMs: 15_000 })
+    assert.ok(found, 'the poll must see a row that appears after its first attempt')
+    assert.equal(found.name, 'Restore Probe')
+    assert.ok(notes.some(n => n.startsWith('post-restart hosts')), 'the read must be recorded')
+  })
+
+  it('returns undefined for a host that never appears, after the deadline', async () => {
+    /*
+     * The other direction, and the reason this is not a way to make a broken restore pass:
+     * a host that was not restored is still reported missing. The deadline is the only
+     * difference from the immediate read — the verdict is the same.
+     */
+    const { file } = await freshDatabase()
+    await insertHost(file, { id: 'other', name: 'Some Other Host', hostname: 'h', port: 22 })
+    const notes = []
+    const found = await waitForRestoredHost(file, 'probe-1', notes, { timeoutMs: 1_200 })
+    assert.equal(found, undefined)
+    assert.ok(
+      notes.some(n => n.includes('Some Other Host')),
+      'a failure must say what was there instead, or the reader cannot tell an empty ' +
+        'database from a wrong one',
+    )
+  })
 })

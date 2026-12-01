@@ -335,3 +335,42 @@ export function databaseFingerprint(databasePath) {
   return createHash('sha256').update(readFileSync(databasePath)).digest('hex')
 }
 
+/**
+ * Poll for the restored host row, or `undefined` when it never appears.
+ *
+ * ## Why a poll and not a sleep, and not a single read
+ *
+ * The row appears when the restarted app opens the database, which is after its WebView
+ * boots — strictly later than the startup line the restart helper waits for. On
+ * `windows-latest` (run 46597342767) that gap was long enough that a single immediate read
+ * found the pre-restore state and the case failed with `the probe host is not in the
+ * database after the restart`, on a restore that had worked.
+ *
+ * A fixed sleep would encode a guess about how long Windows takes. Polling asks the
+ * question the case is actually asking, repeatedly, with a bound — and a restore that
+ * genuinely failed still fails, one deadline later.
+ *
+ * Each attempt opens its own connection: a handle opened before the app wrote its WAL
+ * holds the snapshot it started with, so reusing one would never observe the change.
+ */
+export async function waitForRestoredHost(databaseFile, hostId, notes, { timeoutMs = 60_000 } = {}) {
+  const deadline = Date.now() + timeoutMs
+  let last = []
+  while (Date.now() < deadline) {
+    try {
+      last = await readHostsFromFile(databaseFile)
+    } catch (error) {
+      // The file can be mid-replace or locked while the app opens it; that is "not yet".
+      last = []
+      notes.push(`post-restart read failed: ${error.message}`)
+    }
+    const found = last.find(host => host.id === hostId)
+    if (found !== undefined) {
+      notes.push(`post-restart hosts: ${JSON.stringify(last.map(host => host.name))}`)
+      return found
+    }
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  notes.push(`post-restart hosts: ${JSON.stringify(last.map(host => host.name))}`)
+  return undefined
+}

@@ -43,7 +43,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { browser, expect } from '@wdio/globals'
-import { readHostsFromFile, restartApplication } from '../fixtures/app-restart.mjs'
+import { restartApplication, waitForRestoredHost } from '../fixtures/app-restart.mjs'
 import {
   clickControl,
   InteractionFailure,
@@ -104,8 +104,7 @@ const GAPS = [
 const HOST_ADDRESS = '127.0.0.1'
 
 /** The app's data directory inside the throwaway profile. */
-function databasePath() {
-  const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
+function databasePath() {  const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
   if (configDir) return path.join(configDir, 'terminal.db')
   const home = process.env.GUI_E2E_HOME
   if (!home) throw new Error('GUI_E2E_HOME is not set; run through scripts/run-gui-e2e.mjs')
@@ -895,13 +894,28 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
     }
 
     step('verify the restored host exists for a fresh process')
-    const afterRestart = await readHostsFromFile(databasePath())
-    const restored = afterRestart.find(host => host.id === probeId)
+    /*
+     * ## The startup line does not mean the database is open
+     *
+     * `bootstrap.reached` proves the new process got past recovery and printed its own
+     * line. It does **not** prove it has opened `terminal.db` yet — that happens when the
+     * frontend asks for it, which is after the WebView boots.
+     *
+     * Measured on `windows-latest` (run 46597342767): `bootstrap: {reached: true}` with a
+     * new pid, and then `the probe host is not in the database after the restart` reading
+     * the file **once**, immediately. On macOS and Linux the same read happened to happen
+     * after the open, which is why this only failed on one platform.
+     *
+     * So the wait is on the observable the assertion is actually about: the host row
+     * appearing. A fixed sleep would be a guess about how long Windows takes; polling for
+     * the row is the same question the case is asking, asked repeatedly with a bound.
+     */
+    const restored = await waitForRestoredHost(databasePath(), probeId, notes)
     restart.reap?.()
     if (restored === undefined) {
       throw new Error(
-        `the probe host is not in the database after the restart; hosts: ` +
-          JSON.stringify(afterRestart.map(host => host.name)),
+        `the probe host never appeared in the database after the restart; ` +
+          `last read: ${notes.filter(n => n.startsWith('post-restart hosts')).at(-1) ?? '(none)'}`,
       )
     }
     notes.push(`restored host after restart: ${JSON.stringify(restored)}`)
