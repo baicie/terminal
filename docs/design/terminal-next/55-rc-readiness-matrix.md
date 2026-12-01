@@ -1298,3 +1298,25 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | 六份证据重采 | 等源码冻结 |
 
 这些全部记在 `readiness-matrix.json` 的 `blockers` 里，不是散落在散文中的「以后再说」。
+
+### 19.5 `POST_RESTORE_SSH` 的可行性结论（未实施）
+
+TASK 36.3 要求重启后用新的 WebDriver session 打开 GUI。摸清后确认它**不需要改 wdio 内部**：
+
+* runner 已经为每个 spec 起**独立的 `wdio run` 子进程**（`runSpecs`），每个 spec 有独立
+  profile（`${home}-${caseId}`）；
+* `restartApplication` 需要的三样东西（二进制路径、隔离 profile 环境、SIGTERM→SIGKILL
+  的停止流程）在 runner 里都是现成的；
+* 因此两阶段是：阶段 A 的 spec 关掉自己的 session 并退出 → runner 重启进程 →
+  runner 为阶段 B 起第二个 `wdio run` → 合并两份证据。
+
+真正的工作量在三处，都不在 wdio：
+
+1. **spec 侧的阶段协议**：一个 spec 如何声明「我有 A/B 两段、B 需要 runner 先重启」；
+2. **runner 侧编排**：识别该声明、在 A 之后调用 restart、把 B 的 invocationId 与 A 关联；
+3. **证据合并**：两份 evidence 要能表达「同一个 runId 下的两个阶段」，而现在的
+   `finalVerdict` 是单次的。
+
+**没有在本轮做**，理由是它会在 CI 未绿时引入第三个变量：一次 GUI 全量运行约 12 分钟，
+而两阶段编排改的是 runner 本身——`runSpecs` 的失败会让**所有** spec 一起红。先让
+TASK 33 的新门禁在真实 CI 上稳定下来，再在同一套门禁上做两阶段。
