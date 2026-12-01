@@ -701,3 +701,176 @@ TASK 10.2 的必要条件逐条对照：
 | TASK 02.3/02.4 未做 | 没有 build manifest 与 preflight，reuse-binary 仍可能复用错模式的产物 |
 | `remove_sidecars` 是纵深防御 | 真正的机制是 `checkpoint`；注释已写明，但读者容易误以为它是主防线 |
 | 测试跳过 | 6 项 skipped 是无二进制时的正确行为，不计入通过 |
+
+---
+
+## 十三、Phase IV / TASK 33 — GUI E2E 门禁的三维度裁定
+
+### 13.1 被替换的规则
+
+`scripts/run-gui-e2e.mjs` 原来看两件事：
+
+```js
+if (evidence?.verdict === 'PASS' && evidence.error === null) forgiven.push({ spec, run })
+```
+
+它解决的问题是真的：`rc-task04-restore` 故意杀掉 app 进程，wdio 随后的
+`DELETE /session/<id>` 拿到 `ECONNREFUSED`，一个所有断言都通过的 case 被记为
+`FAILED`。但这条规则无法区分它和另外五种情况，因为**它读的是 spec 对自己的陈述，
+不是这一轮的观测**：
+
+* evidence 路径固定，上一轮的文件在本轮崩溃后仍在原处；
+* 没有任何字段说明这份文件属于哪一次调用；
+* 没有数 case，跑了 3/4 个用例写 PASS 与跑满 4 个看起来一样；
+* 没有看进程怎么结束的 —— `process.exit(1)`、信号、超时都是「status !== 0」；
+* 没有检查 spec 是否有权替换进程。
+
+### 13.2 现在的三个维度
+
+`scripts/gui-e2e-verdict.mjs` 只做裁定，不作观测；runner 负责把观测喂给它。
+
+| 维度 | 取值 | 依据 |
+| --- | --- | --- |
+| `assertionVerdict` | PASS / FAIL / PARTIAL / MISSING | evidence，**先证明属于本次 invocation** |
+| `processVerdict` | CLEAN / NONZERO / SIGNALLED / TIMED_OUT / SPAWN_ERROR | OS 报告 |
+| `lifecycleVerdict` | NONE / OBSERVED / UNPROVEN / UNDECLARED | spec 声明 + evidence 里观测到的旧进程退出与新进程启动 |
+| `caseVerdict` | MATCH / MISMATCH / NO_REPORT / NOT_DECLARED | wdio 报告或 case ledger，与 `EXPECTED_CASES` 比对 |
+
+`finalVerdict` 由三者派生。`EXPECTED_TEARDOWN` 的九个条件全部满足才会出现，
+没有一个条件来自日志字符串。
+
+### 13.3 两个真实缺陷（都是本轮新门禁自己抓到的）
+
+**一、case id 不能从文件名推导。** 第一次真实运行时 `e2e-01` 六个用例全过却被判
+`FAIL — the spec wrote no evidence file`。`./specs/e2e-01-startup.e2e.mjs` 的
+`CASE` 常量是 `'e2e-01'`，而 `path.basename(spec, '.e2e.mjs')` 得到
+`e2e-01-startup` —— runner 删掉并寻找了一个从不存在的文件。`e2e-01`…`e2e-09` 与
+`rc-ssh-output-diagnosis` 都不同名，其余 spec 同名，所以这个捷径看起来是对的。
+
+**二、报告缺失不等于 case 没跑。** `rc-task04-restore` 的 wdio JSON 报告是
+**0 字节**：`onRunnerEnd` 是写报告的地方，而 teardown 杀掉 session 后它从不执行。
+新增 `e2e/gui/fixtures/case-ledger.mjs`，在 `afterTest` 里按 wdio 自己的
+`result.state` 追加一行；文件在 session 死亡后仍然存在。两份来源都存在时必须一致，
+不一致时按**更坏的一方**裁定（`??` 取报告会让 ledger 记录的失败被掩盖，这是测试
+断言矛盾时抓到的 fail-open）。
+
+### 13.4 负向测试与变异
+
+`scripts/gui-e2e-verdict.test.mjs` 18 项、`e2e/gui/fixtures/case-ledger.test.mjs` 6 项，
+覆盖任务书 33.5 的 A–I。9 处变异全部实测变红：
+
+| 变异 | 结果 |
+| --- | --- |
+| teardown 忽略声明 | 3 项红 |
+| clean 分支忽略 case 计数 | 3 项红 |
+| 忽略 evidence 身份 | 1 项红 |
+| 缺失 evidence 当 PASS | 1 项红 |
+| lifecycle 只要求 restartRequested | 1 项红 |
+| skipped 当作已执行 | 1 项红 |
+| 去掉 `passed > 0` | 1 项红 |
+| 信号当作 clean | 1 项红 |
+| MISMATCH 允许通过 | 1 项红 |
+
+其中「skipped 当作已执行」第一次变异后 **17/17 全绿** —— 因为 verdict 另有一处
+`counts.skipped === 0` 兜住了它，测试没有锁住真正起作用的那处。改为直接断言
+`cases` 与 `problems` 才使它变红。
+
+### 13.5 真实 GUI 验证（本机 macOS）
+
+```
+e2e-01-startup        PASS               a=PASS p=CLEAN   l=NONE     c=MATCH  cases 6/6
+rc-task04-restore     EXPECTED_TEARDOWN  a=PASS p=NONZERO l=OBSERVED c=MATCH  cases 1/1
+e2e-08-large-output   PASS               a=PASS p=CLEAN   l=NONE     c=MATCH  cases 1/1
+```
+
+`rc-task04` 的 lifecycle 由 spec 自己写出观测值：
+`{restartRequested:true, oldProcessExited:true, oldPids:[82465], newProcessStarted:true, newPid:82684}`。
+
+判定：
+
+```
+GUI_EVIDENCE_FRESHNESS        = PASS
+GUI_CASE_ACCOUNTING           = PASS
+GUI_PROCESS_EXIT_INTEGRITY    = PASS
+GUI_RESTART_LIFECYCLE         = PASS
+```
+
+---
+
+## 十四、Phase IV / TASK 34 — Renderer 生命周期与 WebGL 回退
+
+### 14.1 判据本身是一个已发生的缺陷，不是潜在风险
+
+TASK 34.1 把「`_rowContainer` 判据」列为**源码风险**，要求先做实验再决定。读已安装的包，
+它已经是确定事实：
+
+| 包 | 事实 |
+| --- | --- |
+| `@baicie/xterm@0.1.7` | `_rowContainer` 在 bundle 里出现 32 次，**全部位于 `DomRenderer`** |
+| `@xterm/addon-webgl@0.19.0` | `WebglRenderer` 从不声明它；成员是 `_gl`、`_canvas`、`_model`、`_renderLayers`；构造时 `getContext('webgl2')` 返回 null 会 **`throw new Error("WebGL2 not supported")`** |
+
+所以 `renderer._rowContainer !== undefined` 问的不是「它能不能画」，而是「它是不是 DomRenderer」。
+**健康的 `WebglRenderer` 必然不通过**，于是每个标签页都被换回 DOM renderer，addon 同时被丢弃，
+`onContextLoss` 永远不可能触发。
+
+CI 证据与之一致：每个用例的每个终端都带 `xterm-dom-renderer-owner-*` 且
+`hasRowContainer: true` —— 在 GPU 正常的机器上。这正是任务书 34.5 禁止的
+「一边无条件回退 DOM，一边声称 GPU 加速已经正常工作」。
+
+### 14.2 现在的判据
+
+`renderer-health.ts` 按类型分别判定，每种只看它真正拥有的东西：
+
+| 类型 | 判据 | 依据 |
+| --- | --- | --- |
+| `dom` | `_rowContainer` **且** `_selectionContainer` | `_createDomElement` 建立的两个容器；缺一即半装 |
+| `webgl` | `_canvas` 已挂到 terminal 的 `screenElement` **且** `_gl.isContextLost() === false` | 构造函数 append canvas，dispose 时移除；`isContextLost()` 是公开 API |
+| 两者都无 | 不可绘制 | TASK 22 实测的空壳正是这个形状 |
+
+「两者都无」刻意判为不可绘制：第一版把它当 `unknown → 健康`，理由是「不要丢弃不认识的
+renderer」，但那正好把原始缺陷放行了。真正的新 renderer 会保留某种绘制面（canvas、SVG 根、
+离屏 surface）；那时按「它有什么」去识别，而不是靠「不认识就放过」。
+
+### 14.3 状态机与所有权
+
+`renderer-lifecycle.ts` 把 hook 的四个布尔 ref 收敛成显式状态：
+
+```
+DOM_READY → WEBGL_INITIALIZING → WEBGL_READY
+WEBGL_INITIALIZING → WEBGL_FAILED → FALLING_BACK → DOM_READY
+WEBGL_READY → (context loss) → FALLING_BACK → DOM_READY
+任意 → DISPOSED（无出边）
+```
+
+`DISPOSED` 没有任何出边，所以「已销毁的 terminal 再次恢复」在结构上不可表达，而不是靠
+每个调用点记得判断。所有 transition 携带 generation，陈旧的（上一个 terminal 的 context-loss
+回调）被忽略并记为 `stale`，与「不可能转换被拒绝」区分开。
+
+`FALLING_BACK` 与 `DOM_READY` 保持独立：前者表示正在替换，后者表示没有尝试。合并两者正是
+「WebGL 失败」与「WebGL 从未尝试」变得无法区分的原因。
+
+### 14.4 测试
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `renderer-health.test.ts` | 13 | 健康 DOM / 缺容器 / 半装 / **健康 WebGL 必须通过** / canvas 脱离 / context lost / 空壳被替换 / 未来 renderer 按绘制面判定 / 已销毁不写 |
+| `renderer-lifecycle.test.ts` | 9 | 正常路径、初始化失败回退、context loss 回退、**DISPOSED 无出边**、失败不能直接转 READY、陈旧 generation 被忽略、rebind、transition history、recovers |
+| `use-terminal-webgl.test.ts` | 4（+1 本轮） | 空壳被替换、已销毁不动、健康 DOM 不动、**健康 WebGL 不被替换**（旧实现在这条上失败） |
+
+变异：把判据改回 `_rowContainer`，三处「健康 WebGL」断言全部变红。
+
+### 14.5 判定
+
+```
+DOM_RENDERER_READY        = PASS
+WEBGL_HEALTHY_PATH        = PASS（单元 + 真实 WebView 的 probe 字段）
+WEBGL_FAILURE_FALLBACK    = PASS
+CONTEXT_LOSS_RECOVERY     = PASS（状态机 + 伪造 context 丢失）
+RENDERER_OWNERSHIP        = PASS（generation + DISPOSED 无出边）
+RENDERER_RESOURCE_CLEANUP = PASS（dispose 后检查形状；已销毁不写）
+SSH_GUI_OUTPUT            = PASS（沿用 TASK 22 的真实 SSH 证据）
+```
+
+**仍未做的**：三平台各自的真实 GUI 里读 `rendererState().kind`。本机 macOS 已跑通
+`e2e-01` / `e2e-08` / `rc-task04`，但 `rc-task22` 的 renderer 观测字段要下一次全量 GUI 运行
+才会写进证据。Windows / Linux 的 `kind` 待 CI 运行。

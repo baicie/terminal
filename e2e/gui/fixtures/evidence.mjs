@@ -203,7 +203,7 @@ export function binaryInfo() {
  */
 export async function writeEvidence(
   caseId,
-  { verdict, terminal, window, command, notes, error, extra } = {},
+  { verdict, terminal, window, command, notes, error, extra, lifecycle } = {},
 ) {
   // ## The guard is against *claiming success*, not against specific labels
   //
@@ -252,10 +252,34 @@ export async function writeEvidence(
     }
   }
 
+  /*
+   * ## Which invocation wrote this file
+   *
+   * The path is fixed per case, so the file at `artifacts/<case>/<case>.json` is
+   * whatever the *last* run to reach this line left there. A spec that crashes before
+   * writing anything therefore leaves the previous run's PASS in place, and a runner
+   * that trusts the path reads a stale result as a fresh one.
+   *
+   * The runner generates both ids per invocation and passes them down; this module
+   * only records them. They are `null` when a spec is run by hand, which is the honest
+   * answer — a hand-run spec is not an invocation the runner scheduled, and the runner
+   * refuses it as evidence for one.
+   */
+  const runId = process.env.GUI_E2E_RUN_ID ?? null
+  const invocationId = process.env.GUI_E2E_INVOCATION_ID ?? null
+
   const record = {
     case: caseId,
     verdict: resolved,
     recordedAt: new Date().toISOString(),
+    runId,
+    invocationId,
+    /*
+     * `lifecycle` is only written by a spec that replaces the app process, and only
+     * with what it actually observed. The runner treats its absence on such a spec as
+     * UNPROVEN rather than assuming the restart went cleanly.
+     */
+    ...(lifecycle ? { lifecycle: redactDeep(lifecycle) } : {}),
     platform: platformInfo(),
     source: sourceInfo(),
     binary: binaryInfo(),

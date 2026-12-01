@@ -90,26 +90,67 @@ export interface RendererObservation {
   supported: boolean
   hasRenderer?: boolean | null
   rendererType?: string | null
+  /*
+   * ## What kind of renderer it is, and why the observation has to say
+   *
+   * `hasRenderer` is true for a `WebglRenderer` and for a `DomRenderer` alike, and the
+   * kind is the whole question: the product used to drop every healthy WebGL renderer
+   * because its health check looked for a DOM-only field. A probe that reported only
+   * `hasRenderer: true` described both the broken and the fixed build identically, so no
+   * case could tell "WebGL is working" from "WebGL was silently replaced".
+   *
+   * These fields are read from the same `_core` slice the product's own check reads
+   * (`renderer-health.ts`), so the probe and the product agree on what they are looking
+   * at rather than each guessing.
+   */
+  canvasAttached?: boolean | null
+  contextAlive?: boolean | null
+  rowContainer?: boolean | null
+  selectionContainer?: boolean | null
   reason?: string
 }
 
 export function observeRenderer(terminal: object): RendererObservation {
   const current = terminal as {
+    _core?: {
+      screenElement?: Element | null
+      _renderService?: {
+        hasRenderer?: () => boolean
+        _renderer?: { value?: unknown }
+      }
+    }
     _renderService?: {
       hasRenderer?: () => boolean
-      _renderer?: { value?: { constructor?: { name?: string } } | null }
+      _renderer?: { value?: unknown }
     }
   }
   try {
-    const service = current._renderService
+    /*
+     * `_core` first, the top-level field second. The product's check reads `_core`
+     * (that is where `_renderService` actually lives in this xterm build); the
+     * top-level shape is what the older probe read, so both are tried and the
+     * observation records which answered.
+     */
+    const service = current._core?._renderService ?? current._renderService
     if (service === undefined || service === null) {
       return { supported: false, reason: 'no _renderService on the terminal' }
     }
-    const renderer = service._renderer?.value ?? null
+    const renderer = (service._renderer?.value ?? null) as Record<string, unknown> | null
+    const shape = renderer ?? {}
+    const canvas = shape._canvas
+    const gl = shape._gl as WebGL2RenderingContext | undefined
+    const screen = current._core?.screenElement ?? null
+    const canvasAttached =
+      canvas instanceof HTMLCanvasElement && screen !== null && screen.contains(canvas)
     return {
       supported: true,
       hasRenderer: typeof service.hasRenderer === 'function' ? service.hasRenderer() : null,
-      rendererType: renderer?.constructor?.name ?? null,
+      rendererType: (renderer?.constructor as { name?: string } | undefined)?.name ?? null,
+      rowContainer: shape._rowContainer !== undefined,
+      selectionContainer: shape._selectionContainer !== undefined,
+      canvasAttached,
+      contextAlive:
+        typeof gl?.isContextLost === 'function' ? gl.isContextLost() === false : null,
     }
   } catch (error) {
     return { supported: false, reason: String(error) }

@@ -55,6 +55,28 @@ import {
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'rc-task04-restore'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 1
+/*
+ * ## The one spec that is allowed to lose wdio's session
+ *
+ * This case stops the app process on purpose — that is how it proves the restore survives
+ * a real startup — so wdio's own `DELETE /session/<id>` afterwards gets `ECONNREFUSED`
+ * and the runner used to record `FAILED` for a case whose every assertion passed.
+ *
+ * Declaring it is what bounds the exception. The runner grants it only when its evidence
+ * records the old process exiting and a new one starting (see `lifecycle` in the
+ * `after()` hook below), every declared case executed, and no case failed. A spec that
+ * tried to grant itself the same treatment without doing the restart is `UNDECLARED`,
+ * which is a failure.
+ */
+export const ALLOWS_PROCESS_RESTART = true
+
 
 const HOST_NAME = 'Restore Probe'
 
@@ -188,6 +210,21 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
   let lastStep = null
   /** Set once the case has restarted the app; the session is gone from then on. */
   let restartedInThisRun = false
+  /**
+   * What the restart actually observed, in the shape the runner's contract reads.
+   *
+   * Recorded here rather than inferred there: the runner never sees the old pid or the
+   * new one, so a claim that "the process was replaced" has to come from the only code
+   * that called `kill` and `spawn`. `null` fields are honest — a step that did not run
+   * leaves its fact unset, and an unset fact is `UNPROVEN`, not "probably fine".
+   */
+  const lifecycle = {
+    restartRequested: false,
+    oldProcessExited: null,
+    oldPids: [],
+    newProcessStarted: null,
+    newPid: null,
+  }
   const step = name => {
     lastStep = name
     notes.push(`step: ${name}`)
@@ -216,6 +253,13 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
           : notes.some(note => note.includes('NOT_RUN'))
             ? 'PARTIAL'
             : 'PASS',
+      /*
+       * The process replacement this spec is allowed to make. The runner reads exactly
+       * these three facts; the two extra (`oldPids`, `newPid`) are for a human reading the
+       * evidence, so "a restart happened" can be checked against the OS rather than taken
+       * on the spec's word.
+       */
+      lifecycle,
       extra: {
         /*
          * The case stops the app and starts a new process on purpose, so by the time the
@@ -785,6 +829,7 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
 
     step('restart the application against the same profile')
     restartedInThisRun = true
+    lifecycle.restartRequested = true
     const restart = await restartApplication({
       binaryPath: process.env.GUI_E2E_BINARY,
       profileEnv: {
@@ -792,6 +837,20 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
         TERMINAL_GUI_E2E_CONFIG_DIR: process.env.TERMINAL_GUI_E2E_CONFIG_DIR,
       },
     })
+    /*
+     * ## The three facts the runner gates the teardown exception on, as observed
+     *
+     * `restartApplication` already stops the old processes and reports per-pid whether
+     * each was still alive after SIGKILL, so this is a transcription of what it saw —
+     * not a second opinion about it. `newProcessStarted` is the new pid existing at all;
+     * `alive` (checked below) is whether it survived its startup window, which is a
+     * strictly stronger claim and the one the NOT_RUN branch uses.
+     */
+    lifecycle.oldPids = (restart.stopped ?? []).map(entry => entry.pid)
+    lifecycle.oldProcessExited =
+      restart.stopped !== undefined && restart.stopped.every(entry => entry.alive === false)
+    lifecycle.newPid = restart.newPid ?? null
+    lifecycle.newProcessStarted = restart.restarted === true && restart.newPid !== null
     notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, reason: restart.reason ?? null })}`)
     if (restart.restarted !== true || restart.alive !== true) {
       notes.push(`NOT_RUN: the application could not be restarted — ${restart.reason ?? 'unknown'}`)

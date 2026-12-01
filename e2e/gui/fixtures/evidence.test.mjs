@@ -320,3 +320,59 @@ test('every porcelain status shape excludes the evidence directory', () => {
     assert.equal(dirtySourceLines(line).length, 1, `should be kept: ${line}`)
   }
 })
+
+test('the record names the invocation that wrote it', async () => {
+  /*
+   * ## Why the identity is in the file and not inferred from the path
+   *
+   * The evidence path is fixed per case, so the file at
+   * `artifacts/<case>/<case>.json` is whatever the last run to reach the write left
+   * there. `scripts/run-gui-e2e.mjs` deletes it before each invocation, but a spec that
+   * restores an old file — or a future runner that forgets — must still be caught.
+   *
+   * These two fields are how. The runner generates them per invocation and compares;
+   * a file that does not carry the id it handed out is not evidence for that run.
+   */
+  process.env.GUI_E2E_RUN_ID = 'test-run-1'
+  process.env.GUI_E2E_INVOCATION_ID = 'test-run-1/e2e-test-identity'
+  try {
+    const record = await written('e2e-test-identity', { verdict: 'PASS', notes: 'x' })
+    assert.equal(record.runId, 'test-run-1')
+    assert.equal(record.invocationId, 'test-run-1/e2e-test-identity')
+  } finally {
+    delete process.env.GUI_E2E_RUN_ID
+    delete process.env.GUI_E2E_INVOCATION_ID
+  }
+})
+
+test('a hand-run spec records null identity rather than pretending to be an invocation', async () => {
+  // `null` is the honest answer: no runner scheduled this, so no run id exists. The
+  // runner refuses such a file as evidence for any invocation, which is correct.
+  const record = await written('e2e-test-no-identity', { verdict: 'PASS', notes: 'x' })
+  assert.equal(record.runId, null)
+  assert.equal(record.invocationId, null)
+})
+
+test('a lifecycle block is recorded verbatim so the runner can gate on it', async () => {
+  /*
+   * The restart contract is only checkable if the spec's observations reach the file.
+   * The values are not interpreted here — the runner decides — but a dropped or
+   * rewritten block would make every restart spec `UNPROVEN`.
+   */
+  const lifecycle = {
+    restartRequested: true,
+    oldProcessExited: true,
+    oldPids: [1234],
+    newProcessStarted: true,
+    newPid: 5678,
+  }
+  const record = await written('e2e-test-lifecycle', { verdict: 'PASS', notes: 'x', lifecycle })
+  assert.deepEqual(record.lifecycle, lifecycle)
+})
+
+test('no lifecycle block is written by a spec that did not restart', async () => {
+  // An empty block would read as "a restart was considered"; absence is the signal the
+  // runner uses to tell an ordinary spec from a restarting one.
+  const record = await written('e2e-test-no-lifecycle', { verdict: 'PASS', notes: 'x' })
+  assert.equal('lifecycle' in record, false)
+})

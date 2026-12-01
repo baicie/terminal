@@ -43,6 +43,14 @@ import {
 } from '../fixtures/resource-series.mjs'
 
 const CASE = 'e2e-09'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 1
+
 
 /*
  * Derived from this file's own location, not `process.cwd()`: WDIO runs with the config's

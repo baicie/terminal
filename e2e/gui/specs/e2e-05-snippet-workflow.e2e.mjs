@@ -24,6 +24,14 @@ import { browser } from '@wdio/globals'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'e2e-05'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 6
+
 
 /** A name no other run would produce, so the row can only be this run's. */
 const SNIPPET_NAME = `e2e-05 probe ${Date.now()}`

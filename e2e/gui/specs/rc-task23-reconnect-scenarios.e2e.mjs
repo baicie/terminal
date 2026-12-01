@@ -38,6 +38,14 @@ import { startSeededSshd, trustHostKey } from '../fixtures/seed-sftp-host.mjs'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'rc-task23-reconnect-scenarios'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 4
+
 const CASE_REVISION = 2
 
 /** The tab's own state, scoped to remote tabs so a local one cannot answer for it. */

@@ -21,6 +21,14 @@ import { browser } from '@wdio/globals'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'rc-ssh-output-diagnosis'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 1
+
 
 /**
  * Everything the page can say about the terminal the user is looking at.
@@ -146,6 +154,45 @@ async function layers(label) {
             hasRowContainer: value?._rowContainer !== undefined && value?._rowContainer !== null,
             hasSelectionContainer:
               value?._selectionContainer !== undefined && value?._selectionContainer !== null,
+            /*
+             * ## Which kind of renderer this is, and whether that kind can draw
+             *
+             * `hasRowContainer` is a `DomRenderer` field and nothing else has it. Reading
+             * only that field is how the product came to replace **every healthy WebGL
+             * renderer** with a DOM one on every tab: a `WebglRenderer` legitimately has no
+             * row container, so the check reported "cannot draw" for the best case.
+             *
+             * The kind is therefore identified positively, by what the renderer owns — see
+             * `renderer-health.ts`, which the product uses and which this mirrors:
+             *
+             *   DOM    `_rowContainer` + `_selectionContainer`
+             *   WebGL  a canvas attached to the terminal's `screenElement`, plus `_gl`
+             *
+             * The `kind` field is what makes "WebGL is working" distinguishable from "WebGL
+             * was silently replaced" in the evidence, which `hasRenderer: true` alone never
+             * could.
+             */
+            kind: (() => {
+              if (!value) return 'none'
+              if (value._rowContainer !== undefined || value._selectionContainer !== undefined) {
+                return 'dom'
+              }
+              if (value._canvas instanceof HTMLCanvasElement || value._gl !== undefined) {
+                return 'webgl'
+              }
+              return 'unknown'
+            })(),
+            canvasAttached: (() => {
+              const canvas = value?._canvas
+              const screen = core?.screenElement ?? null
+              return canvas instanceof HTMLCanvasElement && screen !== null
+                ? screen.contains(canvas)
+                : null
+            })(),
+            contextAlive:
+              typeof value?._gl?.isContextLost === 'function'
+                ? value._gl.isContextLost() === false
+                : null,
             elementClass: typeof value?._element?.className === 'string'
               ? value._element.className.slice(0, 80)
               : null,

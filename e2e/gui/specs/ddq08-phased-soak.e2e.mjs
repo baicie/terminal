@@ -34,6 +34,14 @@ import { canSample, findAppPid, sampleProcess } from '../fixtures/process-sample
 import { buildSeries } from '../fixtures/resource-series.mjs'
 
 const CASE = 'ddq08-phased-soak'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 1
+
 
 /**
  * Rounds per phase.
