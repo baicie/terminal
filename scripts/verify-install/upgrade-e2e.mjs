@@ -2087,12 +2087,29 @@ async function main() {
         ? await runWindows(parsed.flags)
         : await runLinux(parsed.flags)
   console.log(JSON.stringify(result, null, 2))
-  // PARTIAL is a real result (for example, AppImage payloads without internal
-  // version metadata). The independent evidence gate decides whether its
-  // missing facts are acceptable; only FAIL/NOT_RUN make the harness itself red.
-  const hasFailedCheck = Array.isArray(result.checks) &&
-    result.checks.some(check => check.status === 'FAIL')
-  process.exitCode = result.status === 'FAIL' || result.status === 'NOT_RUN' || hasFailedCheck ? 1 : 0
+  /*
+   * ## What makes the harness itself red
+   *
+   * `FAIL` is the only status that means "this ran and the product was wrong". Every
+   * other non-PASS status is a statement about the *environment*, and the evidence
+   * contract — not this process — decides whether it is acceptable:
+   *
+   *   * `PARTIAL` is a real result (AppImage payloads without internal version
+   *     metadata), and `check-upgrade-evidence.mjs --require-contract` reads it;
+   *   * `NOT_RUN` is what a shared runner produces on purpose. Measured on
+   *     `windows-latest`: the isolation classifier correctly refuses with
+   *     `REFUSED_SHARED_RUNNER_PROFILE` — "a shared runner profile cannot prove this
+   *     upgrade without touching real user data" — the report says `NOT_RUN`, and the
+   *     job still failed on this line. That turns a correct refusal into a permanent
+   *     red check on every PR, which is how a real failure later gets ignored.
+   *
+   * A failed **check** is still red whatever the status says: a check that recorded
+   * `FAIL` while the overall status stayed PARTIAL is a contradiction, and this line is
+   * the only place that catches it.
+   */
+  const hasFailedCheck =
+    Array.isArray(result.checks) && result.checks.some(check => check.status === 'FAIL')
+  process.exitCode = result.status === 'FAIL' || hasFailedCheck ? 1 : 0
 }
 
 main().catch(error => {

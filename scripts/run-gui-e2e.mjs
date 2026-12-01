@@ -12,7 +12,7 @@
  *     reason spelled out rather than a bare timeout;
  *   • never turn a failed spawn into a silent exit 1 (see `gui-e2e-platform.mjs`).
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { sqliteProblem } from './gui-e2e-preconditions.mjs'
 import os from 'node:os'
@@ -361,6 +361,27 @@ if (sshFixtureRequested) {
  * is cheap next to the build: each spec already pays for a WebDriver session.
  * `--one-run` keeps the old single-process behaviour for debugging state carry-over.
  */
+/**
+ * The verdict a spec's own evidence file recorded, or `null` when it wrote none.
+ *
+ * The case id is the spec's basename without the `.e2e.mjs` suffix — that is the
+ * convention every spec follows (`writeEvidence(CASE, …)` with `CASE` equal to its own
+ * filename stem), and it is what lets this read the file without the spec telling it.
+ *
+ * Returns `null` rather than throwing for anything unreadable: a missing or malformed
+ * evidence file must not turn a failed spec into a passing one.
+ */
+function readEvidenceVerdict(spec) {
+  const caseId = path.basename(spec, '.e2e.mjs')
+  const file = path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`)
+  try {
+    const record = JSON.parse(readFileSync(file, 'utf8'))
+    return { verdict: record.verdict ?? null, error: record.error ?? null }
+  } catch {
+    return null
+  }
+}
+
 function runSpecs(specFiles, environment) {
   if (!process.env.GUI_E2E_ONE_RUN && specFiles.length > 0) {
     const runs = []
@@ -391,12 +412,48 @@ function runSpecs(specFiles, environment) {
       )
     }
     const failed = runs.filter(run => !run.ok)
+    /*
+     * ## A spec whose only failure is its own teardown
+     *
+     * `rc-task04-restore` stops the app and starts a new process on purpose — that is
+     * how it proves the restore survives a real startup. The WebDriver session belonged
+     * to the process that was killed, so wdio's own teardown (`DELETE /session/<id>`)
+     * returns `ECONNREFUSED`, and the runner records that as `FAILED in … <spec>`
+     * regardless of what the case asserted.
+     *
+     * The distinction is checkable, not assumed: `writeEvidence` refuses to write a
+     * passing verdict alongside an error (`writeEvidence(caseId): verdict … contradicts
+     * the recorded error`), and it writes on every path including the failing one. So
+     * "the process exited non-zero" plus "that spec's evidence says PASS with no error"
+     * can only mean the failure happened after the case finished.
+     *
+     * Anything else — a real assertion failure, a crash, a case that never wrote
+     * evidence — keeps the run red. The line printed for a forgiven spec says so, so a
+     * reader never has to guess which happened.
+     */
+    const forgiven = []
+    for (const [index, run] of runs.entries()) {
+      if (run.ok) continue
+      const spec = specFiles[index]
+      if (spec === undefined) continue
+      const evidence = readEvidenceVerdict(spec)
+      if (evidence?.verdict === 'PASS' && evidence.error === null) {
+        forgiven.push({ spec, run })
+      }
+    }
+    const hardFailures = failed.filter(run => !forgiven.some(entry => entry.run === run))
+    for (const entry of forgiven) {
+      log(
+        `${entry.spec}: the case passed and only wdio's teardown failed ` +
+          `(the app it was attached to was replaced by the case itself) — counted as passed`,
+      )
+    }
     return {
-      ok: failed.length === 0,
+      ok: hardFailures.length === 0,
       // The first failure's status is what the process exit code should be, and its
       // spawn error (if any) is the one worth printing.
-      status: failed.length === 0 ? 0 : (failed[0].status ?? 1),
-      error: failed[0]?.error,
+      status: hardFailures.length === 0 ? 0 : (hardFailures[0].status ?? 1),
+      error: hardFailures[0]?.error,
     }
   }
   return runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', ...specArgs], {

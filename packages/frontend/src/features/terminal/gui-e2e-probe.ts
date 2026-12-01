@@ -1,4 +1,8 @@
-import { selectActiveTerminal } from './gui-e2e-probe-active-terminal'
+import {
+  observeRenderer,
+  selectActiveTerminal,
+  type RendererObservation,
+} from './gui-e2e-probe-active-terminal'
 
 /**
  * Read-only terminal probe for native GUI E2E.
@@ -75,6 +79,8 @@ interface ProbeWindow extends Window {
   __terminalGuiE2E?: {
     marker: string
     snapshot(): { cols: number; rows: number; lines: number; text: string }
+    /** xterm's own view of its renderer; shape lives in `RendererObservation`. */
+    rendererState(): RendererObservation
     /**
      * Type into the terminal as if the user did.
      *
@@ -140,17 +146,9 @@ export function installGuiE2EProbe(terminal: ProbeTerminal): () => void {
   ;(target as unknown as { __terminalGuiE2EProbes?: ProbeTerminal[] }).__terminalGuiE2EProbes =
     registry
   /*
-   * ## `term.element` is a read-only getter — assigning to it throws
-   *
-   * Measured: `TypeError: Attempted to assign to readonly property.` from inside
-   * `installGuiE2EProbe`, which left `__terminalGuiE2EProbes` at 0. Every case that needs
-   * the probe then reported "the frontend was built without VITE_TERMINAL_GUI_E2E=1" — a
-   * claim about the build flag that was simply false, and one that sent this
-   * investigation after the bundler for two rounds.
-   *
-   * Nothing is assigned and no element argument is taken: xterm sets `element` in
-   * `open()`, which runs before this installs, and `selectActiveTerminal` reads that
-   * getter. The second parameter existed for a caller that never arrived.
+   * `term.element` is a read-only getter: assigning to it throws, which left the registry
+   * empty while every case blamed the build flag. xterm sets it in `open()`, before this
+   * installs, and `selectActiveTerminal` reads that getter.
    */
   registry.push(terminal)
 
@@ -263,6 +261,10 @@ export function installGuiE2EProbe(terminal: ProbeTerminal): () => void {
       const read = (globalThis as { __terminalExtensionProbe?: () => unknown })
         .__terminalExtensionProbe
       return typeof read === 'function' ? read() : { unsupported: true }
+    },
+
+    rendererState() {
+      return observeRenderer(activeTerminal())
     },
 
     snapshot() {

@@ -13,6 +13,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   isHiddenByLayout,
+  observeRenderer,
   selectActiveTerminal,
   type SelectableTerminal,
 } from './gui-e2e-probe-active-terminal'
@@ -94,5 +95,55 @@ describe('selectActiveTerminal', () => {
     mount({ hiddenBy: 'invisible' })
     const registry = [entry(), entry()]
     expect(selectActiveTerminal(registry, registry[0])).toBe(registry[1])
+  })
+})
+
+describe('observeRenderer reports what xterm knows, not what the DOM shows', () => {
+  it('reports a terminal that has a renderer', () => {
+    /*
+     * The distinction this function exists for: a blank screen with `hasRenderer: true`
+     * means the DOM was removed after creation, while `false` means the renderer never
+     * existed. Those are different defects and the DOM cannot tell them apart.
+     */
+    const observation = observeRenderer({
+      _renderService: {
+        hasRenderer: () => true,
+        _renderer: { value: { constructor: { name: 'DomRenderer' } } },
+      },
+    })
+    expect(observation.supported).toBe(true)
+    expect(observation.hasRenderer).toBe(true)
+    expect(observation.rendererType).toBe('DomRenderer')
+  })
+
+  it('reports a terminal with no renderer', () => {
+    // The measured SSH shape: a terminal holding 43 buffered lines and no renderer.
+    const observation = observeRenderer({
+      _renderService: { hasRenderer: () => false, _renderer: { value: null } },
+    })
+    expect(observation.supported).toBe(true)
+    expect(observation.hasRenderer).toBe(false)
+    expect(observation.rendererType).toBeNull()
+  })
+
+  it('reports unsupported rather than throwing when the fields move', () => {
+    /*
+     * These are private fields. A future xterm that renames them must turn this into a
+     * stated "unsupported" rather than an exception inside a diagnostic — the whole point
+     * of the probe is to keep recording when the thing it measures changes shape.
+     */
+    expect(observeRenderer({}).supported).toBe(false)
+    expect(observeRenderer({ _renderService: null }).supported).toBe(false)
+  })
+
+  it('survives a getter that throws', () => {
+    const hostile = {
+      get _renderService() {
+        throw new Error('boom')
+      },
+    }
+    const observation = observeRenderer(hostile)
+    expect(observation.supported).toBe(false)
+    expect(observation.reason).toContain('boom')
   })
 })

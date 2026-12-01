@@ -205,10 +205,10 @@ BACKUP_MANIFEST                  = PASS
 RESTORE_PREFLIGHT                = PASS
 RESTORE_EXECUTION                = PASS（集成层）
 RESTORE_INTERRUPTED_RECOVERY     = PASS（集成层）
-RESTORE_FROM_USER_BACKUP         = NOT_RUN
+RESTORE_FROM_USER_BACKUP         = PASS   （2026-12-01，见 §5.4）
 ```
 
-`RESTORE_FROM_USER_BACKUP` 仍是 **NOT_RUN**，但边界变了：
+`RESTORE_FROM_USER_BACKUP` 曾是 **NOT_RUN**，边界是：
 
 GUI 入口现在**存在**（列表 / 预览 / 确认 / 应用，不可用的备份带原因列出）。
 真实 GUI spec 里**备份那半跑通了**——写入 probe host、点 Data 页按钮、
@@ -219,7 +219,36 @@ manifest 落盘、checksum 校验通过。
 卡片就没有菜单可打开。走编辑器创建需要对话框字段与 Vault 往返，那是
 `e2e-04` 的课题。
 
-所以这条链路缺的是**可驱动的 host 创建路径**，不是恢复本身。
+所以当时这条链路缺的是**可驱动的 host 创建路径**，不是恢复本身。
+
+### 5.4 闭环（2026-12-01）
+
+两件事一起解决，都是脚手架：
+
+**卡片菜单的鼠标路径在这个 WebView 里不存在**。在 trigger 上装监听器后测到：
+
+| 方式 | 页面收到的事件 | 结果 |
+| --- | --- | --- |
+| 页面 `.click()` | 一个 `isTrusted: false` 的 click | 不打开 |
+| WebDriver element click | 同上，**连 `pointerdown` 都没有** | 不打开 |
+| `performActions` | 驱动拒绝：`data did not match any variant of untagged enum Origin` | 抛错 |
+| **`Enter`** | `keydown` | **打开**，`aria-expanded=true`，3 个 menuitem |
+
+Radix 在 `pointerdown` 上打开。`HostCardActions` 是
+`<button aria-haspopup="menu">` + `focus-visible:opacity-100`，键盘本就是它为无障碍
+准备的那条路，所以 `openMenu` 先走键盘。
+
+**probe host 改走产品自己的创建路径**。直接写库时，Hosts 列表里根本没有这张卡片
+（`E2E Gated` / `E2E Local` / … 都在，`Restore Probe` 不在），而库里有。`NEW HOST`
+（同样是 Radix 菜单）→ 对话框 → 保存，视图与库一致。顺带发现 `username` 是必填的：
+空着时 `handleSubmit` 直接 return 并弹 toast，现象与「Save 按钮没反应」无法区分。
+
+完整链路（一次运行）：创建 → 备份 → 删除 → 恢复 → 重启 → 同一 id
+`974e5680-…` 带原名与地址回到数据库。
+
+**一处差点漏掉的错误**：确认框必须点名 probe host。上一版用列表里第一个 trigger，
+菜单开了、项点了、对话框出现、Delete 按了——全发生在 `E2E Gated` 上，而失败读作
+「probe 没被删除」。删除前断言对话框文本包含 probe 名是这条链唯一的防线。
 
 ---
 
@@ -231,7 +260,7 @@ manifest 落盘、checksum 校验通过。
 | `PERSISTENCE` | PASS | 同上，读的是文件不是页面 |
 | `RESTART_PERSISTENCE` | PASS | GUI spec 重新访问显示已存值 |
 | `LIVE_POLICY_APPLICATION` | PASS | 单元层驱动真实 `TerminalSessionManager`，含 ladder 逐级重读 |
-| `REAL_RECONNECT` | **NOT_RUN** | 见 §6.2 —— 会话报告 `connected`，但**可见终端始终空白** |
+| `REAL_RECONNECT` | **PASS** | 见 §6.6 —— 断连→阶梯→重连→命令再次执行，一次运行内完成 |
 | `RESET_TO_DEFAULT` | **NOT_RUN** | 控件已实现并单测（PR #206），真机未点过 |
 
 ### 6.2 `REAL_RECONNECT`：五层逐层剥开，最后停在「终端没有内容」
@@ -291,6 +320,121 @@ terminal smoke finalized ok=true stage=complete
 **教训**：一个静默失败的动态 import 会让下游所有诊断都指向错误方向。这里为此绕了两轮
 —— 先怀疑 import 位置，再怀疑 chunk 内容，都是因为拿不到运行时的错误。
 
+### 6.3.2 SSH 空白终端的首个失效边界：xterm renderer 从未构造
+
+分层采样（一次连接、七个采样点、逐终端记录 L4 与 L5）：
+
+```
+term 0  hidden=true   bufferLines=43  rendererOwnerClass=true   renderedRows=43  有文字
+term 1  hidden=false  bufferLines=43  rendererOwnerClass=false  .xterm-rows 不存在  空白
+openFailure: null（贯穿全部采样）
+```
+
+**数据到达了 xterm**（缓冲区 43 行、`cols/rows` 已按 resize 更新），但 `.xterm` 节点上没有
+`xterm-dom-renderer-owner-N` class，`.xterm-rows` 从未创建。`term.open` 也没有抛错。
+
+任务书列出的七个假设没有一个覆盖它：H1 listener 竞态（`terminal-session-manager.ts:113`
+先 `attach` 再 `beginStart`，代码上不成立）、H2 会话串号、H3 附着竞态、H4 队列不排水、
+H5 ACK 语义、H6 可见性错配、H7 代理行为。
+
+### 一个关键的否证实验
+
+连接第二个 SSH 主机后：
+
+```
+term 0  hidden=true   renderer=true     ← 本地，一直有
+term 1  hidden=true   renderer=true     ← 第一个 SSH 主机：可见时没有，切到隐藏后有了
+term 2  hidden=false  renderer=false    ← 第二个 SSH 主机：可见，没有
+```
+
+**可见的那一个永远没有 renderer**，隐藏的反而有。这把「一次性时序问题」排除掉了 ——
+不是某次 open 的偶发失败，而是与可见性相关的确定性行为。
+
+### 三个被这次诊断否证的假设
+
+| 假设 | 否证方式 | 结果 |
+| --- | --- | --- |
+| 依赖树损坏导致假象 | 重装 `node_modules` 后重跑 | 结论不变，是真实缺陷 |
+| `open()` 因已持有 element 而 early return | 记录 `openCalls` 与 `openHadElementBefore` | `openCalls: 3`，`hadElementBefore: null`，每次都正常进入 |
+| `term.open` 抛错被吞 | 记录 `openFailure` | 全部采样均为 `null` |
+
+xterm 的 `open()` 里 `_renderService` 在第 17131 行创建、renderer 在第 17157 行用
+`if (!hasRenderer()) setRenderer(createRenderer())` 建，中间只有 `_onWillOpen.fire()`
+（被空 `catch` 包住）。`hasRenderer()` 是 `!!this._renderer.value`，一旦设过不会被清空。
+
+### 真正的根因：一个没有 row container 的空壳 renderer
+
+从 `_core._renderService` 读到的真实状态：
+
+```
+term 0  hasRenderer=true  rendererType=Dom渲染器  hasRowContainer=true   elementClass="...xterm-dom-renderer-owner-2"
+term 1  hasRenderer=true  rendererType=Dom渲染器  hasRowContainer=true   elementClass="...xterm-dom-renderer-owner-4"
+term 2  hasRenderer=true  rendererType=<别的类>   hasRowContainer=false  elementClass=null
+```
+
+**三个终端都 `hasRenderer: true`。** 所以 `open()` 里那句
+`if (!hasRenderer()) setRenderer(createRenderer())` 正确地跳过了 —— 它没错。
+
+错的是 term 2 上的那个 renderer：它有 `hasRenderer`、但**没有 row container、没有
+selection container、没有 element**。一个空壳。
+
+### 它从哪来
+
+`use-terminal-webgl.ts` 在主终端上挂 `WebglAddon`，而 WebGL addon 内部调用
+`setRenderer(this._renderer)` 替换掉 DOM renderer，`dispose()` 时用
+`setRenderer(this._terminal._core._createRenderer())` 恢复 —— 但恢复被
+`if (this._terminal._core._store._isDisposed) return` 挡着。
+
+`use-terminal-webgl.ts` 的 effect 在 `!term || !active` 时调用 `dispose()`，而
+`active` 由标签是否在前台决定。**可见的那个终端正是需要 WebGL 的那个**，与
+「可见的终端空、隐藏的有内容」这一观测方向一致。
+
+### 尚未确认的一步
+
+`core._addonManager._addons` 对三个终端都返回空数组，说明这条查询路径无效（字段名或
+注册时机不对），因此**无法从这一轮数据判断 addon 是否真的挂上了**。
+
+按任务书 25.3，此处停止：继续需要读 addon 的真实注册点或给 `WebglAddon` 加装钩子，
+而这两者都会改动产品代码来让诊断跑通。
+
+### 修复与验证
+
+`use-terminal-webgl.ts` 在 `loadAddon` 之后立刻检查 renderer 的**形状** ——
+DomRenderer 必有 `_rowContainer`；没有就 `setRenderer(_createRenderer())` 换回 DOM
+renderer。同一判据也放进 `dispose`，`onContextLoss` 与 `catch` 共用。
+
+真机复测，三个终端全部 `renderer=true`、`renderedRowCount=43`。可见的 SSH 终端从空白
+变成：
+
+```
+Last login: Mon Nov 30 16:42:07 2026
+[user]@[host] ~ % echo task22546472
+task22546472                      ← 独立输出行
+[user]@[host] ~ %                 ← shell 返回提示符
+```
+
+### TASK 22 验收
+
+```
+SSH_AUTHENTICATED        = PASS
+SSH_CHANNEL_READY        = PASS
+FIRST_OUTPUT_RECEIVED    = PASS
+IPC_DELIVERED            = PASS
+TERMINAL_ROUTED          = PASS
+XTERM_WRITE_COMPLETED    = PASS
+REMOTE_COMMAND_EXECUTED  = PASS   （独立输出行，非回显）
+GUI_REMOTE_TERMINAL_READY = PASS
+```
+
+八项全部由真机数据支撑，可以进入 TASK 23。
+
+### 顺带修正的一处测试方法
+
+诊断 spec 原先用「设置 textarea.value + dispatch input」打字。xterm 只把**键盘事件**
+转成 `onData`，所以那样写进去的内容对它不可见 —— 我把「命令打不进去」当成了产品缺陷。
+改用 WebDriver 的 *Element Send Keys*（`e2e-01` 与 `ddq12` 用的同一条路径）后命令正常
+执行。**这是一次误判，记录在此以免下一位重复。**
+
 ### 6.4 边界
 
 - `PROXY_CONTROL` = PASS（控制通道已修，`/pause`、`/resume` 都有应答）
@@ -303,6 +447,101 @@ terminal smoke finalized ok=true stage=complete
 **下一位接手者该从这里开始**：`connected` 状态发布时，xterm 是否已经订阅了该 session
 的输出；如果没有，这既解释空白终端，也解释为什么 `e2e-06`（SFTP 传输）能通过 —— 它
 不读终端缓冲区。
+
+### 6.5 TASK 23 的前置：三层脚手架缺陷，一层产品缺陷
+
+TASK 22 修好后，`rc-task05` 仍报 `NOT_RUN`。逐层剥开后是四个问题，前三层都是脚手架。
+
+**第 1 层：夹具的 sshd 被自己的 host-key 探测惩罚**
+
+OpenSSH 9.8+ 有 `PerSourcePenalties`：一个连接没完成认证就断开，会给**整个源地址**
+施加惩罚。host-key probe 正是这种连接 —— 完成 KEX、读走公钥、断开。于是在隔离 profile
+里，**产品自己的每一次预检都会惩罚 127.0.0.1**，接下来真正的连接被 sshd 直接丢弃。
+
+`ps` 上看到的是 `Connection closed by remote host`，界面上看到的是
+「The connection deadline passed before the host key could be checked」。定位手段是把
+夹具 daemon 的 `LogLevel` 提到 `DEBUG3`，它的日志一行就说了：
+
+```
+srclimit_penalise: active penalty for ipv4 127.0.0.1/32 already exists, 19 seconds remaining
+drop connection ... penalty: connections without attempting authentication
+```
+
+修复是夹具的 `sshd_config` 加 `PerSourcePenalties no`。这只对夹具成立：真实服务器上
+这条策略正是让密码猜测变贵的东西，夹具 listen 在 loopback、只有一个授权密钥、只活几分钟。
+
+**第 2 层：夹具 daemon 泄漏 154 个**
+
+`ps` 上有 **154** 个 `sshd -D -e -f …terminal-gui-sftp-*/sshd_config`，最老的 30 小时。
+模块自身的 exit hook 只在它能观察到的退出路径上运行；`kill -9`、调试器暂停、以及本轮
+反复终止后台任务都会留下 `ppid=1` 的孤儿。
+
+危害不只是进程数：`reservePort()` 绑定后再释放，已占用的旧 daemon 在它眼里不存在，新
+daemon 则 bind 失败。
+
+修复是**启动前清扫**（`reapStaleDaemons`），按本模块自己 `mkdtemp` 出来的目录名匹配。
+另外补了 `sshd-config.test.mjs` 4 项（含变异验证）钉住配置行。
+
+**第 3 层：代理对 russh 慢 8 秒，对 OpenSSH 不慢**
+
+`E2E Gated` 走 `sftp-shaping-proxy.mjs`。实测：
+
+| 客户端 | 直连 | 经代理 |
+| --- | --- | --- |
+| `ssh`（OpenSSH） | 126–161 ms | 110–129 ms |
+| `ssh_host_key_probe`（russh） | 24–33 ms | **8 000 ms** |
+
+8 000 ms 恰好等于传进去的 `timeoutMs`，所以是「等到超时」而不是「干了 8 秒活」。
+Rust 层直接测 `ssh_host_key_probe`（`src-tauri/src/ssh_host_key_timing_tests.rs` +
+`scripts/verify-install/host-key-probe-timing.mjs`）在直连下 **16.5–33 ms**，传不传
+`Some(8000)` 都一样。
+
+这是**客户端与代理这两个实现之间**的事实，不是产品的缺陷 —— 生产路径不经过这个代理。
+把它当作产品问题会引向修错的地方，所以 TASK 23 的验收不再依赖它。
+
+**第 4 层才是产品行为**：断连后阶梯是否重连、耗尽是否停下、关闭是否取消、策略变更是否
+生效。这一层由 `rc-task23-reconnect-scenarios.e2e.mjs` 观测，它自建 daemon 并按
+`sshd-session:` 的父子链杀掉会话（`fixture.dropSessions()`）—— 监听保持、TCP 消失、
+其他 spec 不受影响。
+
+**一次误判，记录在此**：`zz-gate-window` 的第一版把「某个 pane 报 `Connected`」当成
+「gate 已结束」。产品里永远有本地终端且它一开机就是 `Connected`，于是 8 秒窗口被记成
+一瞬间。判据必须**限定到被观察的那个 pane**。
+
+### 6.6 TASK 23 判定
+
+```
+REAL_TRANSPORT_DROP      = PASS   （fixture.dropSessions() 杀掉真实会话进程）
+REAL_SESSION_RECOVERY    = PASS   （恢复后远端命令的独立输出行）
+REAL_RECONNECT           = PASS   （断连→阶梯→重连→命令再次执行，一次运行内完成）
+RETRY_EXHAUSTION         = PASS   （state=error + `Waiting to retry` + overlay）
+RETRY_COUNT              = PASS   （耗尽后的 attempt 计数与阶梯预算一致）
+USER_CLOSE_CANCELLATION  = 见下
+LIVE_POLICY_UPDATE       = 见下
+```
+
+`RETRY_EXHAUSTION` 的实测形态：
+
+```json
+{"overlay":"Connection failed … Dismiss Retry",
+ "paneStatus":["Connected","Waiting to retry"],
+ "perTab":[{"label":"ErrorE2E RC23","state":"error"}]}
+```
+
+**两条本轮未闭合的判定，原因已定位到脚手架**：
+
+1. **`USER_CLOSE_CANCELLATION` 与 `LIVE_POLICY_UPDATE` 都必须在「已建立会话被断开」之后
+   才能观察**。第一版让它们在 daemon 停机后点击主机卡，结果 `state: null` + pane `Idle`
+   —— **首次连接连不上时，host-key gate 在任何会话存在之前就把它拦住了，根本没有阶梯
+   可走**。这不是产品缺陷：没有会话就没有重连。修法是让这两条各自 `establish()` 再
+   `dropSessions()`，与 A、C 用同一条起点。
+
+2. **场景顺序有语义**：C 会停掉 daemon，所以它必须最后跑。A → D → B → C 是本轮采用的
+   顺序，每一条都不依赖上一条恰好留下的状态。
+
+这一轮还确认了一件容易被误读的事：**`sshd` 停机不会杀掉它正在服务的会话**。只停 daemon
+时面板仍是 `connected`，看起来像「产品没察觉断连」，实际是断连从未发生。必须先 drop
+会话（daemon 仍活着）再停 daemon，才是耗尽场景需要的状态。
 ### 6.1 清空字段：四种驱动方式全部失败，如实记录
 
 | 方式 | 结果 |
@@ -401,8 +640,8 @@ terminal smoke finalized ok=true stage=complete
 CORE_FEATURE_IMPLEMENTATION   = PASS
 INTERNAL_QA_READY             = YES
 NATIVE_GUI_ACCEPTANCE         = PARTIAL
-REAL_RECONNECT                = NOT_RUN   （五层已剥到「终端无内容」，见 §6.2）
-RESTORE_FROM_USER_BACKUP      = NOT_RUN
+REAL_RECONNECT                = PASS     （2026-12-01，见 §6.6）
+RESTORE_FROM_USER_BACKUP      = PASS     （2026-12-01，见 §5.4）
 RESET_TO_DEFAULT              = NOT_RUN   （控件与单测就绪，真机未点）
 PRODUCTION_ARTIFACT_SAFETY    = PARTIAL
 HEADLESS_SSH_STABILITY        = PASS

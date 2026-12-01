@@ -229,7 +229,20 @@ export async function writeEvidence(
   mkdirSync(path.join(dir, 'screens'), { recursive: true })
 
   let screenshot = null
-  if (globalThis.browser?.saveScreenshot) {
+  /*
+   * ## A case that restarted the app has no session to photograph
+   *
+   * Measured on `rc-task04-restore`: the case stops the app and starts a new process to
+   * prove the restore survives a real startup, which is the whole point of that case.
+   * The WebDriver session belonged to the process that was killed, so `screenshot`
+   * returns `ECONNREFUSED` — and wdio records that error **against the spec**, turning
+   * a run whose every assertion passed into `FAILED in … rc-task04-restore.e2e.mjs`.
+   *
+   * The `try/catch` below already kept the exception from escaping, but wdio's own
+   * command wrapper reports the failed command regardless of who catches it. A caller
+   * that knows its session is gone says so, and no command is issued at all.
+   */
+  if (extra?.skipScreenshot !== true && globalThis.browser?.saveScreenshot) {
     try {
       const file = path.join(dir, 'screens', `${caseId}-${Date.now()}.png`)
       await globalThis.browser.saveScreenshot(file)

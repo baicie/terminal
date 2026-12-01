@@ -137,6 +137,69 @@ async function sqlite() {
   }
 }
 
+/**
+ * Stop any sshd left behind by an earlier run, before starting a new one.
+ *
+ * ## The leak this exists for
+ *
+ * Measured on this machine after a session of interrupted GUI runs: **154** live
+ * `sshd -D -e -f …/terminal-gui-sftp-XXX/sshd_config` processes, the oldest 30 hours
+ * old. The exit hooks in this module do stop their own daemon, but they only run when
+ * *this* process ends in a way it can observe: a `SIGKILL`, a paused debugger session,
+ * or a `kill -9` from a terminal leaves a `ppid=1` daemon with nothing left to reap it.
+ *
+ * The damage is not cosmetic. `reservePort()` binds and releases a number, so a stale
+ * daemon already holding that port is invisible until the new sshd fails to bind, and
+ * every leaked daemon keeps its whole throwaway directory alive. Measured while
+ * chasing this: repeated connection probes against a machine with many leaked daemons
+ * produced intermittent `Connection closed by remote host` that read like a product
+ * defect.
+ *
+ * ## Why only this module's own directories
+ *
+ * The match is `/terminal-gui-sftp-<random>/sshd_config` — a path this module creates
+ * with `mkdtemp`. Nothing else on a developer's machine uses that prefix, so a user's
+ * real sshd, or another project's fixture, cannot be hit by it. Killing by pattern is
+ * normally the wrong tool; the pattern here is a directory name this module minted.
+ */
+async function reapStaleDaemons() {
+  if (process.platform === 'win32') return
+  let listing
+  try {
+    listing = await execFileAsync('ps', ['-ax', '-o', 'pid=,command='])
+  } catch {
+    // `ps` unavailable: the per-run exit hooks still cover the normal paths.
+    return
+  }
+  /*
+   * ## Only daemons whose parent is gone
+   *
+   * The first version killed every `terminal-gui-sftp-*` sshd it could see. That is
+   * wrong in the one case that matters: a single runner process starts several fixtures
+   * (the main one, plus one per spec that has to stop its own server), and each new
+   * `startSeededSshd` would then kill the daemons its siblings are still using.
+   *
+   * A leaked daemon is recognisable by its parent: the process that started it is gone,
+   * so `ppid` is 1 (or the launchd reaper on macOS). One this process started has this
+   * process as its parent, and it is kept. `liveDaemons` would answer the same question
+   * for this module's own instance, but the leak this cleans up was created by a
+   * *previous* process, whose registry no longer exists.
+   */
+  const ownPid = String(process.pid)
+  for (const line of listing.stdout.split('\n')) {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+sshd: .*terminal-gui-sftp-[^/]+\/sshd_config/)
+    if (match === null) continue
+    const [, pid, ppid] = match
+    if (pid === ownPid) continue
+    if (ppid !== '1' && ppid !== '0') continue
+    try {
+      process.kill(Number(pid), 'SIGKILL')
+    } catch {
+      // ESRCH: it exited between the listing and the kill.
+    }
+  }
+}
+
 function reservePort() {
   return new Promise((resolve, reject) => {
     const server = createServer()
@@ -306,7 +369,22 @@ export async function seedSftpHost({
   return dbPath
 }
 
-async function sshdConfig({ port, paths, username, chroot, sftpStart }) {
+/**
+ * The sshd configuration this fixture writes.
+ *
+ * `platform` is an argument rather than a read of `process.platform` so the test can
+ * assert what Windows would get without running on Windows: one directive in this file
+ * is fatal there, and a guard that can only be checked by a CI run is a guard that
+ * regresses silently.
+ */
+export async function sshdConfig({
+  port,
+  paths,
+  username,
+  chroot,
+  sftpStart,
+  platform = process.platform,
+}) {
   const text = [
     `Port ${port}`,
     'ListenAddress 127.0.0.1',
@@ -332,6 +410,54 @@ async function sshdConfig({ port, paths, username, chroot, sftpStart }) {
      */
     `Subsystem sftp internal-sftp${sftpStart ? ` -d ${sftpStart}` : ''}`,
     'LogLevel ERROR',
+    /*
+     * ## Per-source penalties: the reason this fixture needs an opt-out
+     *
+     * Measured on this machine, with the daemon at `DEBUG3`:
+     *
+     *     debug1: srclimit_penalise: active penalty for ipv4 127.0.0.1/32
+     *             already exists, 19 seconds remaining
+     *     drop connection #0 from [127.0.0.1]:54608 on [127.0.0.1]:54599
+     *             penalty: connections without attempting authentication
+     *
+     * OpenSSH 9.8 and later penalise a **source address** when a connection is dropped
+     * without authenticating, which is exactly what a host-key probe is: it completes
+     * the key exchange, reads the key, and disconnects. Every probe the app performs
+     * therefore penalises 127.0.0.1 for the whole machine, and the next real connection
+     * — from the same loopback address — is refused before it starts.
+     *
+     * Measured before this line: three `ssh-keyscan` runs and the daemon refused every
+     * subsequent connection for about thirty seconds, while its listener stayed bound
+     * and a plain TCP connect still succeeded. `rc-task05` recorded that as "the probe
+     * timed out before its deadline", which reads like a product defect and is not one.
+     *
+     * ## Why only for this daemon
+     *
+     * The feature is worth having on a real server: it is what makes password guessing
+     * expensive. This daemon listens on loopback, is reachable only by the run that
+     * started it, authorises exactly one key, and exists for minutes. The protection
+     * buys nothing here and the false failure is total.
+     *
+     * ## Why it is Unix-only
+     *
+     * Windows' OpenSSH rejects the directive outright:
+     *
+     *     sshd_config: line 14: Bad configuration option: PerSourcePenalties
+     *     sshd_config: terminating, 1 bad configuration options
+     *
+     * Measured on `windows-latest`: the fixture daemon exited on its own config, the
+     * harness reported `no SSH fixture`, and every spec that needs a seeded host failed
+     * with an empty host list — a whole platform's suite lost to one line that only
+     * exists to work around a Unix-only behaviour.
+     */
+    ...(platform === 'win32' ? [] : ['PerSourcePenalties no']),
+    /*
+     * Stated explicitly rather than inherited: a stock `MaxStartups` is small enough
+     * that a suite making several probe connections plus the session itself can reach
+     * it, and then the daemon refuses connections from its own test.
+     */
+    'MaxStartups 200:30:400',
+    'LoginGraceTime 15',
   ]
   /*
    * ## Why there is no `ChrootDirectory` here
@@ -392,6 +518,12 @@ export async function startSeededSshd({
   /** Row id and name for a second host; the default keeps the original single row. */
   hostId = 'e2e-sftp-host',
 } = {}) {
+  /*
+   * First, clear anything a previous run left behind. This runs before the tool
+   * lookup so a machine with a wedged stale daemon is repaired even when the
+   * fixture is about to fail for another reason.
+   */
+  await reapStaleDaemons()
   // Resolve the tools before doing anything else, and name what is missing. On
   // Windows the *client* tools exist but `sshd.exe` is an optional feature, so this
   // check is what separates "this platform cannot host the fixture" from "the
@@ -498,6 +630,103 @@ export async function startSeededSshd({
   daemon.stdout.on('data', chunk => (diagnostics += chunk))
   daemon.stderr.on('data', chunk => (diagnostics += chunk))
 
+  /**
+   * Drop every **established session** this daemon is serving, leaving it listening.
+   *
+   * ## Why this exists, and why it is not the proxy
+   *
+   * A reconnect case needs a transport that goes away while the server stays up — the
+   * shape of a user's Wi-Fi dropping, not of a server being shut down. The pausable
+   * proxy in `scripts/sftp-shaping-proxy.mjs` models that for OpenSSH, but measured
+   * here: an `russh` host-key probe through it takes **8 000 ms** (exactly the timeout
+   * it was given) while the same probe direct takes 33 ms, and `ssh` through the same
+   * proxy takes 110 ms. So the proxy is not slow for a normal client and is slow for
+   * this one, which is a fact about the pair and not a verdict about either.
+   *
+   * Killing the session children is the other half of the same failure and needs no
+   * middlebox: the daemon keeps its listener, the TCP connection the app holds is gone,
+   * and no fixture state changes for any later spec.
+   *
+   * ## How the children are identified
+   *
+   * `sshd -D -e -f <this config>` forks one `sshd: <user>@notty` (or `@pts/N`) child per
+   * accepted session, and every one carries the same `-f <config>` path in its command
+   * line. Matching on that path scopes the kill to **this** daemon: another fixture, or
+   * the machine's real sshd, has a different config path.
+   *
+   * Returns how many were signalled, so a caller can assert the drop had something to
+   * drop rather than assuming it.
+   */
+  const dropSessions = async () => {
+    /*
+     * ## "Not implemented here" is not "there was nothing to drop"
+     *
+     * This returned `0` on Windows, and the caller reads `0` as "no session existed, so
+     * there is no recovery to observe" — then fails. Measured on `windows-latest`: three
+     * of the four reconnect cases failed with `nothing was dropped` against a product
+     * that was fine; the fourth passed because it never calls this.
+     *
+     * The two outcomes need different answers — the platform cannot do this, versus the
+     * drop did not happen — so they are different values. `supported: false` is what
+     * lets a case record NOT_RUN with the reason instead of a failure.
+     */
+    if (process.platform === 'win32') {
+      return {
+        supported: false,
+        dropped: 0,
+        reason: 'session discovery uses `ps`, which this platform does not have',
+      }
+    }
+    let listing
+    try {
+      listing = await execFileAsync('ps', ['-ax', '-o', 'pid=,ppid=,command='])
+    } catch (error) {
+      return { supported: false, dropped: 0, reason: `ps failed: ${error.message}` }
+    }
+    /*
+     * ## What the children look like, measured on this machine
+     *
+     *     sshd: /usr/sbin/sshd -D -e -f …/sshd_config [listener] 0 of 200-400 startups
+     *     sshd-session: <user> [priv]        ppid = the listener
+     *     sshd-session: <user>@notty         ppid = the [priv] process
+     *
+     * The prefix is `sshd-session:` on this OpenSSH (9.8+), not `sshd:`, and the session
+     * child's parent is the `[priv]` wrapper rather than the listener. Matching either
+     * prefix against either level would be a pattern that silently matches nothing —
+     * the failure this codebase keeps finding — so the check is the actual relationship:
+     * walk each `sshd-session:` process up its parents and kill it if the listener is an
+     * ancestor.
+     */
+    const rows = []
+    for (const line of listing.stdout.split('\n')) {
+      const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
+      if (match === null) continue
+      rows.push({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] })
+    }
+    const byPid = new Map(rows.map(row => [row.pid, row]))
+    const descendsFromListener = pid => {
+      let current = byPid.get(pid)
+      // Bounded: a parent chain cannot be longer than the process table.
+      for (let depth = 0; depth < 16 && current !== undefined; depth += 1) {
+        if (current.ppid === daemon.pid) return true
+        current = byPid.get(current.ppid)
+      }
+      return false
+    }
+    let killed = 0
+    for (const row of rows) {
+      if (!/^sshd-session:/.test(row.command)) continue
+      if (!descendsFromListener(row.pid)) continue
+      try {
+        process.kill(row.pid, 'SIGKILL')
+        killed += 1
+      } catch {
+        // It exited between the listing and the kill.
+      }
+    }
+    return { supported: true, dropped: killed }
+  }
+
   const ready = await waitForPort(port, Date.now() + 15_000)
   if (!ready) {
     await stop()
@@ -531,6 +760,14 @@ export async function startSeededSshd({
     // Needed to seed additional per-spec profiles against this same sshd.
     userKeyPath: paths.userKey,
     stop,
+    /**
+     * Kill this daemon's established sessions without stopping the listener.
+     *
+     * A reconnect case needs a transport that goes away while the server keeps
+     * listening. See the implementation for why the pausable proxy is not the right
+     * tool for that against this client.
+     */
+    dropSessions,
   }
 }
 
