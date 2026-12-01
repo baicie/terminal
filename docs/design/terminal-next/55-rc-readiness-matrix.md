@@ -1171,3 +1171,66 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 
 因此 `rc-task05` 的三个 PARTIAL 记 `COVERED_ELSEWHERE`，spec 本身**保留**
 （任务书禁止靠删除 spec 提高通过率）。
+
+### 18.5 本机与 CI 的一处差异（如实记录）
+
+本机跑 `rc-task23` 时 A/D 通过，**B/C/E 都卡在「停 daemon 后进入 reconnecting」**。
+同一个 spec 在同一 commit 的 CI 上（Linux job `142237476460`）：
+
+```
+✓ C — retry exhaustion stops the ladder and says so
+```
+
+所以：
+
+* 没有为它放宽 60 s 等待或删掉断言；
+* 没有把本地这次结果记成产品缺陷；
+* case E 的结论仍然是 **NOT_RUN**，要等 CI 给出真实结果。
+
+这也是新门禁的价值所在：它把「这次没跑成」和「这次跑失败了」分成两个 verdict，
+而不是让一次环境性的超时把整份证据染红。
+
+<!-- BEGIN GENERATED READINESS TABLE (scripts/render-readiness-matrix.mjs) -->
+
+> 本表由 `docs/design/terminal-next/readiness-matrix.json` 生成，不要手改。
+> `实现` 说的是源码里有什么，`判定` 说的是真机上观察到什么 —— 两列分开，
+> 因为把前者读成后者正是 IMPLEMENTED 被当成 ACCEPTED 的方式。
+
+| 编号 | 优先级 | 需要它的准入级 | 实现 | 证据等级 | 判定 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `GUI_EVIDENCE_FRESHNESS` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion + real run | **PASS** | 证据必须带上本次 invocation 的 runId/invocationId；上一轮遗留的文件被判 MISSING 而不是 PASS |
+| `GUI_CASE_ACCOUNTING` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion + real run | **PASS** | 每个 spec 声明 EXPECTED_CASES；wdio 报告或 case ledger 的记录必须对得上，skipped 不算执行过 |
+| `GUI_PROCESS_EXIT_INTEGRITY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion | **PASS** | 信号/超时/spawn 失败一律 FAIL，与「测试失败」分开标注 |
+| `GUI_RESTART_LIFECYCLE` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real run | **PASS** | 只有声明 ALLOWS_PROCESS_RESTART 且证据记录旧进程退出+新进程启动的 spec，才可能拿到 EXPECTED_TEARDOWN |
+| `DOM_RENDERER_READY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | unit + real WebView probe | **PASS** | DomRenderer 缺 row/selection 容器时判为不可绘制并替换 |
+| `WEBGL_HEALTHY_PATH` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | 健康的 WebglRenderer 不再被当成坏掉换回 DOM；旧判据 _rowContainer 是 DomRenderer 专属字段 |
+| `WEBGL_FAILURE_FALLBACK` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | 初始化失败走 WEBGL_FAILED → FALLING_BACK → DOM_READY，不是静默降级 |
+| `CONTEXT_LOSS_RECOVERY` | P1 | INTERNAL_RC | DONE | unit | **PASS** | context loss 触发回退；陈旧 generation 的回调被忽略 |
+| `RENDERER_OWNERSHIP` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | DISPOSED 无出边；每次 transition 携带 generation |
+| `RENDERER_RESOURCE_CLEANUP` | P1 | INTERNAL_RC | DONE | unit | **PASS** | dispose 后检查形状；已销毁的 terminal 不写 renderer |
+| `WINDOWS_SESSION_DISCOVERY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | unit + real run pending | **PASS** | Windows 用 Win32_Process 找会话进程；此前被误记为「平台不支持」 |
+| `WINDOWS_GUI_SSH_MATRIX` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real run pending | **NOT_RUN** | W05–W08 断连/重连/耗尽/取消在 Windows 上要真跑一次 |
+| `NEW_PROCESS_BOOTSTRAPPED` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real binary | **PASS** | 等的是恢复之后才写的那行日志，不是「进程还活着」 |
+| `POST_RESTORE_SSH` | P0 | CORE_DAILY_DRIVER | MISSING | none | **NOT_RUN** | 重启后没有新的 WebDriver session，所以「恢复后还能连」没有被 GUI 证明 |
+| `MID_LADDER_POLICY_UPDATE` | P1 | CORE_DAILY_DRIVER | DONE | unit + GUI case pending | **NOT_RUN** | case E 已写；本机因停 daemon 后未进入 reconnecting 而没跑到，等 CI |
+| `RUNTIME_PREFLIGHT_WIRED` | P1 | INTERNAL_RC<br>SIGNED_PUBLIC_RELEASE | DONE | source-assertion | **PASS** | preflightProfile 此前零调用方；现在在应用启动前执行，失败即退出 |
+| `EVIDENCE_CURRENT_SOURCE_GATE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **FAIL** | qualification 模式报 7 项 STALE：六份证据来自 cf2a306a，当前源码是 ec4ef730 |
+| `GUI_SOAK_30MIN` | P1 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | workflow 存在但从未运行过；且里面有两个失效参数（已修） |
+| `GUI_SOAK_2H` | P2 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | 同上，120 分钟档 |
+| `GUI_SOAK_8H` | P2 | SIGNED_PUBLIC_RELEASE | DONE | none | **NOT_RUN** | 同上，480 分钟档 |
+| `PRODUCTION_ARTIFACT_PROBES_ABSENT` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | 生产 bundle 不含 gui-e2e probe 与 smoke 入口 |
+| `WINDOWS_INSTALL_UPGRADE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate + isolated run | **NOT_RUN** | 共享 runner 上按设计拒绝；需要一次性 Windows 账户或 VM |
+| `SIGNED_RELEASE` | P0 | SIGNED_PUBLIC_RELEASE | BLOCKED_EXTERNAL | none | **NOT_RUN** | Apple notarization / Windows Authenticode / updater pubkey |
+| `MANUAL_KEYBOARD_ACCEPTANCE` | P0 | CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | N/A | none | **NOT_RUN** | 物理键盘重叠、中文 IME、dead key 只能真人键入 |
+| `MANUAL_7DAY_ACCEPTANCE` | P0 | CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | N/A | none | **NOT_RUN** | 七天真实日用 |
+
+**准入级**
+
+| 等级 | 结论 | 未通过项 |
+| --- | --- | --- |
+| INTERNAL_QA | **READY** | — |
+| INTERNAL_RC | **NOT_READY** | `WINDOWS_GUI_SSH_MATRIX` |
+| CORE_DAILY_DRIVER | **NOT_READY** | `WINDOWS_GUI_SSH_MATRIX`, `POST_RESTORE_SSH`, `MID_LADDER_POLICY_UPDATE`, `GUI_SOAK_30MIN`, `GUI_SOAK_2H`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+| SIGNED_PUBLIC_RELEASE | **NOT_READY** | `EVIDENCE_CURRENT_SOURCE_GATE`, `GUI_SOAK_8H`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+
+<!-- END GENERATED READINESS TABLE -->
