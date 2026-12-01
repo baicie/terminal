@@ -902,9 +902,28 @@ const isDirectRun =
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
 if (isDirectRun) {
-  main().catch(error => {
-    report.notes.push(`HARNESS_ERROR: ${error.message}`)
-    finish('FAIL')
-    process.exitCode = 1
-  })
+  main()
+    .then(() => {
+      /*
+       * ## The process has to end once the matrix does
+       *
+       * Measured on run 46588297089: `[ssh12] verdict: PASS` at 06:12:54, then **nine
+       * minutes of silence** before the job's 600 s step timeout killed it. The verdict was
+       * correct and the report was written; the process simply never exited.
+       *
+       * `finish()` sets `exitCode` but does not end the loop, so anything still holding a
+       * handle — an sshd child, a socket, a timer — keeps the event loop alive. A CI step
+       * that is killed by its timeout is a failure even when its work succeeded and said so,
+       * which is why this became a red check on an otherwise green run.
+       *
+       * `process.exit` is right here rather than `unref` on each handle: the matrix is done,
+       * the report is on disk, and what remains is teardown the harness no longer needs.
+       */
+      process.exit(process.exitCode ?? 0)
+    })
+    .catch(error => {
+      report.notes.push(`HARNESS_ERROR: ${error.message}`)
+      finish('FAIL')
+      process.exit(1)
+    })
 }

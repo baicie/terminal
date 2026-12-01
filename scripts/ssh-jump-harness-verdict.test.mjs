@@ -87,3 +87,44 @@ describe('the disconnect matrix runs on a built tree', () => {
     )
   })
 })
+
+describe('the jump harness ends its own process', () => {
+  it('calls process.exit on the normal path, not only the error path', () => {
+    /*
+     * ## The measured defect
+     *
+     * Run `46588297089`: `[ssh12] verdict: PASS` at 06:12:54, then nine minutes of silence
+     * until the job's 600 s step timeout killed it — a red check on a run whose matrix had
+     * passed and written its report.
+     *
+     * `finish()` sets `exitCode` but does not end the event loop, so any handle still open
+     * (sshd child, socket, timer) keeps the process alive. The `.catch` branch always had a
+     * `process.exitCode`, which is why the failure only appeared on the **success** path.
+     *
+     * The assertion is on the entry-point block: the `.then` of `main()` must call
+     * `process.exit`. A grep for `process.exit` anywhere in the file would be satisfied by
+     * the catch branch alone and would not have caught this.
+     */
+    const entry = HARNESS.slice(HARNESS.indexOf('if (isDirectRun)'))
+    assert.ok(entry.length > 0, 'the entry-point guard must exist')
+    const thenBranch = entry.slice(entry.indexOf('.then('), entry.indexOf('.catch('))
+    assert.ok(thenBranch.length > 0, 'main() must have a .then on the success path')
+    assert.match(
+      thenBranch,
+      /process\.exit\(/,
+      'the success path must end the process; `exitCode` alone leaves open handles running ' +
+        'until the CI step times out, which turns a passing matrix into a red check',
+    )
+  })
+
+  it('exits with the verdict code, so a FAIL is still a failure', () => {
+    // `process.exit(0)` on the success path would make a FAIL verdict green.
+    const entry = HARNESS.slice(HARNESS.indexOf('if (isDirectRun)'))
+    const thenBranch = entry.slice(entry.indexOf('.then('), entry.indexOf('.catch('))
+    assert.match(
+      thenBranch,
+      /process\.exit\(process\.exitCode \?\? 0\)/,
+      'the exit code must carry the verdict: exitCode is what finish(FAIL) sets',
+    )
+  })
+})
