@@ -1234,3 +1234,67 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | SIGNED_PUBLIC_RELEASE | **NOT_READY** | `EVIDENCE_CURRENT_SOURCE_GATE`, `GUI_SOAK_8H`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
 
 <!-- END GENERATED READINESS TABLE -->
+
+---
+
+## 十九、Phase IV 最终指标（本轮）
+
+### 19.1 门禁
+
+| 项 | 数值 |
+| --- | --- |
+| 前端 | 359 文件 / 3280 项 |
+| scripts + verify-install + fixtures | 1293 项（1284 通过 / 9 平台跳过） |
+| Rust | `cargo check` 通过（`lib.rs` 新增一行 tracing） |
+| source-size | 809 生产文件 |
+| bundle budget | 669.04 / 672 KB（initial 131.44 / 240 KB） |
+| typecheck / ESLint | 通过 |
+| 证据门禁 integrity | 通过（6 份） |
+| 证据门禁 qualification | **失败，7 项 STALE**（见 19.3） |
+
+### 19.2 变异验证（本轮新增，共 11 处）
+
+| 变异 | 结果 |
+| --- | --- |
+| teardown 忽略 `ALLOWS_PROCESS_RESTART` | 3 项红 |
+| clean 分支忽略 case 计数 | 3 项红 |
+| 忽略 evidence 身份 | 1 项红 |
+| 缺失 evidence 当 PASS | 1 项红 |
+| lifecycle 只要求 `restartRequested` | 1 项红 |
+| skipped 当作已执行 | 1 项红 |
+| 去掉 `passed > 0` | 1 项红 |
+| 信号当作 clean | 1 项红 |
+| `MISMATCH` 允许通过 | 1 项红 |
+| 判据改回 `_rowContainer` | 3 项红 |
+| `startup-recovery` 日志行移到恢复调用之前 | 1 项红 |
+
+其中「skipped 当作已执行」第一次改完仍 17/17 全绿——因为 verdict 里另有一处
+`counts.skipped === 0` 兜住了它，测试没有锁住真正起作用的那处。改成直接断言 `cases`
+与 `problems` 之后才变红。
+
+### 19.3 六份证据已 STALE
+
+当前源码指纹 `ec4ef730…`，六份证据记录的是 `cf2a306a…`。这**不是**本轮引入的：
+`packages/frontend/src` 与 `src-tauri/src` 在本轮之前就变过。
+
+任务书 39.4 要求普通 PR 用 integrity、最终 RC 用 current-source。现状：
+
+* `ci.yml` 的 Repository gates 跑 `--mode=integrity`：通过；
+* `release.yml` 跑 `--mode=qualification`：会红；
+* 本轮把 stale 的提示改为以 `STALE:` 开头，使它在一屏报错里可被搜索。
+
+**重采属于 TASK 41.4 的冻结流程**，本轮没有做，因为源码还要改（Windows 验收可能带出
+新的修复）。在源码定稿之前重采，只会再造一批 STALE。
+
+### 19.4 本轮不做的
+
+| 项 | 原因 |
+| --- | --- |
+| Stage B 的新 WebDriver session（TASK 36.3） | 需要 runner 两阶段编排，是独立工作量 |
+| 30 分钟 / 2 小时 / 8 小时 soak | 需要真实 runner 时间，本地不适合 |
+| Windows NSIS 真实升级 | 需要一次性 Windows 账户或 VM |
+| 物理键盘 / IME / 七天日用 | 必须真人 |
+| 签名与公证 | 外部身份 |
+| 六份证据重采 | 等源码冻结 |
+
+这些全部记在 `readiness-matrix.json` 的 `blockers` 里，不是散落在散文中的「以后再说」。
