@@ -671,10 +671,25 @@ export async function startSeededSshd({
      * lets a case record NOT_RUN with the reason instead of a failure.
      */
     if (process.platform === 'win32') {
+      /*
+       * ## Windows can do this; the harness simply had not implemented it
+       *
+       * The NOT_RUN above was recorded as "session discovery uses `ps`, which this
+       * platform does not have" — but `Get-CimInstance Win32_Process` provides the same
+       * two facts the macOS walk needs, parent id and command line. Treating a missing
+       * helper as a missing platform capability kept four reconnect cases out of the
+       * Windows column for no reason the platform imposes.
+       *
+       * The relationship is the same as the `ps` version: OpenSSH's session child's parent
+       * is an intermediate `[priv]`/`-R` process, not the listener, so the match is
+       * "descends from our daemon", not "is a child of it".
+       */
+      const { killMatching } = await import('./windows-process.mjs')
+      const result = killMatching(daemon.pid, /sshd/i)
       return {
-        supported: false,
-        dropped: 0,
-        reason: 'session discovery uses `ps`, which this platform does not have',
+        supported: result.supported,
+        dropped: result.killed,
+        ...(result.supported ? {} : { reason: result.reason }),
       }
     }
     let listing
@@ -768,6 +783,90 @@ export async function startSeededSshd({
      * tool for that against this client.
      */
     dropSessions,
+    /*
+     * ## What this fixture can do, as data rather than as scattered reasons
+     *
+     * A spec that needs to drop a session used to discover whether the platform supports it
+     * by *calling* `dropSessions()` and reading `supported` off the result — which means the
+     * attempt happened first and the answer arrived as a side effect. Case C of
+     * `rc-task23` did not call it at all and passed, so the four cases that did all failed
+     * together on Windows while the suite reported a product problem.
+     *
+     * Declaring the capabilities lets a spec decide **before** it drives the product, and
+     * lets the report say "3 cases not run because the fixture cannot drop a session here"
+     * instead of three failures with the same cause written out three times.
+     *
+     * `canDropEstablishedSessions` is the only one that is platform-dependent today:
+     * Windows uses `Win32_Process` through PowerShell, Unix uses `ps`. Both are real
+     * implementations — the value reflects what the fixture will attempt, not a promise
+     * that a particular session exists to be dropped.
+     */
+    capabilities: Object.freeze({
+      canAuthenticate: true,
+      canRunCommand: true,
+      /*
+       * Probed, not assumed. On Unix the answer is "ps exists and answers"; on Windows it
+       * is "PowerShell can enumerate Win32_Process". A platform where neither works gets
+       * `false` here and the specs record NOT_RUN before driving anything — which is the
+       * whole point of declaring it.
+       */
+      canDropEstablishedSessions: await probeSessionDiscovery(),
+      /*
+       * These belong to the **runner**, not to this fixture: the pausable proxy lives in
+       * `scripts/run-gui-e2e.mjs` and forwards to this daemon. Reporting them here would be
+       * the fixture claiming a capability it does not own, so the fixture says `false` and
+       * the report reads the runner's own fields for the proxy.
+       */
+      canRejectNewConnections: false,
+      canResume: false,
+      /*
+       * `remoteRoot` is the fixture's own directory and the one the pane opens at, so its
+       * existence is exactly what "this fixture serves SFTP" means here. The parameter
+       * `sftpStart` is an override for `sshd_config`; reading it in this scope was a
+       * `ReferenceError` that the reaper test caught by starting a real fixture.
+       */
+      supportsSftp: typeof remoteRoot === 'string' && remoteRoot !== '',
+      /** The mechanism behind `canDropEstablishedSessions`, for a reader of the report. */
+      sessionDiscovery: process.platform === 'win32' ? 'Win32_Process (PowerShell)' : 'ps',
+    }),
+  }
+}
+
+/**
+ * Whether this machine can enumerate processes, which is what dropping a session needs.
+ *
+ * ## Why this is probed instead of read from `process.platform`
+ *
+ * "Windows cannot do this" was the assumption behind the NOT_RUN that kept four reconnect
+ * cases out of the Windows column, and it was wrong — `Win32_Process` carries the parent id
+ * and command line the walk needs. Equally, a Unix machine without `ps` on `PATH` cannot do
+ * it either, and a platform check would say it could.
+ *
+ * Probed once per fixture at construction. The result is a fact about this machine, which
+ * is what a capability field is supposed to be.
+ */
+async function probeSessionDiscovery() {
+  if (process.platform === 'win32') {
+    try {
+      const { parseProcessList, processListScript, runPowershell } = await import(
+        './windows-process.mjs'
+      )
+      const listing = runPowershell(processListScript())
+      return listing.ok && parseProcessList(listing.stdout).length > 0
+    } catch {
+      return false
+    }
+  }
+  try {
+    const { execFile } = await import('node:child_process')
+    await new Promise((resolve, reject) => {
+      execFile('ps', ['-ax', '-o', 'pid=,ppid=,command='], { timeout: 15_000 }, error =>
+        error === null ? resolve(undefined) : reject(error),
+      )
+    })
+    return true
+  } catch {
+    return false
   }
 }
 

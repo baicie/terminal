@@ -868,7 +868,17 @@ const summary = {
   // Recorded explicitly: a run with no SSH host cannot make the claims that need
   // one, and the summary has to say which run this was.
   sshFixture: fixture
-    ? { started: true, port: fixture.port }
+    ? {
+        started: true,
+        port: fixture.port,
+        /*
+         * What the fixture could do, so a NOT_RUN is attributable. Without this, four
+         * reconnect cases on Windows recorded the same reason string four times and a
+         * reader had to infer from the repetition that the cause was the platform rather
+         * than the product.
+         */
+        capabilities: fixture.capabilities ?? null,
+      }
     : { started: false, reason: fixtureSkipReason ?? 'disabled by --no-ssh-fixture' },
   exitCode: run.status,
   verdict: run.ok ? 'PASS' : 'FAIL',

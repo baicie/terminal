@@ -874,3 +874,79 @@ SSH_GUI_OUTPUT            = PASS（沿用 TASK 22 的真实 SSH 证据）
 **仍未做的**：三平台各自的真实 GUI 里读 `rendererState().kind`。本机 macOS 已跑通
 `e2e-01` / `e2e-08` / `rc-task04`，但 `rc-task22` 的 renderer 观测字段要下一次全量 GUI 运行
 才会写进证据。Windows / Linux 的 `kind` 待 CI 运行。
+
+---
+
+## 十五、Phase IV / TASK 35 — Windows SSH fixture 与验收矩阵
+
+### 15.1 任务书 35.1 的前提已经不成立
+
+任务书写「Windows runner 不保证具备可用的 sshd server」。查 CI 日志，**不是这样**：
+
+```
+[gui-e2e] starting a throwaway sshd and seeding a host into the profile
+[gui-e2e] sshd on 127.0.0.1:61021; host row written to C:\Users\RUNNER~1\…\terminal.db
+[gui-e2e] second sshd on 127.0.0.1:61024
+```
+
+`windows-latest` 上 fixture 起来了两个真实 daemon。Windows 的 PARTIAL 不是「没有 SSH」，而是
+**harness 在 Windows 上不会找进程**。
+
+### 15.2 真正的根因：两个 NOT_RUN，一个原因
+
+| 用例 | 记录的 reason |
+| --- | --- |
+| `rc-task23` × 4 | `this platform cannot drop a session — session discovery uses ps, which this platform does not have` |
+| `rc-task04` | `the application could not be restarted — process discovery is not implemented on this platform` |
+
+这两条都被记成「平台做不到」，而 Windows 有 `Win32_Process`，它同时提供父进程 id 与命令行 ——
+正是 macOS 侧那条 `ps` 走查需要的两个事实。**把没实现的 helper 记成平台缺失，是这一轮的
+主要错误**，它让四个重连用例和一个恢复用例长期停在 Windows 的 PARTIAL 列里。
+
+### 15.3 新增 `e2e/gui/fixtures/windows-process.mjs`
+
+| 函数 | 作用 |
+| --- | --- |
+| `processListScript()` | `Get-CimInstance Win32_Process` → `pid` / `ppid` / `name` / `command`，`ConvertTo-Json -Compress` |
+| `parseProcessList()` | 同时接受数组与**单个对象**（`ConvertTo-Json` 对单个匹配返回裸对象，这是最常见的 PowerShell 消费者缺陷） |
+| `descendantsOf()` | 沿父链上溯到根；OpenSSH 的会话子进程父级是中间 wrapper，不是 listener |
+| `runPowershell()` | `-NoProfile -NonInteractive`，失败返回 `{ok:false, reason}` 而不是抛 |
+| `killMatching()` | 失败返回 `supported: false` + reason，绝不返回「成功杀了 0 个」 |
+
+`dropSessions()` 与 `app-restart.findAppProcesses()` 现在在 Windows 上走这条实现。
+
+### 15.4 fixture capabilities（任务书 35.2）
+
+`startSeededSshd` 的返回值新增 `capabilities`：
+
+```js
+{ canAuthenticate, canRunCommand, canDropEstablishedSessions,
+  canRejectNewConnections, canResume, supportsSftp, sessionDiscovery }
+```
+
+`canDropEstablishedSessions` 是**探测**结果（Unix 试 `ps`、Windows 试 PowerShell 枚举），
+不是 `process.platform` 的推断 —— 没有 `ps` 的 Unix 机器同样做不到，平台判断会说它能。
+`canRejectNewConnections` / `canResume` 在 fixture 上恒为 `false`：pausable proxy 属于
+runner，让 fixture 声称拥有它会是一句假话。
+
+### 15.5 测试
+
+`windows-process.test.mjs` 15 项（14 通过 / 1 平台跳过）：单对象与数组两种 JSON 形状、
+父链穿透中间 wrapper、不误杀同祖先的其他 sshd、pid 复用的环、失败是 `supported:false`
+而不是 0、真机上能列出自身 pid。
+
+`app-restart.test.mjs` 新增 2 项：路径在两种写法下都能匹配（`C:\…` 与 `"c:/…"`）、
+只选中应用二进制而不选中 `msedgewebview2.exe` 子进程。
+
+### 15.6 Windows 验收矩阵现状
+
+| 编号 | 用例 | 改前 | 改后 |
+| --- | --- | --- | --- |
+| W01–W04 | GUI SSH 连接 / 远程命令 / 多 tab / 输出与 renderer | PASS | PASS |
+| W05–W08 | 真实断连 / 自动重连 / 重试耗尽 / 重连中关闭 tab | **4 × NOT_RUN** | 待 CI 实跑 |
+| W09–W12 | SFTP 上传 / 下载 / Dock 绑定 / 资源回收 | PARTIAL（4） | 待 CI 实跑 |
+| — | `rc-task04` 恢复后重启 | **NOT_RUN** | 待 CI 实跑 |
+
+**这一节不把「改后」写成 PASS。** 实现完成与通过验收是两件事，任务书写得很清楚：Windows 的
+结论只能来自一次真实的 `windows-latest` 运行，下一次 PR 的 Native GUI E2E 会给出来。
+若那次运行仍失败，原因会是产品而不是「平台没有 sshd」。

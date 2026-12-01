@@ -23,7 +23,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { after, describe, it } from 'node:test'
 
-import { databaseFingerprint, readHostsFromFile, restartApplication } from './app-restart.mjs'
+import { databaseFingerprint, normaliseWindowsPath, readHostsFromFile, restartApplication } from './app-restart.mjs'
 
 const scratch = []
 const children = []
@@ -189,3 +189,45 @@ describe('profile database readers', () => {
   })
 })
 
+
+describe('Windows process matching', () => {
+  it('finds the binary behind a path written either way', () => {
+    /*
+     * ## Why the comparison is normalised on both sides
+     *
+     * `Win32_Process.CommandLine` prints whatever the launcher wrote — backslashes, quotes,
+     * any case — while the harness holds the path it was handed. A raw `includes` between
+     * the two is false for the obvious case:
+     *
+     *   needle  `C:\Users\runner\…\terminal.exe`
+     *   command `"c:/users/runner/…/terminal.exe" --flag`
+     *
+     * The first Windows run of `rc-task04-restore` would have found no process and reported
+     * "the app is not running", which reads like a crash in the product.
+     */
+    assert.equal(
+      normaliseWindowsPath('C:\\Users\\Runner\\App\\terminal.exe'),
+      'c:/users/runner/app/terminal.exe',
+    )
+    assert.equal(normaliseWindowsPath('"C:\\Program Files\\T\\terminal.exe" --x').includes(
+      normaliseWindowsPath('c:/program files/t/terminal.exe'),
+    ), true)
+  })
+
+  it('selects only the app binary, not the WebView hosts or the shell', () => {
+    /*
+     * The Windows application is a process tree — the Tauri binary plus WebView2 children —
+     * and `pgrep -f <binary>` matches only the top one because the children carry different
+     * command lines. The Windows equivalent has to keep that property: killing a WebView2
+     * host instead of the app would prove nothing about a restart.
+     */
+    const rows = [
+      { pid: 50, ppid: 1, name: 'terminal.exe', command: '"C:\\App\\terminal.exe" --x' },
+      { pid: 60, ppid: 50, name: 'msedgewebview2.exe', command: 'msedgewebview2.exe --type=renderer' },
+      { pid: 70, ppid: 1, name: 'explorer.exe', command: 'explorer.exe' },
+    ]
+    const needle = normaliseWindowsPath('C:\\App\\terminal.exe')
+    const selected = rows.filter(row => normaliseWindowsPath(row.command).includes(needle))
+    assert.deepEqual(selected.map(row => row.pid), [50])
+  })
+})

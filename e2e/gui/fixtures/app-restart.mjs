@@ -30,6 +30,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
+import * as windowsProcessModule from './windows-process.mjs'
 
 /** How long a restarted app gets to reach its first database read. */
 const STARTUP_DEADLINE_MS = 60_000
@@ -42,7 +43,30 @@ const STARTUP_DEADLINE_MS = 60_000
  */
 function findAppProcesses(binaryPath) {
   if (process.platform === 'win32') {
-    return { supported: false, processes: [] }
+    /*
+     * ## Windows has this; the harness did not implement it
+     *
+     * Returning `supported: false` here is what made `rc-task04-restore` record
+     * `NOT_RUN: the application could not be restarted — process discovery is not
+     * implemented on this platform`. The platform is not the limit: `Win32_Process` carries
+     * both the executable path and the command line, which is all the `pgrep -f` version
+     * matches on.
+     *
+     * The match is on the normalised lower-cased command line containing the binary path,
+     * mirroring `pgrep -f`. A Windows path appears in `CommandLine` with backslashes and in
+     * whatever case the launcher used, so both sides are normalised before comparing.
+     */
+    const { parseProcessList, processListScript, runPowershell } = windowsProcessModule
+    const listing = runPowershell(processListScript())
+    if (!listing.ok) {
+      return { supported: false, processes: [], reason: listing.reason }
+    }
+    const needle = normaliseWindowsPath(binaryPath)
+    const processes = parseProcessList(listing.stdout)
+      .filter(row => row.pid !== process.pid)
+      .filter(row => normaliseWindowsPath(row.command).includes(needle))
+      .map(row => row.pid)
+    return { supported: true, processes }
   }
   try {
     const output = execFileSync('pgrep', ['-f', binaryPath], { encoding: 'utf8' })
@@ -56,6 +80,20 @@ function findAppProcesses(binaryPath) {
     if (error?.status === 1) return { supported: true, processes: [] }
     throw error
   }
+}
+
+/**
+ * Lower-case and forward-slash a Windows path, for comparing what `CommandLine` prints.
+ *
+ * A launcher may write `C:\Program Files\Terminal\terminal.exe` or
+ * `"c:/program files/terminal/terminal.exe"`, and neither is guaranteed to match the path
+ * the harness built. Normalising both sides is the only comparison that holds.
+ */
+export function normaliseWindowsPath(value) {
+  return String(value ?? '')
+    .replace(/\\/g, '/')
+    .replace(/"/g, '')
+    .toLowerCase()
 }
 
 /** Whether a pid is still alive, without sending it a signal that could kill it. */
