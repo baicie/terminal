@@ -16,7 +16,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
@@ -352,7 +352,7 @@ describe('the bootstrap marker is real', () => {
     const index = lines.findIndex(
       line =>
         line.includes('tracing::info!') &&
-        line.includes(marker.slice(0, marker.indexOf(':'))),
+        line.includes('"startup-recovery"'),
     )
     if (index < 0) return -1
     return lines.slice(0, index).join('\n').length
@@ -391,4 +391,55 @@ describe('the bootstrap marker is real', () => {
         '`setup` was reached — not that recovery ran. Move the log line after the call.',
     )
   })
+})
+
+describe('the bootstrap wait against a real binary', () => {
+  /*
+   * ## Why this is opt-in and not part of the default suite
+   *
+   * It starts a real Tauri binary, which needs a build that exists on this machine only —
+   * `GUI_E2E_BINARY` or the default release path. The suite's other cases are pure logic and
+   * must run anywhere; this one is skipped when there is no binary, with the reason in the
+   * skip message rather than a silent pass.
+   *
+   * What it proves is the half the unit tests cannot: that the marker this module waits for
+   * is actually printed by the application, at the moment the check expects it.
+   */
+  const binary = process.env.GUI_E2E_BINARY ?? path.resolve(
+    import.meta.dirname,
+    '../../../src-tauri/target/release/terminal',
+  )
+  it(
+    'a restarted binary reports its own startup instead of just staying alive',
+    { skip: !existsSync(binary) ? `no binary at ${binary}` : false },
+    async () => {
+      const home = mkdtempSync(path.join(os.tmpdir(), 'rc-restart-boot-'))
+      scratch.push(home)
+      const profile = await import('../../../scripts/gui-e2e-platform.mjs')
+      const env = profile.isolatedProfileEnv(home)
+      for (const dir of [home, env.APPDATA, env.LOCALAPPDATA, env.XDG_CONFIG_HOME]) {
+        if (typeof dir === 'string' && dir !== '') mkdirSync(dir, { recursive: true })
+      }
+      const result = await restartApplication({
+        binaryPath: binary,
+        profileEnv: {
+          HOME: home,
+          TERMINAL_GUI_E2E_CONFIG_DIR: env.TERMINAL_GUI_E2E_CONFIG_DIR,
+          /*
+           * The restarted app is not launched by wdio, so it does not inherit the service's
+           * `RUST_LOG`. Without this it runs at the default filter — measured — and the line
+           * the check waits for is dropped while the app logs plenty of other things.
+           */
+          RUST_LOG: 'info',
+        },
+      })
+      children.push({ kill: () => result.reap?.() })
+      assert.equal(result.restarted, true, result.reason ?? '')
+      assert.equal(
+        result.bootstrap?.reached,
+        true,
+        `the restarted binary never printed its startup line: ${result.bootstrap?.reason ?? ''}`,
+      )
+    },
+  )
 })

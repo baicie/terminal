@@ -49,7 +49,7 @@ const STARTUP_DEADLINE_MS = 60_000
  * restart.test.mjs` asserts it appears *after* the recovery call in `lib.rs`, so a
  * reordering fails that test instead of quietly weakening the restart evidence.
  */
-export const STARTUP_LOG_MARKER = 'startup-recovery: state='
+export const STARTUP_LOG_MARKER = 'startup-recovery state='
 
 /**
  * The app process, found by its binary path inside this run's isolated profile.
