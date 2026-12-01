@@ -835,6 +835,20 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
       profileEnv: {
         HOME: process.env.GUI_E2E_HOME,
         TERMINAL_GUI_E2E_CONFIG_DIR: process.env.TERMINAL_GUI_E2E_CONFIG_DIR,
+        /*
+         * ## The restarted process needs to be as talkative as the one wdio launched
+         *
+         * `wdio.conf.mjs` sets `RUST_LOG` in the **service's** `env`, which is applied to
+         * the app wdio spawns — it is not in this spec process's environment. The restart
+         * inherits `process.env`, so without this line the new process runs at the default
+         * filter and never prints the startup line the bootstrap check waits for.
+         *
+         * Measured: the first run of the new check timed out after 60 s against a log whose
+         * tail was full of `INFO startup: db bootstrap` lines — proof the app was logging,
+         * just not the line the check needed, because the default filter dropped `info`
+         * from the `terminal` target.
+         */
+        RUST_LOG: process.env.RUST_LOG ?? 'info',
       },
     })
     /*
@@ -851,10 +865,33 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
       restart.stopped !== undefined && restart.stopped.every(entry => entry.alive === false)
     lifecycle.newPid = restart.newPid ?? null
     lifecycle.newProcessStarted = restart.restarted === true && restart.newPid !== null
-    notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, reason: restart.reason ?? null })}`)
-    if (restart.restarted !== true || restart.alive !== true) {
+    notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, bootstrap: restart.bootstrap, reason: restart.reason ?? null })}`)
+    if (restart.restarted !== true) {
       notes.push(`NOT_RUN: the application could not be restarted — ${restart.reason ?? 'unknown'}`)
       return
+    }
+    /*
+     * ## A live process is not a started application
+     *
+     * The task book says it plainly: 「新进程存活不等于 bootstrap 成功」. The dead pid proves
+     * the old process went away; `bootstrap.reached` proves the new one got far enough to
+     * write its own startup line, which happens only after `startup_recovery_locked`
+     * returned and the recovery verdict was stored — the exact code path this case exists
+     * to exercise.
+     *
+     * A failure here is a real failure, not NOT_RUN: the binary was started from the same
+     * file with the same profile, so "it did not reach its own startup line" is a fact
+     * about this build.
+     */
+    if (restart.bootstrap?.reached !== true) {
+      throw new Error(
+        `the restarted application never reported that it started: ` +
+          `${restart.bootstrap?.reason ?? 'no reason recorded'}`,
+      )
+    }
+    lifecycle.newProcessBootstraped = true
+    if (restart.alive !== true) {
+      notes.push('the process exited after reporting its startup line, so later reads are of its files only')
     }
 
     step('verify the restored host exists for a fresh process')

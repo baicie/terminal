@@ -374,6 +374,19 @@ pub fn run() {
                 }
             };
             app.manage(db_recovery::RecoveryVerdict(std::sync::Mutex::new(recovery.clone())));
+            /*
+             * Written **after** `startup_recovery_locked` returned and the verdict was
+             * stored, so it is evidence that recovery ran — unlike `tauri app starting up`
+             * above, which precedes the call and therefore proves only that `setup` was
+             * reached.
+             *
+             * The target is set explicitly so this line survives an `RUST_LOG` filter that
+             * narrows other modules: the restart check in the GUI suite waits for it, and a
+             * filter that dropped it would make a healthy startup look like a silent one.
+             * Measured — the default filter hid this line and the check timed out on a
+             * process whose log was full of `INFO startup: db bootstrap`.
+             */
+            tracing::info!(target: "startup", state = ?recovery.state, "startup-recovery");
             match recovery.state {
                 db_recovery::RecoveryState::ManualInterventionRequired => {
                     tracing::error!(reason = %recovery.reason, "database needs manual recovery");

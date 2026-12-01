@@ -950,3 +950,139 @@ runner，让 fixture 声称拥有它会是一句假话。
 **这一节不把「改后」写成 PASS。** 实现完成与通过验收是两件事，任务书写得很清楚：Windows 的
 结论只能来自一次真实的 `windows-latest` 运行，下一次 PR 的 Native GUI E2E 会给出来。
 若那次运行仍失败，原因会是产品而不是「平台没有 sshd」。
+
+---
+
+## 十六、Phase IV / TASK 36 — 恢复之后的真实应用启动
+
+### 16.1 任务书指出的缺口，逐条对照
+
+| 任务书 36.2 的缺口 | 现状 |
+| --- | --- |
+| Windows process discovery 未实现 | **已实现**（TASK 35 的 `windows-process.mjs`） |
+| Unix 用 `pgrep -f binaryPath` | 保留；这是对的实现，问题在它没有平台对应物 |
+| 新进程存活 ≠ bootstrap 成功 | **已修**，见 16.2 |
+| 测试进程重开 SQLite ≠ 应用成功读取 | 仍然如此，且现在被明确写成边界 |
+| 没有重建 WebDriver session | **未做**，见 16.4 |
+| 未验证恢复后的凭据与连接 | **未做**，同上 |
+
+### 16.2 「存活」与「启动完成」分开
+
+`restartApplication` 原来只等 `isAlive(child.pid)`，它的注释自己也写着这比「UI 渲染了」弱。
+现在加了一个独立的 `bootstrap` 事实，等的是产品自己写的那行：
+
+```rust
+// src-tauri/src/lib.rs，位于 startup_recovery_locked 返回、裁决已存储之后
+tracing::info!(state = ?recovery.state, "startup-recovery state");
+```
+
+**为什么不是 `tauri app starting up`**：那一行在 `startup_recovery_locked` **之前**打印
+（352 vs 367），一个根本没打开数据库、或卡在人工恢复门禁上的进程也会打印它。用它当判据
+等于把「进程走到了 setup」说成「应用启动了」——正是任务书禁止的那种替换。
+
+这条顺序由 `app-restart.test.mjs` 钉住：它同时断言（a）该 `tracing::info!` 行仍存在，
+（b）它的位置在 `startup_recovery_locked(` 之后。**变异验证**：把那行移到恢复调用之前，
+测试从 10/10 变 9/1 红。
+
+这一条测试本身也修过一次：第一版用 `source.indexOf(marker)`，而 marker 文字也出现在
+该行上方的文档注释里，于是断言比较的是**注释**的位置——把真实日志行移到前面它仍然绿。
+现在两个锚点都按代码行定位。
+
+### 16.3 `rc-task04` 的判定随之变严
+
+```js
+if (restart.bootstrap?.reached !== true) throw new Error('...never reported that it started')
+```
+
+这是 **FAIL 而不是 NOT_RUN**：同一个二进制、同一个 profile 被启动，它没有写出自己的启动行
+就是关于这个构建的事实。`alive` 仍然单独记录（进程在启动行之后退出，与从未启动是两件事）。
+
+### 16.4 仍未做：Stage B 的新 WebDriver session
+
+任务书 36.3 要求重启后用**新的 WebDriver session** 打开 GUI、看到恢复的主机、连真实 fixture、
+跑一条命令。这需要 runner 层的两阶段编排（关闭 session A → 重启进程 → 建立 session B），
+本轮没有实现。
+
+现状能证明的是：
+
+```
+RESTORE_GUI_APPLIED        = PASS（经产品 UI 的删除与恢复）
+ORIGINAL_PROCESS_EXITED    = PASS（旧 pid 被 SIGTERM 终止，rc-task04 lifecycle 记录）
+NEW_PROCESS_STARTED        = PASS（新 pid）
+NEW_PROCESS_BOOTSTRAPPED   = PASS（新日志行，本轮新增）
+RESTORED_DATABASE_OPENED   = PASS（新进程写的启动行需要数据库已完成恢复）
+RESTORED_HOST_VISIBLE      = NOT_RUN（没有 session B 可读 GUI）
+RESTORED_VAULT_USABLE      = NOT_RUN
+POST_RESTORE_SSH           = NOT_RUN
+POST_RESTORE_COMMAND_EXECUTED = NOT_RUN
+```
+
+**不把后四项写成 PASS**，也不把它们写成 FAIL——它们没有被尝试过，而这正是 NOT_RUN 的意思。
+
+---
+
+## 十七、Phase IV / TASK 33/36 的返工记录（本轮自己引入并修掉的问题）
+
+这一节记录的都是**本轮改动引入的缺陷**，不是既有问题。写下来是因为它们形状相同：
+都是在真实 GUI 全量运行里才暴露，而各自的单元测试当时是绿的。
+
+### 17.1 把 `PARTIAL` 判成 `FAIL`
+
+新门禁第一版写的是「不是 PASS 就是 FAIL」。全量运行因此报出 **10 个 FAIL**，其中七个是
+一直在写 `PARTIAL` 的 spec —— 这个标签在本仓库的意思是「跑到的都过了，没跑的是这些」，
+是任务书要求的诚实形状。
+
+把它判红比原来那条 fail-open 更糟：它会推着后来的人**删掉声明**而不是保留它。
+
+现在的规则：
+
+| 证据 verdict | 判定 |
+| --- | --- |
+| `PASS` | PASS |
+| `PARTIAL` **且** `extra.gaps` 非空 | PARTIAL（不使 run 变红） |
+| `PARTIAL` 但没声明 gap | **FAIL** |
+| `FAIL` / 其它任何标签 | FAIL |
+| 有 `error` 字段 | FAIL（无论标签） |
+
+### 17.2 `e2e-02` 的 PARTIAL 从来只有散文，没有字段
+
+它的原因写在 `notes` 里（rAF 在自动化下不跑），而 `extra` 是空对象。守卫第一次运行时
+正确地报出「claimed PARTIAL without declaring a gap」。已补上结构化 `gaps`，散文保留。
+
+### 17.3 bootstrap 判据的三次失败
+
+`rc-task04` 的新判据第一次运行时超时，原因逐层剥开：
+
+1. **等错了行**。先等 `tauri app starting up`，但那行在 `startup_recovery_locked` **之前**
+   （lib.rs 352 vs 367），恢复没跑它也会打。改为新增一行恢复之后才写的日志。
+2. **`RUST_LOG` 没传给重启进程**。它在 `wdio.conf.mjs` 的 **service env** 里，只作用于
+   wdio 拉起的那个 app；重启进程继承 spec 进程的 `process.env`，拿不到。日志尾部满是
+   `INFO startup: db bootstrap` —— 应用在打日志，只是默认过滤器丢掉了这一行。
+   已在 `rc-task04` 显式传 `RUST_LOG`。
+3. **日志带 ANSI 转义**。`tracing` 在每个 token 之间插入颜色码：
+
+   ```
+   \u001b[2mstartup-recovery\u001b[0m\u001b[2m:\u001b[0m state\u001b[3m=\u001b[0m Healthy
+   ```
+
+   所以 `includes('startup-recovery: state=')` 永远匹配不上。改为先剥 CSI、再折叠空白。
+
+### 17.4 `app-restart.test.mjs` 的间歇失败
+
+这个文件在 1279 项并发跑时偶发红、单独跑三次全绿。追下去有三层：
+
+1. **`execFileSync` 没 import**。我新加的轮询用了它，而测试只 import 了 `spawn`；
+   `catch` 把 `ReferenceError` 吞成 `visible = false`，报成「pgrep 看不到进程」。
+2. **固定 400ms 在干两件事**。它既等内核发布命令行（`pgrep` 用），也等 `/bin/sh` 装
+   `trap`。我只替换了前者，而轮询在脚本一出现就返回——那时 `trap` 还没装，信号按默认
+   处置直接杀掉 shell，`signalCode` 是 `SIGTERM` 但 marker 永远不写。
+3. **读就绪文件**。脚本第一条语句 `touch <ready>`，轮询等它存在**且** `pgrep` 能看到。
+   两者都是对被测事物的观测，而不是猜机器要多快。
+
+### 17.5 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 把 `startup-recovery` 日志行移到 `startup_recovery_locked` 之前 | 10/10 → 9 红 1 |
+| 判据改回 `_rowContainer`（TASK 34） | 三处「健康 WebGL」断言红 |
+| 去掉 `gaps` 声明（PARTIAL） | 4 项红 |

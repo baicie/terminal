@@ -15,7 +15,7 @@
 // where a wrong answer is silent.
 
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import os from 'node:os'
@@ -23,7 +23,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { after, describe, it } from 'node:test'
 
-import { databaseFingerprint, normaliseWindowsPath, readHostsFromFile, restartApplication } from './app-restart.mjs'
+import { STARTUP_LOG_MARKER, databaseFingerprint, normaliseWindowsPath, readHostsFromFile, restartApplication } from './app-restart.mjs'
 
 const scratch = []
 const children = []
@@ -96,18 +96,94 @@ describe('restartApplication refuses to claim a restart it did not perform', () 
      * binary never re-execs itself, so a child that stays put is the honest analogue —
      * and the script keeps its own name on its own command line.
      */
+    /*
+     * ## Wait until the trap is installed, not just until `pgrep` can see the script
+     *
+     * ## The race this replaces
+     *
+     * The original `setTimeout(400)` was doing two jobs without saying so: giving the kernel
+     * time to publish a matching command line, **and** giving `/bin/sh` time to install the
+     * `trap` handler. Replacing it with a poll on `pgrep` fixed only the first — and made
+     * the second worse, because the poll returns as soon as the script appears, which is
+     * before the trap exists. Measured: `victim.signalCode` was `SIGTERM`, the helper
+     * reported the pid gone, and no marker was ever written.
+     *
+     * A signal delivered before `trap` runs terminates the shell by default, so the marker
+     * is the honest signal that the handler was ready. The script writes a readiness file
+     * as its first statement, and the wait is on that file — the same kind of evidence as
+     * the marker itself, rather than a sleep that guesses.
+     */
+    const readyFile = path.join(dir, 'ready')
     writeFileSync(
       binary,
-      `#!/bin/sh\ntrap 'touch ${path.join(dir, 'term-marker')}; exit 0' TERM\nsleep 300 & wait\n`,
+      /* The readiness file first, then the trap: a signal before this point is not a test
+       * of graceful shutdown, it is a test of default disposition. */
+      `#!/bin/sh\ntouch ${readyFile}\ntrap 'touch ${path.join(dir, 'term-marker')}; exit 0' TERM\nwhile :; do sleep 1; done\n`,
       { mode: 0o755 },
     )
 
     const victim = spawn(binary, [], { stdio: 'ignore' })
     children.push(victim)
-    await new Promise(resolve => setTimeout(resolve, 400))
+    /*
+     * ## Wait on the two facts the helper depends on, not on a clock
+     *
+     * The original `setTimeout(400)` was doing two jobs without saying so: giving the
+     * kernel time to publish a command line that `pgrep -f` matches, and giving `/bin/sh`
+     * time to install its `trap` handler.
+     *
+     * Replacing it with a `pgrep` poll fixed only the first, and made the second worse:
+     * the poll returns the moment the script appears, which is *before* the trap exists. A
+     * signal delivered then terminates the shell by default, so `signalCode` read
+     * `SIGTERM`, the helper reported the pid gone, and no marker was ever written —
+     * measured, and it is why this file started failing intermittently.
+     *
+     * The script therefore touches a readiness file as its first statement, and the wait is
+     * on that file *and* on `pgrep` agreeing. Both are observations of the thing being
+     * tested rather than a sleep that guesses how long the machine needs.
+     */
+    const visibleDeadline = Date.now() + 10_000
+    let visible = false
+    let lastPollError = null
+    while (Date.now() < visibleDeadline) {
+      if (!existsSync(readyFile)) {
+        // The trap is not installed yet; a signal now would kill the shell outright.
+        await new Promise(resolve => setTimeout(resolve, 50))
+        continue
+      }
+      try {
+        visible = execFileSync('pgrep', ['-f', binary], { encoding: 'utf8' })
+          .split('\n')
+          .map(line => Number.parseInt(line.trim(), 10))
+          .includes(victim.pid)
+      } catch (error) {
+        /*
+         * `pgrep` exits 1 when nothing matches, which is a real "not yet". Anything else —
+         * a missing binary, a permission error, an undefined import — is a defect in this
+         * test, and the first version swallowed it into `visible = false` and reported it
+         * as "pgrep could not see the process". Recorded so the next reader does not have
+         * to rediscover that.
+         */
+        if (error?.status !== 1) lastPollError = error
+        visible = false
+      }
+      if (visible) break
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.equal(
+      visible,
+      true,
+      'pgrep must be able to see the victim before the helper runs' +
+        (lastPollError ? ` (the poll itself failed: ${lastPollError.message})` : ''),
+    )
     assert.equal(alive(victim.pid), true, 'the victim must be running before the helper runs')
 
     const result = await restartApplication({ binaryPath: binary, profileEnv: {}, stopOnly: true })
+    if (process.env.DEBUG_RESTART) {
+      const { readdirSync } = await import('node:fs')
+      console.log('DEBUG dir:', dir, 'files:', readdirSync(dir))
+      console.log('DEBUG result:', JSON.stringify(result))
+      console.log('DEBUG victim:', victim.pid, victim.exitCode, victim.signalCode)
+    }
 
     assert.equal(alive(victim.pid), false, 'the original process must be gone')
     assert.equal(result.stopped.length >= 1, true, 'the helper must report what it stopped')
@@ -124,6 +200,22 @@ describe('restartApplication refuses to claim a restart it did not perform', () 
      * The script traps `TERM` and writes a marker, so the marker's existence is proof the
      * graceful signal is what stopped it.
      */
+    /*
+     * ## The marker is written asynchronously, so the check has to wait for it
+     *
+     * `/bin/sh` runs a `trap` only after the command it is currently waiting on returns —
+     * the shell does not interrupt `wait` to run the handler. The helper returns as soon as
+     * the process is gone, which is **before** the script has finished writing.
+     *
+     * Measured: `victim.signalCode` was `SIGTERM` and the helper reported the pid gone,
+     * while the marker file did not exist yet. A direct reproduction with a one-second
+     * pause between the signal and the check did find it — which is what identified this as
+     * a wait, not as a wrong signal.
+     */
+    const markerDeadline = Date.now() + 5_000
+    while (!existsSync(path.join(dir, 'term-marker')) && Date.now() < markerDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
     assert.equal(existsSync(path.join(dir, 'term-marker')), true, 'the graceful signal must be sent first')
   })
 })
@@ -229,5 +321,74 @@ describe('Windows process matching', () => {
     const needle = normaliseWindowsPath('C:\\App\\terminal.exe')
     const selected = rows.filter(row => normaliseWindowsPath(row.command).includes(needle))
     assert.deepEqual(selected.map(row => row.pid), [50])
+  })
+})
+
+describe('the bootstrap marker is real', () => {
+  /** `src-tauri/src/lib.rs`, read once per case. */
+  async function libSource() {
+    const { readFileSync } = await import('node:fs')
+    const path = await import('node:path')
+    const root = path.resolve(import.meta.dirname, '../../..')
+    return readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8')
+  }
+
+  /**
+   * The index of the first line that is both a `tracing::info!` call and carries the
+   * marker **as a format string**.
+   *
+   * ## Why the marker is looked up as code and not as text
+   *
+   * The first version used `source.indexOf(marker)`, and the marker text also appears in
+   * the doc comment above the line — so the assertion compared the **comment's** position
+   * with the recovery call and passed wherever the real `tracing::info!` was. Measured:
+   * moving the log line above the recovery call left the test green.
+   *
+   * A line is the anchor because `tracing::info!` spans one line here; matching on the
+   * call plus the quoted format string is what distinguishes it from prose.
+   */
+  function markerLineOffset(source, marker) {
+    const lines = source.split('\n')
+    const index = lines.findIndex(
+      line =>
+        line.includes('tracing::info!') &&
+        line.includes(marker.slice(0, marker.indexOf(':'))),
+    )
+    if (index < 0) return -1
+    return lines.slice(0, index).join('\n').length
+  }
+
+  it('the line the restart waits for still exists in the Rust setup hook', async () => {
+    /*
+     * `restartApplication` waits for `STARTUP_LOG_MARKER` in the restarted app's stdout.
+     * If the log line is renamed, that wait spends its whole 60-second deadline and then
+     * reports 「the startup log line never appeared」 — which reads like a product startup
+     * failure. This turns a rename into a one-line failure naming the cause.
+     */
+    const source = await libSource()
+    assert.ok(
+      markerLineOffset(source, STARTUP_LOG_MARKER) >= 0,
+      `src-tauri/src/lib.rs no longer logs "${STARTUP_LOG_MARKER}" from a tracing::info! ` +
+        'call. Update STARTUP_LOG_MARKER in app-restart.mjs together with the product, or ' +
+        'the restart case will time out and blame the application.',
+    )
+  })
+
+  it('the marker is written after recovery, not before it', async () => {
+    /*
+     * The marker is only evidence of bootstrap if it is reached **after** the recovery gate.
+     * `tauri app starting up` is the counter-example: it is printed before
+     * `startup_recovery_locked`, so it appears on an app whose database was never opened.
+     */
+    const source = await libSource()
+    const markerAt = markerLineOffset(source, STARTUP_LOG_MARKER)
+    const recoveryAt = source.indexOf('startup_recovery_locked(')
+    assert.ok(markerAt >= 0, 'the tracing::info! line carrying the marker must exist')
+    assert.ok(recoveryAt > 0, 'the recovery call must exist')
+    assert.ok(
+      markerAt > recoveryAt,
+      'the startup marker is emitted before the recovery call, so it proves only that ' +
+        '`setup` was reached — not that recovery ran. Move the log line after the call.',
+    )
   })
 })

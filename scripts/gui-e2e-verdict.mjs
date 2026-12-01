@@ -199,8 +199,42 @@ export function classifySpecOutcome({
     if (evidence.error !== null && evidence.error !== undefined) {
       assertionProblems.push(`the spec recorded an error: ${String(evidence.error).slice(0, 400)}`)
     }
-    if (assertionVerdict !== 'PASS') {
+    /*
+     * ## PARTIAL is a result, not a failure
+     *
+     * Every spec in this suite declares its gaps in `extra.gaps` and writes `PARTIAL` when
+     * one of them applied — "the OS file picker cannot be driven by WebDriver", "no
+     * model endpoint in this environment". That label is the repository's way of saying
+     * "what ran passed, and here is what could not run", which is the honest shape the
+     * task book asks for.
+     *
+     * The first version of this function failed anything that was not PASS, and a full
+     * local run came back with **ten** failures, seven of which were PARTIALs that had
+     * always been PARTIAL. That is a regression the new gate introduced: it made an honest
+     * declaration indistinguishable from a broken case.
+     *
+     * What still fails: `FAIL`, and any explicit error — a spec that recorded an error has
+     * a case that did not work, whatever label it chose.
+     */
+    const PASSING = new Set(['PASS', 'OK', 'SUCCESS'])
+    const DECLARED_PARTIAL = assertionVerdict === 'PARTIAL'
+    if (!PASSING.has(assertionVerdict) && !DECLARED_PARTIAL) {
       assertionProblems.push(`the spec's own verdict is ${assertionVerdict}`)
+    }
+    if (DECLARED_PARTIAL) {
+      /*
+       * A PARTIAL must say *what* it could not do, or the label is a way to leave a case
+       * red without saying so. The repository's evidence format already requires this; the
+       * check is here because the runner is where it becomes load-bearing.
+       */
+      const gaps = evidence.extra?.gaps
+      const declared = Array.isArray(gaps) && gaps.length > 0
+      if (!declared) {
+        assertionProblems.push(
+          'the spec claimed PARTIAL without declaring a gap, so the label does not say what ' +
+            'could not be done',
+        )
+      }
     }
   }
 
@@ -307,6 +341,10 @@ export function classifySpecOutcome({
     )
   }
 
+  /*
+   * `assertionOk` is "the spec's own claim holds", which a declared PARTIAL does as much as
+   * a PASS — both mean "what ran, passed, and here is the rest".
+   */
   const assertionOk = identityProblems.length === 0 && assertionProblems.length === 0
 
   // --- finalVerdict ---------------------------------------------------------
@@ -353,9 +391,27 @@ export function classifySpecOutcome({
       counts.passed > 0 &&
       caseVerdict !== 'MISMATCH' &&
       caseVerdict !== 'NO_REPORT'
-    finalVerdict = assertionOk && accounted ? 'PASS' : 'FAIL'
-    if (finalVerdict === 'FAIL' && problems.length === 0) {
-      reasons.push('the process exited cleanly but the run cannot be shown to have passed')
+    /*
+     * ## PARTIAL keeps its own name
+     *
+     * A spec that ran every case it declares, passed all of them, and declared a gap is
+     * `PARTIAL` — not `PASS`, because part of what the case is about was not exercised, and
+     * not `FAIL`, because nothing that ran went wrong. Flattening it into either label
+     * loses the one fact a reader needs.
+     *
+     * The aggregate stays green for a PARTIAL: the suite's own report already counts gaps
+     * separately, and failing the run on them would make every platform unable to pass for
+     * reasons that are environmental by design.
+     */
+    if (!accounted) {
+      finalVerdict = 'FAIL'
+      if (problems.length === 0) {
+        reasons.push('the process exited cleanly but the run cannot be shown to have passed')
+      }
+    } else if (!assertionOk) {
+      finalVerdict = 'FAIL'
+    } else {
+      finalVerdict = assertionVerdict === 'PARTIAL' ? 'PARTIAL' : 'PASS'
     }
   } else {
     /*

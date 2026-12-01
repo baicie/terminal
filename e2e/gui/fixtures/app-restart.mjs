@@ -36,6 +36,22 @@ import * as windowsProcessModule from './windows-process.mjs'
 const STARTUP_DEADLINE_MS = 60_000
 
 /**
+ * The line the Rust `setup` hook writes **after** the recovery state machine returned.
+ *
+ * ## Why not `tauri app starting up`
+ *
+ * That line is printed before `startup_recovery_locked`, so it appears on an app whose
+ * database was never opened and on one blocked at a manual-recovery gate. Waiting for it
+ * would prove "the process reached `setup`" and call it "the application started" — the
+ * exact conflation this marker exists to avoid.
+ *
+ * `startup-recovery state=` is written once the verdict has been stored, and `app-
+ * restart.test.mjs` asserts it appears *after* the recovery call in `lib.rs`, so a
+ * reordering fails that test instead of quietly weakening the restart evidence.
+ */
+export const STARTUP_LOG_MARKER = 'startup-recovery: state='
+
+/**
  * The app process, found by its binary path inside this run's isolated profile.
  *
  * `pgrep -f` on macOS and Linux; the Windows path is not implemented, and is reported as
@@ -205,29 +221,83 @@ export async function restartApplication({
   })
 
   /*
-   * The app is "up" when its process is alive. That is deliberately weaker than "the UI
-   * rendered": this module has no WebDriver session for the new process, and a check that
-   * claimed otherwise would be inventing an observation.
+   * ## "The process is alive" is not "the application started"
+   *
+   * The task book names this directly: 「新进程存活不等于 bootstrap 成功」. A binary that
+   * panics in `setup()` keeps a live process for a moment, and one that starts but blocks
+   * on its recovery gate is alive while showing a screen the user cannot use — both pass
+   * an `isAlive(pid)` check.
+   *
+   * The evidence used instead is the application's own startup line, written by the Rust
+   * `setup` hook **after** `startup_recovery_locked` returned and the recovery verdict was
+   * stored:
+   *
+   *     tracing::info!("tauri app starting up");   src-tauri/src/lib.rs
+   *
+   * That line is a side effect of the product's own code path, not something the harness
+   * can produce, which is what makes it evidence. `app-restart.test.mjs` asserts the marker
+   * is still in `lib.rs`, so a rename fails the suite instead of leaving this waiting for a
+   * string that will never come.
    */
-  const alive = await new Promise(resolve => {
+  /*
+   * ## The log is ANSI-coloured, so the marker cannot be matched as plain text
+   *
+   * Measured on a real restart: the app's `tracing` output carries escape sequences
+   * between every token —
+   *
+   *     \u001b[2mstartup\u001b[0m\u001b[2m:\u001b[0m db bootstrap stage=...
+   *
+   * so `logs.includes('startup-recovery state=')` never matches even when the line is
+   * right there. The first version of this check therefore reported 「the startup log line
+   * never appeared」 on a run whose log contained it.
+   *
+   * Two things follow: the escapes are stripped before matching, and whitespace is
+   * collapsed, because `tracing` also inserts colour codes *around* the `=` and the space
+   * between the message and its fields.
+   */
+  const logText = () =>
+    logLines
+      .join('')
+      // CSI sequences: ESC [ … letter. This is the only shape `tracing`'s colour layer emits.
+      .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+      .replace(/\s+/g, ' ')
+
+  const bootstrap = await new Promise(resolve => {
     const deadline = Date.now() + STARTUP_DEADLINE_MS
     const poll = () => {
       if (exited !== null) {
-        resolve(false)
+        resolve({ reached: false, reason: `the process exited (${JSON.stringify(exited)})` })
+        return
+      }
+      if (logText().includes(STARTUP_LOG_MARKER)) {
+        resolve({ reached: true, reason: null })
         return
       }
       if (Date.now() > deadline) {
-        resolve(isAlive(child.pid))
+        resolve({
+          reached: false,
+          reason:
+            `the startup log line never appeared within ${STARTUP_DEADLINE_MS} ms; ` +
+            `log tail: ${logText().slice(-600)}`,
+        })
         return
       }
       setTimeout(poll, 200)
     }
-    setTimeout(poll, 400)
+    setTimeout(poll, 200)
   })
+
+  /*
+   * `alive` stays a separate fact: it answers "is the process still there after the
+   * deadline", which is a different question from "did the application start". A caller
+   * that conflates them reports a bootstrap failure as a crash.
+   */
+  const alive = isAlive(child.pid)
 
   return {
     restarted: true,
     newPid: child.pid ?? null,
+    bootstrap,
     alive,
     exited,
     startedAt,

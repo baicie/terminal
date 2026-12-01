@@ -469,10 +469,20 @@ function runSpecs(specFiles, environment) {
     )
   }
 
+  /*
+   * `FAIL` is the only verdict that reddens the run. `PARTIAL` and `EXPECTED_TEARDOWN` are
+   * results the suite already knows how to report: the first says which part of a case
+   * could not be exercised and why, the second says the case passed and its own restart
+   * took the session away afterwards.
+   */
   const hardFailures = outcomes.filter(o => o.finalVerdict === 'FAIL')
   const teardownOnly = outcomes.filter(o => o.finalVerdict === 'EXPECTED_TEARDOWN')
+  const partials = outcomes.filter(o => o.finalVerdict === 'PARTIAL')
   for (const outcome of teardownOnly) {
     log(`${outcome.specId}: ${outcome.reasons.join('; ')} — counted as passed`)
+  }
+  for (const outcome of partials) {
+    log(`${outcome.specId}: PARTIAL — ${outcome.problems[0] ?? 'declared gap'}`)
   }
   for (const outcome of hardFailures) {
     log(`${outcome.specId}: ${outcome.finalVerdict} — ${outcome.problems[0] ?? 'no reason recorded'}`)

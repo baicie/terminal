@@ -469,3 +469,80 @@ describe('the case ledger survives the session death the report does not', () =>
     assert.equal(outcome.cases.passed, 2)
   })
 })
+
+describe('PARTIAL is a result, and the label cannot be abused', () => {
+  /** Evidence that declared one gap, which is what the repository's PARTIAL means. */
+  const partialEvidence = extraGaps => ({
+    ...baseline().evidence,
+    verdict: 'PARTIAL',
+    extra: extraGaps === undefined ? undefined : { gaps: extraGaps },
+  })
+
+  it('a declared PARTIAL is PARTIAL, not FAIL', () => {
+    /*
+     * ## The regression this pins
+     *
+     * The first version failed anything that was not PASS. A full local run then came back
+     * with ten failures, seven of which were specs that had always written PARTIAL — the
+     * label the repository uses for "what ran passed, and here is what could not run".
+     *
+     * Making an honest declaration indistinguishable from a broken case is worse than the
+     * fail-open the gate was built to close: it would push a future reader to delete the
+     * declaration rather than keep it.
+     */
+    const outcome = classifySpecOutcome(
+      baseline({ evidence: partialEvidence([{ id: 'picker', reason: 'no file dialog' }]) }),
+    )
+    assert.equal(outcome.assertionVerdict, 'PARTIAL')
+    assert.equal(outcome.finalVerdict, 'PARTIAL')
+    assert.equal(outcome.problems.length, 0)
+  })
+
+  it('a PARTIAL with no declared gap is FAIL', () => {
+    /*
+     * The label has to say what could not be done. Without a gap it is a way to leave a
+     * case red without saying so, which is the shape `writeEvidence`'s own guard exists to
+     * prevent at the file level.
+     */
+    for (const gaps of [undefined, [], null]) {
+      const outcome = classifySpecOutcome(baseline({ evidence: partialEvidence(gaps) }))
+      assert.equal(outcome.finalVerdict, 'FAIL', JSON.stringify(gaps))
+      assert.ok(outcome.problems.some(p => p.includes('without declaring a gap')))
+    }
+  })
+
+  it('a PARTIAL that also recorded an error is FAIL', () => {
+    // An error means a case did not work, whatever label the spec chose.
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...partialEvidence([{ id: 'x', reason: 'y' }]),
+          error: 'the dock never opened',
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+  })
+
+  it('a FAIL verdict is still FAIL even with gaps declared', () => {
+    // Declaring a gap must not excuse a case that failed.
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...baseline().evidence,
+          verdict: 'FAIL',
+          extra: { gaps: [{ id: 'picker', reason: 'no file dialog' }] },
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+  })
+
+  it('an unknown verdict label fails rather than passing by default', () => {
+    // A typo, an old label, a future one — none of them is a pass this runner can read.
+    const outcome = classifySpecOutcome(
+      baseline({ evidence: { ...baseline().evidence, verdict: 'PASSED' } }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+  })
+})
