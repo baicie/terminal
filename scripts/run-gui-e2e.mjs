@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { readLedger } from '../e2e/gui/fixtures/case-ledger.mjs'
+import { describePreflight, preflightProfile } from './build-preflight.mjs'
 import { sqliteProblem } from './gui-e2e-preconditions.mjs'
 import os from 'node:os'
 import path from 'node:path'
@@ -175,6 +176,34 @@ const profile = isolatedProfileEnv(home)
 for (const dir of [home, profile.APPDATA, profile.LOCALAPPDATA, profile.XDG_CONFIG_HOME]) {
   mkdirSync(dir, { recursive: true })
 }
+
+/*
+ * ## The profile is checked before the app can touch it
+ *
+ * `build-preflight.mjs` had a `preflightProfile` that answered exactly this question — "does
+ * the directory the app will use resolve inside the throwaway root, with no symlink
+ * escaping" — and **nothing in the repository called it**. Its only appearances were its own
+ * tests and four comments in this file that were about the SSH host-key preflight, a
+ * different thing entirely.
+ *
+ * That is the shape the task book warns about: a guard that exists, is tested, and is not
+ * wired to anything. The check runs here, after the directories are created and **before**
+ * the app starts, which is the only window in which it can prevent a real profile from being
+ * opened.
+ *
+ * A failure stops the run. Continuing would mean the rest of the suite describes a profile
+ * nobody chose.
+ */
+const profilePreflight = preflightProfile({
+  configDir: profile.TERMINAL_GUI_E2E_CONFIG_DIR,
+  home,
+})
+if (!profilePreflight.ok) {
+  fail(
+    `refusing to run: the isolated profile does not hold.\n  ${describePreflight(profilePreflight)}`,
+  )
+}
+log(`profile preflight: ${profilePreflight.checks.length} check(s) passed`)
 
 log(`binary ${path.relative(ROOT, binary)}`)
 log(`isolated profile ${home}`)

@@ -546,3 +546,52 @@ describe('PARTIAL is a result, and the label cannot be abused', () => {
     assert.equal(outcome.finalVerdict, 'FAIL')
   })
 })
+
+describe('the runner wires the guards it has', () => {
+  it('the GUI runner calls preflightProfile before it starts the app', async () => {
+    /*
+     * ## The defect this pins
+     *
+     * `build-preflight.mjs` exports `preflightProfile`, which answers exactly the question a
+     * GUI run must answer before starting: "does the profile the app will use resolve
+     * inside the throwaway root, with no symlink escaping it". The tests for it pass.
+     *
+     * **Nothing called it.** Its only appearances in the repository were its own test file
+     * and four comments in `run-gui-e2e.mjs` about the SSH host-key preflight — a different
+     * check with a confusingly similar name. A guard that exists, is tested, and is wired to
+     * nothing is the shape this repository keeps finding; a source-level assertion is how it
+     * stops recurring without running a five-minute GUI suite to notice.
+     */
+    const { readFileSync } = await import('node:fs')
+    const path = await import('node:path')
+    const root = path.resolve(import.meta.dirname, '..')
+    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    assert.match(
+      source,
+      /import \{[^}]*preflightProfile[^}]*\} from '\.\/build-preflight\.mjs'/,
+      'run-gui-e2e.mjs must import preflightProfile from build-preflight.mjs',
+    )
+    const callAt = source.indexOf('preflightProfile({')
+    const startAt = source.indexOf('const run = runSpecs(')
+    assert.ok(callAt > 0, 'the runner must call preflightProfile')
+    assert.ok(startAt > 0, 'the runner must still run the specs')
+    assert.ok(
+      callAt < startAt,
+      'the profile preflight must run before the specs start, or it cannot prevent a real ' +
+        'profile from being opened',
+    )
+  })
+
+  it('the preflight failure stops the run rather than continuing', async () => {
+    /*
+     * Calling it and ignoring the result would be the same defect one line later. The
+     * runner's own `fail()` exits, so the assertion is that the failing branch reaches it.
+     */
+    const { readFileSync } = await import('node:fs')
+    const path = await import('node:path')
+    const root = path.resolve(import.meta.dirname, '..')
+    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    const guard = /if \(!profilePreflight\.ok\) \{\s*fail\(/.test(source)
+    assert.ok(guard, 'a failed profile preflight must call fail(), which exits non-zero')
+  })
+})
