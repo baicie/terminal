@@ -68,15 +68,16 @@
   "pnpm": {
     "overrides": {
       "body-parser": "2.4.0",
+      "cross-spawn": "7.1.0",
       "deepmerge-ts": "8.0.1",
       "effect": "3.22.1",
       "fast-uri": "3.1.9",
       "js-yaml": "5.5.0",
-      "qs": "6.17.1",
       "multer": "2.5.0",
+      "mysql2": "3.23.1",
       "proxy-addr": "2.0.8",
-      "source-map-js": "1.2.2",
-      "mysql2": "3.23.1"
+      "qs": "6.17.1",
+      "source-map-js": "1.2.2"
     },
     "onlyBuiltDependencies": [
       "@nestjs/core",
