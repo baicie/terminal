@@ -751,15 +751,49 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
      * The restore reports when it finishes. Waiting for the running marker to disappear is
      * waiting on the product's own signal rather than a fixed pause.
      */
+    /*
+     * ## Waiting for the spinner to go is not waiting for the restore
+     *
+     * The panel has three outcomes after `restoring`: `done`, `idle` **with an error**, and
+     * `idle` after a reset. Only `done` is the restore landing — the other two also remove
+     * `restore-running`, so `waitUntil(running === null)` returns true for a restore that
+     * failed.
+     *
+     * Measured on `windows-latest` (run 46602571575): the spinner disappeared, the spec
+     * recorded `restore applied through the GUI`, and the database after the restart held
+     * the five fixture hosts and **not** the probe — the restore had not happened, and the
+     * case only found out four steps later.
+     *
+     * `restore-done` is the positive signal the product already renders (`step === 'done'`),
+     * so this asks the question the case means: did the restore report success?
+     */
     const applied = await browser
       .waitUntil(
         async () =>
-          browser.execute(() => document.querySelector('[data-testid="restore-running"]') === null),
+          browser.execute(() => document.querySelector('[data-testid="restore-done"]') !== null),
         { timeout: 60_000, interval: 400 },
       )
       .catch(() => false)
     if (!applied) {
-      notes.push('NOT_RUN: the restore did not report completion')
+      const seen = await browser.execute(() => ({
+        running: document.querySelector('[data-testid="restore-running"]') !== null,
+        confirm: document.querySelector('[data-testid="restore-confirm"]') !== null,
+        error: document.querySelector('[data-testid="restore-error"]')?.textContent ?? null,
+        listError: document.querySelector('[data-testid="restore-list-error"]')?.textContent ?? null,
+      }))
+      /*
+       * A restore that reported an error is a **failure**, not an unrun case: the button was
+       * pressed, the product tried, and it said it could not. Only the "nothing happened"
+       * shapes — the panel still asking for confirmation, or no signal at all — are NOT_RUN,
+       * because those say nothing about whether a restore works.
+       */
+      if (seen.error !== null || seen.listError !== null) {
+        throw new Error(
+          `the restore reported an error instead of completing: ` +
+            `${JSON.stringify({ error: seen.error, listError: seen.listError })}`,
+        )
+      }
+      notes.push(`NOT_RUN: the restore never reported completion — ${JSON.stringify(seen)}`)
       return
     }
     notes.push('restore applied through the GUI')
