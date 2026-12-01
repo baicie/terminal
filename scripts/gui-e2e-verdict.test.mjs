@@ -595,3 +595,53 @@ describe('the runner wires the guards it has', () => {
     assert.ok(guard, 'a failed profile preflight must call fail(), which exits non-zero')
   })
 })
+
+describe('the seeding loop and the spec launch agree on one profile', () => {
+  it('both derive the profile directory through profileHomeFor', async () => {
+    /*
+     * ## The regression this pins
+     *
+     * The directory was written twice — once in the seeding loop, once when launching the
+     * spec — and the two copies disagreed:
+     *
+     *   seeding   `${home}-${path.basename(spec, '.e2e.mjs')}`  →  …-e2e-03-sftp-dock
+     *   launch    `${home}-${caseId}`                           →  …-e2e-03
+     *
+     * Host rows, `known_hosts` and the SFTP root went into a directory the app never
+     * opened. Measured on run 46590872947, macOS and Linux identically: five specs failed
+     * with `no card labelled E2E Second`, `snippets is REQUIRED but did not open`, commands
+     * echoing with no output — one cause wearing five disguises.
+     *
+     * The assertion is on the *shape*: neither site may build the path inline, because a
+     * third copy is how this comes back.
+     */
+    const { readFileSync } = await import('node:fs')
+    const path = await import('node:path')
+    const root = path.resolve(import.meta.dirname, '..')
+    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    /*
+     * Prose is stripped before matching. The comment above `profileHomeFor` quotes both old
+     * expressions to explain the split, and a rule that reads comments finds its own
+     * documentation — the first version of this test failed on exactly that.
+     */
+    const code = source
+      .split('\n')
+      .filter(line => !/^\s*(\*|\/\/|\/\*)/.test(line))
+      .join('\n')
+    const inline = [
+      ...code.matchAll(/\$\{home\}-\$\{path\.basename\(spec/g),
+      ...code.matchAll(/\$\{environment\.GUI_E2E_HOME\}-\$\{(?:caseId|path\.basename)/g),
+    ]
+    assert.deepEqual(
+      inline.map(match => match[0]),
+      [],
+      'the per-spec profile path must come from profileHomeFor() — building it at the call ' +
+        'site is how the seeding loop and the app came to use different directories',
+    )
+    const callSites = [...source.matchAll(/profileHomeFor\(spec\)/g)].length
+    assert.ok(
+      callSites >= 2,
+      `expected the seeding loop and the launch to both call profileHomeFor, found ${callSites} call site(s)`,
+    )
+  })
+})

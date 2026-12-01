@@ -465,7 +465,7 @@ function runSpecs(specFiles, environment) {
 
     const startedAt = new Date().toISOString()
     log(`running ${spec} in its own app process (invocation ${invocationId})`)
-    const specHome = `${environment.GUI_E2E_HOME}-${caseId}`
+    const specHome = profileHomeFor(spec)
     const run = runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', '--spec', spec], {
       cwd: path.join(ROOT, 'e2e/gui'),
       env: {
@@ -534,6 +534,29 @@ function runSpecs(specFiles, environment) {
     status: hardFailures.length === 0 ? 0 : (hardFailures[0].process.status ?? 1),
     error: hardFailures[0]?.process.error,
   }
+}
+
+/**
+ * The profile directory one spec gets.
+ *
+ * ## Why this is a function and not an expression written twice
+ *
+ * It *was* written twice, and the two copies drifted the moment one of them changed:
+ *
+ *   seeding loop   `${home}-${path.basename(spec, '.e2e.mjs')}`   → `…-e2e-03-sftp-dock`
+ *   spec launch    `${home}-${caseId}`                            → `…-e2e-03`
+ *
+ * The seeding wrote host rows, `known_hosts` and the SFTP root into one directory while the
+ * app opened the other, empty one. Measured on run 46590872947 (macOS and Linux, identical):
+ * `no card labelled E2E Second`, `snippets is REQUIRED but did not open`, commands echoing
+ * with no output — five specs failing for one reason, none of which resembles the others.
+ *
+ * Both callers use `caseId`, which is read from the spec's own `CASE` constant. The
+ * filename is not the case id for `e2e-01`…`e2e-09` or `rc-ssh-output-diagnosis`, and
+ * deriving it from the filename is what created the split in the first place.
+ */
+function profileHomeFor(spec) {
+  return `${home}-${readSpecCaseId(spec)}`
 }
 
 /**
@@ -655,7 +678,7 @@ if (fixture !== null && specFiles.length > 0) {
   )
   fixture.seededProfiles = []
   for (const spec of specFiles) {
-    const specHome = `${home}-${path.basename(spec, '.e2e.mjs')}`
+    const specHome = profileHomeFor(spec)
     const configDir = isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR
     fixture.seededProfiles.push(
       await seedSftpHost({
