@@ -1086,3 +1086,88 @@ POST_RESTORE_COMMAND_EXECUTED = NOT_RUN
 | 把 `startup-recovery` 日志行移到 `startup_recovery_locked` 之前 | 10/10 → 9 红 1 |
 | 判据改回 `_rowContainer`（TASK 34） | 三处「健康 WebGL」断言红 |
 | 去掉 `gaps` 声明（PARTIAL） | 4 项红 |
+
+---
+
+## 十八、Phase IV / TASK 37 — 动态重连与剩余 GUI 缺口
+
+### 18.1 `LIVE_POLICY_UPDATE` 到底证了什么
+
+任务书 37.1 的质疑成立。原 case B 的顺序是：
+
+1. 通过设置页写入 `baseDelayMs: 3000`；
+2. 建立会话；
+3. drop + 停 daemon；
+4. 观察 attempt 序列，量两次之间的间隔。
+
+设置**在 ladder 开始之前**就落盘了，所以这个序列无法区分两种实现：
+
+* 每一级都重读策略（正确实现）；
+* 开头读一次并缓存（错误实现）。
+
+两者在 step 4 里给出同样的间隔。它是 `NEXT_LADDER_POLICY_APPLICATION`，不是
+`MID_LADDER_POLICY_UPDATE`。
+
+产品侧的实现确实逐级重读（`terminal-session-manager-reconnect.ts` 的 `policy: () =>
+this.policies.get()`，每次 wait 都调），单元测试
+`terminal-session-reconnect-mid-ladder-policy.test.ts` 也覆盖了。缺的是 **GUI 层**
+的同一证明。
+
+### 18.2 新增 case E：ladder 走到一半时改策略
+
+顺序与 B 互补：
+
+1. 写入 3 s 基；
+2. 建立会话、drop、停 daemon；
+3. **先采两个 attempt**（这是本次运行的对照：机器有多少抖动，两半都承担）；
+4. ladder 仍在走时，通过设置页写 400 ms；
+5. 再采两个 attempt；
+6. 断言 `slowGap >= fastGap * 2`。
+
+配置比是 7.5×，断言只要 2×——**比的是同一次运行内前后两段**，抖动在两边抵消，所以
+一个缓存了 3 s 的实现不可能通过，而 WebDriver 的轮询粒度不足以造成 2× 的假象。
+
+判定拆成两条，不再共用一个名字：
+
+```
+NEXT_LADDER_POLICY_APPLICATION = PASS   （case B）
+MID_LADDER_POLICY_UPDATE       = 见 18.3
+```
+
+### 18.3 剩余 GUI 缺口的分类（任务书 37.6）
+
+按任务书要求的六类逐项归类。数据来自 CI run `46528969683` 的三平台 artifacts 与本机
+一次全量运行。
+
+| 用例 | 缺口 | 分类 |
+| --- | --- | --- |
+| `e2e-03` | 原生文件选择器无法被 WebDriver 驱动 | **C** 脚手架（有替代路径，见 `sftp-transfer-queue`） |
+| `e2e-04` | 无 OpenAI 兼容端点 | **D** 外部环境（不得消耗付费 key） |
+| `e2e-04` | snippet 草稿由 `e2e-05` 端到端覆盖 | **E** 已被覆盖 |
+| `e2e-06` | 文件对话框 / 高延迟链路 / 并发 UI 上传 | **C** + **E** |
+| `r04` | 单实例单窗口，多窗口事件不可观测 | **A** 产品构造如此（非缺陷） |
+| `r04` | `switchToWindow` 的多窗口选择 | **C** 脚手架 |
+| `t11` | dock 未挂载 Select/Sheet/ContextMenu；Tab 顺序不可观测；非物理输入 | **C** |
+| `ddq12` | split 比例在驱动下不可观测 | **C** |
+| `rc-ssh-output-diagnosis` | 诊断型 spec，本身不是准入条件 | **F** |
+| `rc-task05` | 被 `rc-task23` 覆盖（同契约、同平台、更强） | **E** |
+| `rc-task23` | Windows 无法 drop 会话 | **已修**（TASK 35 的 `windows-process.mjs`） |
+| `rc-task04` | Windows 无法发现进程 | **同上** |
+
+**没有一条属于 B（产品缺陷）**。这不是说产品没有缺陷，而是说这些 NOT_RUN 的成因里没有
+产品缺陷——把 C/D 记成 B 会让读者去查一个不存在的 bug。
+
+### 18.4 `COVERED_ELSEWHERE` 的判据
+
+任务书要求只有「同一契约、同平台、同 fingerprint、同级或更强证据」才能标覆盖。
+`rc-task05` 与 `rc-task23` 的对照：
+
+| 条件 | 结论 |
+| --- | --- |
+| 同一产品行为契约 | 是（断连→阶梯→恢复 / 耗尽） |
+| 同一平台 | 是（两者都在三平台跑） |
+| 同一源码 fingerprint | 是（同一次运行） |
+| 同级或更强证据 | 是（`rc-task23` 有 attempt 级序列与新的三维度裁定） |
+
+因此 `rc-task05` 的三个 PARTIAL 记 `COVERED_ELSEWHERE`，spec 本身**保留**
+（任务书禁止靠删除 spec 提高通过率）。

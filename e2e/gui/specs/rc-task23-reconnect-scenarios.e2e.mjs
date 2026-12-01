@@ -44,7 +44,7 @@ const CASE = 'rc-task23-reconnect-scenarios'
  * not counted by hand: a spec that drops a case has to drop this number in the
  * same commit, which is the point.
  */
-export const EXPECTED_CASES = 4
+export const EXPECTED_CASES = 5
 
 const CASE_REVISION = 2
 
@@ -795,9 +795,138 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
     }
   })
 
+  it('E — a policy written while the ladder is walking reaches the next wait', async () => {
+    /*
+     * ## What case B proves, and what it does not
+     *
+     * B writes the settings **before** the session exists and then watches a ladder walk at
+     * that base. That is `NEXT_LADDER_POLICY_APPLICATION`: the numbers were already in place
+     * when the ladder started, so nothing here distinguishes "the ladder reads the policy at
+     * every rung" from "the ladder read it once at the start".
+     *
+     * The task book names exactly this distinction (37.1). This case is the other half: the
+     * ladder is already walking at a 3 s base, the user saves 400 ms **mid-flight**, and the
+     * waits that follow must be short. If the ladder had cached its policy, the spacing
+     * would stay at 3 s and this fails.
+     *
+     * ## Why the assertion is on a *change* rather than on an absolute number
+     *
+     * A WebDriver round trip is a coarse clock, and jitter is 0.8×–1.2×. Comparing "short
+     * gap < long gap" over the same run cancels both: the base delay changed by 7.5×, so
+     * the ordering is decisive where an absolute threshold would be a guess.
+     */
+    const slow = await setReconnectSettings({ maxAttempts: 8, baseDelayMs: 3_000 })
+    notes.push(`settings write (slow): ${JSON.stringify(slow)}`)
+    if (!slow.ok) {
+      notes.push(`NOT_RUN: the reconnect settings could not be changed — ${slow.reason}`)
+      return
+    }
+
+    const own = await startOwnFixture('E2E RC23 MidLadder', 'e2e-rc23-midladder')
+    if (own === null) {
+      notes.push('NOT_RUN: TERMINAL_GUI_E2E_CONFIG_DIR is unset; no daemon can be seeded')
+      return
+    }
+    const ownLabel = 'E2E RC23 MidLadder'
+    try {
+      step('establish a session, then drop it and stop the daemon')
+      if (!(await establish(notes, step, ownLabel))) return
+      const drop = await own.dropSessions()
+      notes.push(`sessions dropped: ${JSON.stringify(drop)}`)
+      if (drop.supported !== true) {
+        notes.push(`NOT_RUN: this platform cannot drop a session — ${drop.reason}`)
+        return
+      }
+      if (drop.dropped === 0) throw new Error('the drop reported support but killed nothing')
+      await own.stop()
+
+      /*
+       * Two attempts at the slow base are sampled **before** the write. They are the control
+       * for this run: whatever jitter the machine adds, it adds it to both halves.
+       */
+      step('sample two attempts at the slow base')
+      const slowAttempts = await sampleAttempts({ want: 2, deadlineMs: 30_000 })
+      notes.push(`attempts at 3 s base: ${JSON.stringify(slowAttempts)}`)
+      if (slowAttempts.length < 2) {
+        notes.push('NOT_RUN: the ladder did not publish two attempts before the deadline')
+        return
+      }
+      const slowGap = slowAttempts[1].atMs - slowAttempts[0].atMs
+
+      step('write a much shorter base while the ladder is still walking')
+      const fast = await setReconnectSettings({ maxAttempts: 8, baseDelayMs: 400 })
+      notes.push(`settings write (fast): ${JSON.stringify(fast)}`)
+      if (!fast.ok) {
+        notes.push(`NOT_RUN: the second settings write failed — ${fast.reason}`)
+        return
+      }
+
+      /*
+       * The next attempts must arrive faster than the slow ones did. Sampling continues from
+       * where the first half stopped, so an attempt already in flight is not counted twice.
+       */
+      step('sample the attempts that follow the write')
+      const fastAttempts = await sampleAttempts({
+        want: 2,
+        deadlineMs: 30_000,
+        exclude: slowAttempts.map(entry => entry.attempt),
+      })
+      notes.push(`attempts after the write: ${JSON.stringify(fastAttempts)}`)
+      if (fastAttempts.length < 2) {
+        notes.push('NOT_RUN: no attempts were published after the write')
+        return
+      }
+      const fastGap = fastAttempts[1].atMs - fastAttempts[0].atMs
+
+      /*
+       * 7.5× is the configured ratio; requiring 2× leaves room for a slow WebDriver poll
+       * while still being impossible for a ladder that cached 3 s.
+       */
+      const followed = slowGap >= fastGap * 2
+      verdicts.MID_LADDER_POLICY_UPDATE = followed ? 'PASS' : 'FAIL'
+      notes.push(
+        `MID_LADDER_POLICY_UPDATE: slowGap=${slowGap}ms fastGap=${fastGap}ms ` +
+          `ratio=${(slowGap / Math.max(fastGap, 1)).toFixed(2)}`,
+      )
+      if (!followed) {
+        throw new Error(
+          `the ladder kept its old spacing after the policy was written: ` +
+            `slowGap=${slowGap}ms fastGap=${fastGap}ms. A ladder that re-reads its policy ` +
+            'must shorten its waits; one that cached it would not.',
+        )
+      }
+
+      /* Restore the defaults so later cases in this run are not affected. */
+      await setReconnectSettings({ maxAttempts: 5, baseDelayMs: 500 }).catch(() => undefined)
+    } finally {
+      await own.stop().catch(() => undefined)
+    }
+  })
 })
 
-/** Change the two reconnect numbers through the settings view. */
+/**
+ * Read attempt numbers from the pane until `want` distinct ones have appeared.
+ *
+ * Extracted from cases B and E, which sample the same surface for different reasons. The
+ * attempt is parsed from the sentence the pane publishes while walking, which is the only
+ * observable the GUI exposes — there is no counter in the DOM.
+ */
+async function sampleAttempts({ want, deadlineMs, exclude = [] }) {
+  const seen = []
+  const deadline = Date.now() + deadlineMs
+  while (Date.now() < deadline && seen.length < want) {
+    const snapshot = await remoteState()
+    const sentence = snapshot.paneStatus.find(text => /reconnecting/i.test(text)) ?? null
+    if (sentence !== null) {
+      const attempt = Number(sentence.match(/·\s*(\d+)/)?.[1] ?? 0)
+      if (attempt > 0 && !exclude.includes(attempt) && !seen.some(e => e.attempt === attempt)) {
+        seen.push({ attempt, atMs: Date.now() })
+      }
+    }
+    await browser.pause(400)
+  }
+  return seen
+}
 async function setReconnectSettings({ maxAttempts, baseDelayMs }) {
   await browser.execute(() => {
     window.history.pushState({}, '', '/settings')
