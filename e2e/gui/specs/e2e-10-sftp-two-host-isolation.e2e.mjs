@@ -383,19 +383,6 @@ describe('E2E-10 — two real SFTP hosts stay isolated', () => {
     await activateRemote(1)
     await ensureBoundHost('E2E Second')
 
-    step('download a known file from B')
-    const bContents = payload(512 * 1024, 22)
-    const bName = `e2e-10-b-${Date.now()}.bin`
-    const bDestination = path.join(workdir, bName)
-    const bWritten = await seedAndDownload(
-      bName,
-      bContents,
-      bDestination,
-      SECONDARY_ROOT_ENV,
-    )
-    measured.downloadB = { sha256: HASH(bWritten), expected: HASH(bContents) }
-    expect(measured.downloadB.sha256).toBe(measured.downloadB.expected)
-
     step('upload a unique file through A')
     await activateRemote(0)
     await ensureBoundHost('E2E Local')
@@ -414,6 +401,21 @@ describe('E2E-10 — two real SFTP hosts stay isolated', () => {
     }
     expect(measured.uploadA.sha256).toBe(measured.uploadA.expected)
     expect(measured.uploadA.onB).toBe(false)
+
+    step('download a known file from B')
+    await activateRemote(1)
+    await ensureBoundHost('E2E Second')
+    const bContents = payload(512 * 1024, 22)
+    const bName = `e2e-10-b-${Date.now()}.bin`
+    const bDestination = path.join(workdir, bName)
+    const bWritten = await seedAndDownload(
+      bName,
+      bContents,
+      bDestination,
+      SECONDARY_ROOT_ENV,
+    )
+    measured.downloadB = { sha256: HASH(bWritten), expected: HASH(bContents) }
+    expect(measured.downloadB.sha256).toBe(measured.downloadB.expected)
 
     step('switch A/B/A without rebinding the dock to the wrong host')
     await activateRemote(1)
