@@ -13,38 +13,19 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  DatabaseBackup,
-  HardDriveDownload,
-  Loader2,
-  RotateCcw,
-} from 'lucide-react'
+import { DatabaseBackup, Loader2, RotateCcw } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/sonner'
 import { forgetCachedConnection } from '@/service/database'
 
-import {
-  BackupEntryList,
-  formatBackupDate as formatDate,
-  type BackupEntry,
-} from './backup-entry-list'
+import { BackupEntryList, type BackupEntry } from './backup-entry-list'
+import { RestoreConfirm } from './restore-confirm'
 import {
   RestoreOutcomeReport,
   type RestoreOutcome,
 } from './restore-outcome-report'
-
-interface RestorePreview {
-  manifestPath: string
-  databasePath: string
-  databaseSha256: string
-  vaultPath: string | null
-  backupAppVersion: string
-  backupCreatedAt: number
-  tables: number
-  rows: number
-  preRestoreSnapshot: string
-}
+import type { RestorePreview } from './restore-types'
 
 type Step = 'idle' | 'previewing' | 'confirming' | 'restoring' | 'done'
 
@@ -170,45 +151,11 @@ export function RestoreBackupPanel() {
       ) : null}
 
       {step === 'confirming' && preview !== null ? (
-        <div
-          className="rounded-md border border-destructive/40 p-3 space-y-2"
-          data-testid="restore-confirm"
-        >
-          <p className="text-sm font-medium text-destructive flex items-center gap-2">
-            <HardDriveDownload className="size-4" />
-            {t('settings.restoreConfirmTitle')}
-          </p>
-          {/*
-            The dialog names the file, the counts and the snapshot. "Are you sure?" with no
-            numbers teaches people to click through; a sentence they have to read does not.
-          */}
-          <p className="text-xs break-all">{preview.databasePath}</p>
-          <p className="text-xs text-muted-foreground">
-            {formatDate(preview.backupCreatedAt)} · {preview.backupAppVersion} ·{' '}
-            {preview.tables} table(s), {preview.rows} row(s)
-          </p>
-          <p className="text-xs text-muted-foreground break-all">
-            {t('settings.restoreReplacesHint')}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => void apply()}
-              data-testid="restore-confirm-apply"
-            >
-              {t('settings.restoreConfirmAction')}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={reset}
-              data-testid="restore-cancel"
-            >
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </div>
+        <RestoreConfirm
+          preview={preview}
+          onApply={() => void apply()}
+          onCancel={reset}
+        />
       ) : null}
 
       {step === 'restoring' ? (

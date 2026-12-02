@@ -22,27 +22,9 @@ interface UseTerminalWebglOptions {
 /**
  * Own one terminal's WebGL addon for exactly as long as that terminal exists.
  *
- * ## Ownership
- *
- * Every mutable ref in this hook is either keyed to the addon instance it belongs to or
- * cleared when the terminal it describes goes away. That is not tidiness: `WebglAddon`
- * holds `this._terminal` from `activate()` and, on dispose, restores the DOM renderer
- * through `this._terminal._core._renderService`. An addon disposed after its terminal was
- * replaced therefore repairs the *wrong* terminal — measured as a blank new tab whose
- * renderer was swapped by the previous tab's teardown.
- *
- * Three facts are kept together, and a cleanup only acts when all three still match:
- *
- *   `addonRef`     the addon instance this effect created;
- *   `generationRef` the effect generation that created it;
- *   `termRef`      the terminal the addon was installed on.
- *
- * ## Why the health check is not `_rowContainer`
- *
- * `_rowContainer` is a `DomRenderer` field. `WebglRenderer` does not have one, so the
- * previous check replaced **every healthy WebGL renderer** with a DOM one on every tab —
- * see `renderer-health.ts` for the measurement. The check now asks each renderer kind
- * the question that applies to it, and an unrecognised renderer is left alone.
+ * `WebglAddon` holds its terminal from `activate()` and restores that terminal's DOM
+ * renderer on dispose. An addon disposed after its terminal was replaced repairs the wrong
+ * terminal, so cleanup acts only when addon instance, generation and terminal still match.
  */
 export function useTerminalWebgl({
   term,
@@ -155,18 +137,7 @@ export function useTerminalWebgl({
       addonRef.current = addon
       addonGenerationRef.current = generation
       addon.onContextLoss(() => {
-        /*
-         * Two guards, both measured as necessary:
-         *
-         *  • the addon must still be the installed one — a dispose followed by a
-         *    recovery leaves the old addon's handler registered;
-         *  • the generation must still match — a callback from the previous terminal
-         *    must not dispose the new terminal's addon.
-         *
-         * The machine applies the same rule again: a transition carrying a stale
-         * generation is ignored, so even a guard that drifted cannot act on the wrong
-         * terminal.
-         */
+        /* A stale addon or generation must not dispose the current terminal's renderer. */
         if (addonRef.current !== addon) return
         if (addonGenerationRef.current !== generation) return
         console.warn('[xterm] WebGL context lost; using default renderer')
@@ -183,15 +154,7 @@ export function useTerminalWebgl({
         refresh()
       })
       term.loadAddon(addon)
-      /*
-       * ## Verify the addon can actually draw, immediately
-       *
-       * `loadAddon` does not throw when the GPU context is unusable — the addon swaps its
-       * renderer in via `setRenderer(...)` and then quietly produces nothing. Running the
-       * kind-aware check here — once, right after the swap — turns "the terminal is
-       * mysteriously empty" into "the addon was dropped and a DomRenderer took its
-       * place", and leaves a healthy WebGL renderer alone.
-       */
+      /* `loadAddon` can install a renderer that produces no frame; verify it here. */
       const settle = (health: RendererHealth) => {
         if (cancelled || isTerminalDisposed(term)) return
         if (
