@@ -1,7 +1,13 @@
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { Terminal as XTerminal } from '@baicie/xterm'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { inspectRenderer, isTerminalDisposed, repairRendererIfNeeded } from './renderer-health'
+import {
+  inspectRenderer,
+  isTerminalDisposed,
+  repairRendererIfNeeded,
+  waitForRendererToSettle,
+  type RendererHealth,
+} from './renderer-health'
 import { createRendererLifecycle } from './renderer-lifecycle'
 
 const MAX_WEBGL_RECOVERY_ATTEMPTS = 3
@@ -38,7 +44,12 @@ interface UseTerminalWebglOptions {
  * see `renderer-health.ts` for the measurement. The check now asks each renderer kind
  * the question that applies to it, and an unrecognised renderer is left alone.
  */
-export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWebglOptions) {
+export function useTerminalWebgl({
+  term,
+  active,
+  ready,
+  refresh,
+}: UseTerminalWebglOptions) {
   const addonRef = useRef<WebglAddon | null>(null)
   const suspendedRef = useRef(false)
   const recoveryAttemptsRef = useRef(0)
@@ -74,21 +85,22 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
    * is therefore left to its own teardown, and a surviving renderer is inspected rather
    * than assumed to be correct.
    */
-  const dispose = useCallback(
-    (terminal = termRef.current) => {
-      const current = addonRef.current
-      addonRef.current = null
-      addonGenerationRef.current = null
-      current?.dispose()
-      if (isTerminalDisposed(terminal)) return
-      const { repaired, health } = repairRendererIfNeeded(terminal)
-      if (repaired) {
-        console.warn(`[xterm] renderer could not draw (${health.detail}); restoring the DOM renderer`)
-      }
-      refreshRef.current()
-    },
-    [],
-  )
+  const dispose = useCallback((terminal = termRef.current) => {
+    const current = addonRef.current
+    addonRef.current = null
+    addonGenerationRef.current = null
+    current?.dispose()
+    if (isTerminalDisposed(terminal)) return
+    const { repaired, health } = repairRendererIfNeeded(terminal, {
+      allowInitializing: true,
+    })
+    if (repaired) {
+      console.warn(
+        `[xterm] renderer could not draw (${health.detail}); restoring the DOM renderer`,
+      )
+    }
+    refreshRef.current()
+  }, [])
 
   const requestRecovery = useCallback(() => {
     if (
@@ -114,6 +126,7 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
      */
     generationRef.current += 1
     const generation = generationRef.current
+    let cancelled = false
     /*
      * A new terminal starts the machine over: whatever the previous generation left behind
      * (an installed addon, a pending fallback) belongs to a terminal this effect is not
@@ -157,9 +170,15 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
         if (addonRef.current !== addon) return
         if (addonGenerationRef.current !== generation) return
         console.warn('[xterm] WebGL context lost; using default renderer')
-        lifecycleRef.current.transition('FALLING_BACK', { generation, reason: 'context lost' })
+        lifecycleRef.current.transition('FALLING_BACK', {
+          generation,
+          reason: 'context lost',
+        })
         dispose()
-        lifecycleRef.current.transition('DOM_READY', { generation, reason: 'DOM renderer restored' })
+        lifecycleRef.current.transition('DOM_READY', {
+          generation,
+          reason: 'DOM renderer restored',
+        })
         suspendedRef.current = true
         refresh()
       })
@@ -173,27 +192,83 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
        * mysteriously empty" into "the addon was dropped and a DomRenderer took its
        * place", and leaves a healthy WebGL renderer alone.
        */
-      if (!isTerminalDisposed(term)) {
-        const { repaired, health } = repairRendererIfNeeded(term)
+      const settle = (health: RendererHealth) => {
+        if (cancelled || isTerminalDisposed(term)) return
+        if (
+          addonRef.current !== addon ||
+          addonGenerationRef.current !== generation
+        )
+          return
+
+        if (health.state === 'ready' && health.kind === 'webgl') {
+          lifecycleRef.current.transition('WEBGL_READY', {
+            generation,
+            reason: health.detail,
+          })
+          console.info(
+            `[xterm] renderer ready: ${health.kind} — ${health.detail}`,
+          )
+          return
+        }
+
         /*
-         * `repairRendererIfNeeded` returns whether it replaced the renderer. That is the
-         * machine's next state: replaced means the WebGL path failed and the DOM renderer
-         * is now in place; not replaced means WebGL is drawing.
+         * A renderer that reached a working DOM surface is a successful fallback, not
+         * WebGL success. The two are different facts, and the previous `repaired === false`
+         * branch reported both as `WEBGL_READY`.
          */
+        if (health.state === 'ready' && health.kind === 'dom') {
+          lifecycleRef.current.transition('DOM_READY', {
+            generation,
+            reason: 'the addon left the DOM renderer installed',
+          })
+          console.info(
+            `[xterm] renderer ready: ${health.kind} — ${health.detail}`,
+          )
+          return
+        }
+
+        /*
+         * `initializing` has already had its bounded wait by the time this runs. If it is
+         * still not ready, force the fallback: leaving it installed is the blank-terminal
+         * failure this whole module exists to prevent.
+         */
+        const forced = health.state === 'initializing'
+        const { repaired, health: after } = repairRendererIfNeeded(term, {
+          allowInitializing: forced,
+        })
         if (repaired) {
-          console.warn(`[xterm] WebGL renderer cannot draw (${health.detail}); using the DOM renderer`)
-          lifecycleRef.current.transition('WEBGL_FAILED', { generation, reason: health.detail })
-          lifecycleRef.current.transition('FALLING_BACK', { generation, reason: 'addon dropped' })
-          lifecycleRef.current.transition('DOM_READY', { generation, reason: 'DOM renderer installed' })
+          console.warn(
+            `[xterm] WebGL renderer cannot draw (${after.detail}); using the DOM renderer`,
+          )
+          lifecycleRef.current.transition('WEBGL_FAILED', {
+            generation,
+            reason: after.detail,
+          })
+          lifecycleRef.current.transition('FALLING_BACK', {
+            generation,
+            reason: 'addon dropped',
+          })
+          lifecycleRef.current.transition('DOM_READY', {
+            generation,
+            reason: 'DOM renderer installed',
+          })
+        }
+      }
+      if (!isTerminalDisposed(term)) {
+        const first = inspectRenderer(term)
+        if (first.state === 'initializing' && first.kind === 'webgl') {
+          void waitForRendererToSettle(term).then(settle)
         } else {
-          const installed = inspectRenderer(term)
-          lifecycleRef.current.transition('WEBGL_READY', { generation, reason: installed.detail })
-          console.info(`[xterm] renderer ready: ${installed.kind} — ${installed.detail}`)
+          settle(first)
         }
       }
       const lifecycle = lifecycleRef.current
       return () => {
-        if (addonRef.current === addon && addonGenerationRef.current === generation) {
+        cancelled = true
+        if (
+          addonRef.current === addon &&
+          addonGenerationRef.current === generation
+        ) {
           /*
            * The terminal is going away: record it before anything else, so no later
            * callback can start a renderer for a terminal that cannot paint. `DISPOSED` has
@@ -206,7 +281,10 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
            * rebound machine is unaffected either way — the capture just makes that
            * obvious.
            */
-          lifecycle.transition('DISPOSED', { generation, reason: 'effect cleanup' })
+          lifecycle.transition('DISPOSED', {
+            generation,
+            reason: 'effect cleanup',
+          })
           dispose(term)
         }
       }
@@ -217,12 +295,24 @@ export function useTerminalWebgl({ term, active, ready, refresh }: UseTerminalWe
        * reasons. Either way the addon never installed, so the machine goes back through
        * FALLING_BACK to the DOM renderer it already had.
        */
-      lifecycleRef.current.transition('WEBGL_FAILED', { generation, reason: String(error) })
-      lifecycleRef.current.transition('FALLING_BACK', { generation, reason: 'addon construction failed' })
-      lifecycleRef.current.transition('DOM_READY', { generation, reason: 'DOM renderer retained' })
+      lifecycleRef.current.transition('WEBGL_FAILED', {
+        generation,
+        reason: String(error),
+      })
+      lifecycleRef.current.transition('FALLING_BACK', {
+        generation,
+        reason: 'addon construction failed',
+      })
+      lifecycleRef.current.transition('DOM_READY', {
+        generation,
+        reason: 'DOM renderer retained',
+      })
       dispose(term)
       suspendedRef.current = true
-      console.warn('[xterm] WebGL addon unavailable, using default renderer:', error)
+      console.warn(
+        '[xterm] WebGL addon unavailable, using default renderer:',
+        error,
+      )
     }
   }, [active, dispose, recoveryVersion, refresh, term])
 

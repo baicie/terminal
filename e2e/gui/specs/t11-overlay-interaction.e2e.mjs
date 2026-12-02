@@ -469,6 +469,7 @@ describe('T11 — overlays still behave like overlays without animations', () =>
         gaps: [
           {
             id: 'overlays-not-reachable-from-dock',
+            classification: 'COVERED_ELSEWHERE',
             reason:
               'Select, Sheet and Context Menu are not mounted by the SFTP dock; this ' +
               'case covers the three that are',
@@ -476,6 +477,7 @@ describe('T11 — overlays still behave like overlays without animations', () =>
           },
           {
             id: 'tab-order-not-observable',
+            classification: 'HARNESS_UNSUPPORTED',
             reason:
               'the WebView under WebDriver performs no default Tab action; focus stays ' +
               'inside the dialog, but the tab order itself cannot be observed here',
@@ -483,6 +485,7 @@ describe('T11 — overlays still behave like overlays without animations', () =>
           },
           {
             id: 'physical-input-not-available',
+            classification: 'EXTERNAL_ENVIRONMENT',
             reason:
               'WebDriver input goes through the WebView input path, which is what a ' +
               'keystroke does, but it is not a physical device',

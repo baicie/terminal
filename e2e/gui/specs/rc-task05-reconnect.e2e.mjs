@@ -418,6 +418,17 @@ describe('RC TASK 05 — a real connection drop walks the configured ladder', ()
          */
         gaps: notRunGaps(notes),
         notRunCount: notes.filter(n => n.includes('NOT_RUN')).length,
+        coverage: {
+          classification: 'COVERED_ELSEWHERE',
+          originalRequirement:
+            'a live SSH session survives a transport drop and runs a command after recovery',
+          replacementSpec: 'rc-task23-reconnect-scenarios',
+          samePlatform: true,
+          equivalentOrStrongerAssertion: true,
+          sourceFingerprint: process.env.GUI_E2E_SOURCE_FINGERPRINT ?? null,
+          evidenceRef:
+            'e2e/gui/artifacts/rc-task23-reconnect-scenarios/rc-task23-reconnect-scenarios.json',
+        },
       },
     })
   })

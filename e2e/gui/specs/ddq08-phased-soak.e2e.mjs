@@ -30,7 +30,11 @@
 
 import { browser, expect } from '@wdio/globals'
 import { binaryPath, writeEvidence } from '../fixtures/evidence.mjs'
-import { canSample, findAppPid, sampleProcess } from '../fixtures/process-sampler.mjs'
+import {
+  canSample,
+  findAppPid,
+  sampleProcess,
+} from '../fixtures/process-sampler.mjs'
 import { buildSeries } from '../fixtures/resource-series.mjs'
 
 const CASE = 'ddq08-phased-soak'
@@ -42,7 +46,6 @@ const CASE = 'ddq08-phased-soak'
  */
 export const EXPECTED_CASES = 1
 
-
 /**
  * Rounds per phase.
  *
@@ -53,9 +56,17 @@ export const EXPECTED_CASES = 1
  */
 const SCALE = Number(process.env.DDQ08_ROUNDS ?? 0)
 const roundsFor = base => (Number.isFinite(SCALE) && SCALE > 0 ? SCALE : base)
+/*
+ * Soak mode is deadline-driven, not round-count-driven. The workflow builds and launches
+ * the app first, then asks for this many milliseconds of workload; cycles through every
+ * phase until the deadline. Build and startup time are therefore outside the measurement.
+ */
+const SOAK_DURATION_MS = Number(process.env.SOAK_DURATION_MS ?? 0)
 
 async function probe() {
-  return browser.execute(() => globalThis.__terminalGuiE2E?.snapshot?.() ?? null)
+  return browser.execute(
+    () => globalThis.__terminalGuiE2E?.snapshot?.() ?? null,
+  )
 }
 
 /**
@@ -88,7 +99,11 @@ async function runPaletteAction(title) {
     const outcome = await browser.execute(wanted => {
       const rows = Array.from(document.querySelectorAll('[role="option"]'))
       const labels = rows.map(row =>
-        (row.querySelector('div > div')?.textContent ?? row.textContent ?? '').trim(),
+        (
+          row.querySelector('div > div')?.textContent ??
+          row.textContent ??
+          ''
+        ).trim(),
       )
       const index = labels.findIndex(label => label === wanted)
       if (index < 0) return { clicked: false, rows: rows.length }
@@ -103,7 +118,10 @@ async function runPaletteAction(title) {
     await browser.pause(250)
   }
   await browser.keys('Escape')
-  return { ok: false, reason: `no palette row titled "${title}" (${seen} rows)` }
+  return {
+    ok: false,
+    reason: `no palette row titled "${title}" (${seen} rows)`,
+  }
 }
 
 /** Whether a dock occupant is currently mounted, by the panel's own attribute. */
@@ -159,12 +177,17 @@ const PHASES = [
       const typed = await browser.execute(
         () => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false,
       )
-      if (!typed) return { ok: false, reason: 'the probe cannot focus a terminal' }
+      if (!typed)
+        return { ok: false, reason: 'the probe cannot focus a terminal' }
       const wrote = await browser.execute(
-        nonce => globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(`echo ${nonce}`) ?? false,
+        nonce =>
+          globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(
+            `echo ${nonce}`,
+          ) ?? false,
         `soakA${index}`,
       )
-      if (!wrote) return { ok: false, reason: 'the probe cannot type into a terminal' }
+      if (!wrote)
+        return { ok: false, reason: 'the probe cannot type into a terminal' }
       await browser.keys('Enter')
       // The round is only real if the shell answered: a command queued behind a blocked
       // output path would otherwise be counted as a completed round.
@@ -172,7 +195,8 @@ const PHASES = [
         await browser.waitUntil(
           async () => {
             const tail = await browser.execute(
-              () => globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '',
+              () =>
+                globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '',
             )
             return typeof tail === 'string' && tail.includes(`soakA${index}`)
           },
@@ -199,15 +223,17 @@ const PHASES = [
       let opened = false
       const started = Date.now()
       while (Date.now() - started < 5_000) {
-        opened = await browser.execute(
-          () => Boolean(document.querySelector('[role="dialog"], [role="listbox"]')),
+        opened = await browser.execute(() =>
+          Boolean(document.querySelector('[role="dialog"], [role="listbox"]')),
         )
         if (opened) break
         await browser.pause(200)
       }
       await browser.keys('Escape')
       await browser.pause(200)
-      return opened ? { ok: true } : { ok: false, reason: 'the palette never mounted' }
+      return opened
+        ? { ok: true }
+        : { ok: false, reason: 'the palette never mounted' }
     },
   },
   {
@@ -241,7 +267,10 @@ const PHASES = [
       await closeDock()
       return panel === 'snippets'
         ? { ok: true }
-        : { ok: false, reason: `the dock reports "${panel}" after asking for snippets` }
+        : {
+            ok: false,
+            reason: `the dock reports "${panel}" after asking for snippets`,
+          }
     },
   },
   {
@@ -254,7 +283,10 @@ const PHASES = [
       await closeDock()
       return panel === 'inspector'
         ? { ok: true }
-        : { ok: false, reason: `the dock reports "${panel}" after asking for the inspector` }
+        : {
+            ok: false,
+            reason: `the dock reports "${panel}" after asking for the inspector`,
+          }
     },
   },
 ]
@@ -290,7 +322,9 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
      * task explicitly allows the soak to be partial.
      */
     const ran = phaseResults.filter(phase => phase.status === 'RAN')
-    const unreachable = phaseResults.filter(phase => phase.status === 'UNREACHABLE')
+    const unreachable = phaseResults.filter(
+      phase => phase.status === 'UNREACHABLE',
+    )
     let verdict
     if (caseFailures.length > 0) verdict = 'FAIL'
     else if (measured.notRun === 'NOT_RUN') verdict = 'NOT_RUN'
@@ -303,11 +337,15 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
         ? { error: caseFailures.map(f => `${f.title}: ${f.error}`).join('; ') }
         : {}),
       notes: phaseResults
-        .map(p => `${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ''} ${p.completedRounds}/${p.rounds} rounds`)
+        .map(
+          p =>
+            `${p.name}: ${p.status}${p.reason ? ` (${p.reason})` : ''} ${p.completedRounds}/${p.rounds} rounds`,
+        )
         .join('; '),
       extra: {
         phases: phaseResults,
         scale: SCALE > 0 ? SCALE : null,
+        soakDurationMsRequested: SOAK_DURATION_MS > 0 ? SOAK_DURATION_MS : null,
         ...measured,
       },
     })
@@ -315,12 +353,13 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
   })
 
   it('exercises each GUI surface and reports which ones were reachable', async function () {
-    this.timeout(1_800_000)
+    this.timeout(SOAK_DURATION_MS > 0 ? SOAK_DURATION_MS + 600_000 : 1_800_000)
 
     const snapshot = await probe()
     if (!snapshot) {
       measured.notRun = 'NOT_RUN'
-      measured.note = 'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)'
+      measured.note =
+        'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)'
       return
     }
 
@@ -339,63 +378,168 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
       measured.samplerNote = `this platform (${process.platform}) cannot sample a process`
     }
 
-    for (const phase of PHASES) {
-      const started = Date.now()
-      const rssBefore = pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null)
-      const samples = []
-      let completed = 0
-      let lastReason = null
-
-      for (let round = 0; round < phase.rounds; round += 1) {
-        let outcome
-        try {
-          outcome = await phase.perform(round)
-        } catch (error) {
-          outcome = { ok: false, reason: String(error).slice(0, 160) }
-        }
-        if (!outcome.ok) {
-          lastReason = outcome.reason ?? 'the round reported failure'
-          break
-        }
-        completed += 1
-        if (pid !== null) {
-          const sample = sampleProcess(pid)
-          if (sample !== null && sample.rssBytes !== null) samples.push(sample.rssBytes)
-        }
-      }
-
-      const rssAfter = pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null)
-      const series = samples.length > 0 ? buildSeries(samples.map((rss, round) => ({ round, rssBytes: rss })), ['rssBytes'], { expectedSamples: samples.length }) : null
-
-      phaseResults.push({
-        name: phase.name,
-        rounds: phase.rounds,
-        completedRounds: completed,
-        // UNREACHABLE means the control is not there on this platform; that is a fact to
-        // report, not a product fault and not a pass.
-        status: completed === 0 ? 'UNREACHABLE' : completed === phase.rounds ? 'RAN' : 'PARTIAL',
-        reason: lastReason,
-        elapsedMs: Date.now() - started,
-        rssBefore,
-        rssAfter,
-        rssDelta: rssBefore !== null && rssAfter !== null ? rssAfter - rssBefore : null,
-        rssSamples: samples.length,
-        rssSeriesLength: series?.observedSamples ?? 0,
-      })
-
+    if (SOAK_DURATION_MS > 0) {
       /*
-       * A phase that could not run is not abandoned silently: the run continues so the
-       * report says which surfaces were reachable in **this** environment, rather than
-       * stopping at the first one that was not.
+       * Deadline mode cycles every phase until the workload deadline. A fixed round count
+       * measured a different duration on every runner; a wall-clock deadline measures the
+       * thing the workflow asked for. Build and app startup happen before this spec starts.
        */
-      if (completed === 0) {
-        await browser.keys('Escape').catch(() => undefined)
-        await browser.pause(300)
+      const startedAt = Date.now()
+      const deadline = startedAt + SOAK_DURATION_MS
+      measured.workloadStartedAt = new Date(startedAt).toISOString()
+      const totals = new Map(
+        PHASES.map(phase => [
+          phase.name,
+          {
+            name: phase.name,
+            rounds: 0,
+            completedRounds: 0,
+            reason: null,
+            rssBefore:
+              pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null),
+            samples: [],
+          },
+        ]),
+      )
+      let cycle = 0
+      let deadlineReached = false
+      while (!deadlineReached && Date.now() < deadline) {
+        for (const phase of PHASES) {
+          const total = totals.get(phase.name)
+          let outcome
+          try {
+            outcome = await phase.perform(cycle)
+          } catch (error) {
+            outcome = { ok: false, reason: String(error).slice(0, 160) }
+          }
+          total.rounds += 1
+          if (outcome.ok) {
+            total.completedRounds += 1
+          } else {
+            total.reason = outcome.reason ?? 'the round reported failure'
+          }
+          if (pid !== null) {
+            const sample = sampleProcess(pid)
+            if (sample !== null && sample.rssBytes !== null)
+              total.samples.push(sample.rssBytes)
+          }
+          if (Date.now() >= deadline) {
+            deadlineReached = true
+            break
+          }
+        }
+        cycle += 1
+      }
+      const completedAt = Date.now()
+      measured.workloadCompletedAt = new Date(completedAt).toISOString()
+      measured.workloadDurationMs = completedAt - startedAt
+      measured.cycles = cycle
+      for (const phase of PHASES) {
+        const total = totals.get(phase.name)
+        const rssAfter =
+          pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null)
+        const series =
+          total.samples.length > 0
+            ? buildSeries(
+                total.samples.map((rss, round) => ({ round, rssBytes: rss })),
+                ['rssBytes'],
+                { expectedSamples: total.samples.length },
+              )
+            : null
+        phaseResults.push({
+          name: phase.name,
+          rounds: total.rounds,
+          completedRounds: total.completedRounds,
+          status:
+            total.completedRounds === 0
+              ? 'UNREACHABLE'
+              : total.reason !== null
+                ? 'PARTIAL'
+                : 'RAN',
+          reason: total.reason,
+          elapsedMs: completedAt - startedAt,
+          rssBefore: total.rssBefore,
+          rssAfter,
+          rssDelta:
+            total.rssBefore !== null && rssAfter !== null
+              ? rssAfter - total.rssBefore
+              : null,
+          rssSamples: total.samples.length,
+          rssSeriesLength: series?.observedSamples ?? 0,
+        })
+      }
+    } else {
+      for (const phase of PHASES) {
+        const started = Date.now()
+        const rssBefore =
+          pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null)
+        const samples = []
+        let completed = 0
+        let lastReason = null
+
+        for (let round = 0; round < phase.rounds; round += 1) {
+          let outcome
+          try {
+            outcome = await phase.perform(round)
+          } catch (error) {
+            outcome = { ok: false, reason: String(error).slice(0, 160) }
+          }
+          if (!outcome.ok) {
+            lastReason = outcome.reason ?? 'the round reported failure'
+            break
+          }
+          completed += 1
+          if (pid !== null) {
+            const sample = sampleProcess(pid)
+            if (sample !== null && sample.rssBytes !== null)
+              samples.push(sample.rssBytes)
+          }
+        }
+
+        const rssAfter =
+          pid === null ? null : (sampleProcess(pid)?.rssBytes ?? null)
+        const series =
+          samples.length > 0
+            ? buildSeries(
+                samples.map((rss, round) => ({ round, rssBytes: rss })),
+                ['rssBytes'],
+                { expectedSamples: samples.length },
+              )
+            : null
+
+        phaseResults.push({
+          name: phase.name,
+          rounds: phase.rounds,
+          completedRounds: completed,
+          status:
+            completed === 0
+              ? 'UNREACHABLE'
+              : completed === phase.rounds
+                ? 'RAN'
+                : 'PARTIAL',
+          reason: lastReason,
+          elapsedMs: Date.now() - started,
+          rssBefore,
+          rssAfter,
+          rssDelta:
+            rssBefore !== null && rssAfter !== null
+              ? rssAfter - rssBefore
+              : null,
+          rssSamples: samples.length,
+          rssSeriesLength: series?.observedSamples ?? 0,
+        })
+
+        if (completed === 0) {
+          await browser.keys('Escape').catch(() => undefined)
+          await browser.pause(300)
+        }
       }
     }
 
     measured.phasesRun = phaseResults.filter(p => p.status === 'RAN').length
-    measured.phasesUnreachable = phaseResults.filter(p => p.status === 'UNREACHABLE').length
+    measured.phasesUnreachable = phaseResults.filter(
+      p => p.status === 'UNREACHABLE',
+    ).length
     expect(phaseResults.length).toBe(PHASES.length)
   })
 })

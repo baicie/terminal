@@ -13,14 +13,26 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DatabaseBackup, HardDriveDownload, Loader2, RotateCcw } from 'lucide-react'
+import {
+  DatabaseBackup,
+  HardDriveDownload,
+  Loader2,
+  RotateCcw,
+} from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/sonner'
 import { forgetCachedConnection } from '@/service/database'
 
-import { BackupEntryList, formatBackupDate as formatDate, type BackupEntry } from './backup-entry-list'
-import { RestoreOutcomeReport, type RestoreOutcome } from './restore-outcome-report'
+import {
+  BackupEntryList,
+  formatBackupDate as formatDate,
+  type BackupEntry,
+} from './backup-entry-list'
+import {
+  RestoreOutcomeReport,
+  type RestoreOutcome,
+} from './restore-outcome-report'
 
 interface RestorePreview {
   manifestPath: string
@@ -93,10 +105,24 @@ export function RestoreBackupPanel() {
       forgetCachedConnection()
       setOutcome(result)
       setStep('done')
-      toast.success(t('settings.restoreDone'), { description: result.preRestoreSnapshot })
+      toast.success(t('settings.restoreDone'), {
+        description: result.preRestoreSnapshot,
+      })
     } catch (cause) {
       // The journal decides what the next launch does, so there is no retry to offer here
       // that would not risk compounding it.
+      /*
+       * A restore can fail after the backend closed the pool — a failed integrity check
+       * or a staging error. The cached handle then belongs to a closed pool, even though
+       * no file was swapped. Ask the backend which side of that boundary this attempt
+       * reached; only a closed pool justifies dropping the connection.
+       */
+      try {
+        if (await invoke<boolean>('database_pool_is_closed'))
+          forgetCachedConnection()
+      } catch {
+        // The original restore error is the useful one; a failed probe must not replace it.
+      }
       setError(String(cause))
       setStep('idle')
     } finally {
@@ -117,15 +143,24 @@ export function RestoreBackupPanel() {
         <RotateCcw className="size-4" />
         {t('settings.restoreBackup')}
       </h4>
-      <p className="text-sm text-muted-foreground">{t('settings.restoreBackupDesc')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t('settings.restoreBackupDesc')}
+      </p>
 
       {listError !== null ? (
-        <p className="text-xs text-destructive break-all" data-testid="restore-list-error">
+        <p
+          className="text-xs text-destructive break-all"
+          data-testid="restore-list-error"
+        >
           {listError}
         </p>
       ) : null}
 
-      <BackupEntryList entries={entries} busy={step === 'restoring'} onInspect={inspect} />
+      <BackupEntryList
+        entries={entries}
+        busy={step === 'restoring'}
+        onInspect={inspect}
+      />
 
       {step === 'previewing' ? (
         <p className="text-xs text-muted-foreground flex items-center gap-2">
@@ -135,7 +170,10 @@ export function RestoreBackupPanel() {
       ) : null}
 
       {step === 'confirming' && preview !== null ? (
-        <div className="rounded-md border border-destructive/40 p-3 space-y-2" data-testid="restore-confirm">
+        <div
+          className="rounded-md border border-destructive/40 p-3 space-y-2"
+          data-testid="restore-confirm"
+        >
           <p className="text-sm font-medium text-destructive flex items-center gap-2">
             <HardDriveDownload className="size-4" />
             {t('settings.restoreConfirmTitle')}
@@ -147,17 +185,26 @@ export function RestoreBackupPanel() {
           <p className="text-xs break-all">{preview.databasePath}</p>
           <p className="text-xs text-muted-foreground">
             {formatDate(preview.backupCreatedAt)} · {preview.backupAppVersion} ·{' '}
-            {preview.tables}{' '}
-            table(s), {preview.rows} row(s)
+            {preview.tables} table(s), {preview.rows} row(s)
           </p>
           <p className="text-xs text-muted-foreground break-all">
             {t('settings.restoreReplacesHint')}
           </p>
           <div className="flex gap-2">
-            <Button variant="destructive" size="sm" onClick={() => void apply()} data-testid="restore-confirm-apply">
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => void apply()}
+              data-testid="restore-confirm-apply"
+            >
               {t('settings.restoreConfirmAction')}
             </Button>
-            <Button variant="outline" size="sm" onClick={reset} data-testid="restore-cancel">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={reset}
+              data-testid="restore-cancel"
+            >
               {t('common.cancel')}
             </Button>
           </div>
@@ -165,21 +212,34 @@ export function RestoreBackupPanel() {
       ) : null}
 
       {step === 'restoring' ? (
-        <p className="text-xs text-muted-foreground flex items-center gap-2" data-testid="restore-running">
+        <p
+          className="text-xs text-muted-foreground flex items-center gap-2"
+          data-testid="restore-running"
+        >
           <Loader2 className="size-3 animate-spin" />
           {t('settings.restoreRunning')}
         </p>
       ) : null}
 
-      {step === 'done' && outcome !== null ? <RestoreOutcomeReport outcome={outcome} /> : null}
+      {step === 'done' && outcome !== null ? (
+        <RestoreOutcomeReport outcome={outcome} />
+      ) : null}
 
       {error !== null ? (
-        <p className="text-xs text-destructive break-all" data-testid="restore-error">
+        <p
+          className="text-xs text-destructive break-all"
+          data-testid="restore-error"
+        >
           {error}
         </p>
       ) : null}
 
-      <Button variant="ghost" size="sm" onClick={() => void load()} data-testid="restore-refresh">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => void load()}
+        data-testid="restore-refresh"
+      >
         <DatabaseBackup className="size-3 mr-1" />
         {t('settings.restoreRefresh')}
       </Button>

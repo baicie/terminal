@@ -41,6 +41,8 @@ describe('parseProcessList', () => {
       pid: 200,
       ppid: 100,
       name: 'sshd.exe',
+      executable: '',
+      startTime: null,
       command: 'sshd.exe -R',
     })
   })
@@ -185,6 +187,8 @@ describe('runPowershell and killMatching', () => {
     assert.match(script, /Win32_Process/)
     assert.match(script, /ParentProcessId/)
     assert.match(script, /CommandLine/)
+    assert.match(script, /ExecutablePath/)
+    assert.match(script, /CreationDate/)
     assert.match(script, /ConvertTo-Json/)
   })
 

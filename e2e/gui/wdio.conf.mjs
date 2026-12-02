@@ -31,12 +31,16 @@
  */
 import path from 'node:path'
 import process from 'node:process'
-import { appBinaryPath, isolatedProfileEnv } from '../../scripts/gui-e2e-platform.mjs'
+import {
+  appBinaryPath,
+  isolatedProfileEnv,
+} from '../../scripts/gui-e2e-platform.mjs'
 import { recordCase } from './fixtures/case-ledger.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const BINARY = process.env.GUI_E2E_BINARY ?? appBinaryPath(ROOT)
 const HOME = process.env.GUI_E2E_HOME
+const OWNER_ID = process.env.GUI_E2E_OWNER_ID ?? null
 
 if (!HOME) {
   throw new Error(
@@ -115,6 +119,13 @@ export const config = {
       browserName: 'tauri',
       'tauri:options': {
         application: BINARY,
+        /*
+         * A unique, harmless marker that belongs to *this* spawned app. The runner uses
+         * it together with pid + start time before stopping a process across a stage
+         * boundary; without it, the only available identity would be the binary path,
+         * which every developer instance shares.
+         */
+        args: OWNER_ID ? [`--gui-e2e-owner=${OWNER_ID}`] : [],
       },
       // Window geometry the layout specs care about. The task's matrix starts at
       // 1440 CSS px; the app's own config default is 1200×800, so the specs set
@@ -200,7 +211,9 @@ export const config = {
     recordCase({
       title: test?.title ?? null,
       state: result?.state ?? (result?.error ? 'failed' : 'passed'),
-      error: result?.error ? String(result.error.message ?? result.error).slice(0, 500) : null,
+      error: result?.error
+        ? String(result.error.message ?? result.error).slice(0, 500)
+        : null,
     })
 
     const error = result?.error
@@ -219,7 +232,10 @@ export const config = {
           return `<unserialisable ${typeof error}>`
         }
       })()
-    process.__guiE2ELastError = { title: test?.title ?? null, text: text || '(empty)' }
+    process.__guiE2ELastError = {
+      title: test?.title ?? null,
+      text: text || '(empty)',
+    }
   },
 
   /*
@@ -253,7 +269,10 @@ export const config = {
     } catch (error) {
       // Not fatal: the cost is the 5 s timeout per command returning, which makes the
       // suite slow rather than wrong.
-      console.warn('[gui-e2e] could not pre-set the active window:', String(error).slice(0, 200))
+      console.warn(
+        '[gui-e2e] could not pre-set the active window:',
+        String(error).slice(0, 200),
+      )
     }
   },
 

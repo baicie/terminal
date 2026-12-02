@@ -69,7 +69,7 @@ use commands::{
     session_create_ssh_jump, session_create_ssh_key, session_create_ssh_password, session_exec,
     session_exec_cancel, session_list, session_resize, session_write, session_write_raw,
 };
-use db_import::{backup_database_before_migration, import_backup_data};
+use db_import::{backup_database_before_migration, database_pool_is_closed, import_backup_data};
 use db_recovery::{
     database_migration_completed, db_recovery_retry, db_recovery_status, runtime_instance_lock_held,
 };
@@ -499,6 +499,7 @@ pub fn run() {
             serial_disconnect,
             // Backup import (single transaction on the plugin pool)
             import_backup_data,
+            database_pool_is_closed,
             // Pre-migration snapshot of the same database, verified before the
             // frontend is allowed to rewrite the schema
             startup_trace::startup_stage,

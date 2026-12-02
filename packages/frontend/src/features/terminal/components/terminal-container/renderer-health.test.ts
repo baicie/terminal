@@ -25,13 +25,17 @@ import {
   inspectRenderer,
   isTerminalDisposed,
   repairRendererIfNeeded,
+  waitForRendererToSettle,
 } from './renderer-health'
 
 /** A terminal stub whose `_core` is the slice the health check reads. */
 function terminalWith(renderer: unknown, { disposed = false } = {}) {
   const screen = document.createElement('div')
   const setRenderer = vi.fn()
-  const createRenderer = vi.fn(() => ({ _rowContainer: {}, _selectionContainer: {} }))
+  const createRenderer = vi.fn(() => ({
+    _rowContainer: {},
+    _selectionContainer: {},
+  }))
   return {
     screen,
     setRenderer,
@@ -74,7 +78,10 @@ function terminalWithHealthyWebgl({ disposed = false } = {}) {
     _core: {
       _store: { _isDisposed: disposed },
       screenElement: stub.screen,
-      _renderService: { _renderer: { value: renderer }, setRenderer: stub.setRenderer },
+      _renderService: {
+        _renderer: { value: renderer },
+        setRenderer: stub.setRenderer,
+      },
       _createRenderer: stub.createRenderer,
     },
   } as never
@@ -88,11 +95,14 @@ const healthyDom = () => ({
   _selectionContainer: document.createElement('div'),
 })
 
-
 describe('inspectRenderer judges each renderer kind by its own shape', () => {
   it('a healthy DOM renderer is drawable', () => {
     const { terminal } = terminalWith(healthyDom())
-    expect(inspectRenderer(terminal)).toMatchObject({ kind: 'dom', drawable: true })
+    expect(inspectRenderer(terminal)).toMatchObject({
+      kind: 'dom',
+      state: 'ready',
+      drawable: true,
+    })
   })
 
   it('a DOM renderer missing its containers is not drawable', () => {
@@ -104,6 +114,7 @@ describe('inspectRenderer judges each renderer kind by its own shape', () => {
     })
     const health = inspectRenderer(terminal)
     expect(health.drawable).toBe(false)
+    expect(health.state).toBe('unsupported')
   })
 
   it('a half-built DOM renderer is not drawable', () => {
@@ -123,7 +134,11 @@ describe('inspectRenderer judges each renderer kind by its own shape', () => {
      */
     const { terminal } = terminalWithHealthyWebgl()
     const health = inspectRenderer(terminal)
-    expect(health).toMatchObject({ kind: 'webgl', drawable: true })
+    expect(health).toMatchObject({
+      kind: 'webgl',
+      state: 'ready',
+      drawable: true,
+    })
     expect(health.detail).toContain('canvasAttached=true')
     expect(health.detail).toContain('contextAlive=true')
   })
@@ -132,16 +147,60 @@ describe('inspectRenderer judges each renderer kind by its own shape', () => {
     // `WebglRenderer`'s dispose removes the canvas; a renderer whose canvas is detached
     // is not painting, which is the same blank screen by another route.
     const built = terminalWithHealthyWebgl()
-    built.screen.removeChild((built.renderer as { _canvas: HTMLCanvasElement })._canvas)
+    built.screen.removeChild(
+      (built.renderer as { _canvas: HTMLCanvasElement })._canvas,
+    )
     const { terminal } = built
-    expect(inspectRenderer(terminal)).toMatchObject({ kind: 'webgl', drawable: false })
+    expect(inspectRenderer(terminal)).toMatchObject({
+      kind: 'webgl',
+      state: 'invalid',
+      drawable: false,
+    })
   })
 
   it('a WebGL renderer with a lost context is not drawable', () => {
     const built = terminalWithHealthyWebgl()
     ;(built.renderer as { _gl: unknown })._gl = { isContextLost: () => true }
     const { terminal } = built
-    expect(inspectRenderer(terminal)).toMatchObject({ kind: 'webgl', drawable: false })
+    expect(inspectRenderer(terminal)).toMatchObject({
+      kind: 'webgl',
+      state: 'context_lost',
+      drawable: false,
+    })
+  })
+
+  it('a canvas without a context is initializing, not ready', () => {
+    const built = terminalWithHealthyWebgl()
+    delete (built.renderer as { _gl?: unknown })._gl
+    const health = inspectRenderer(built.terminal)
+    expect(health).toMatchObject({
+      kind: 'webgl',
+      state: 'initializing',
+      drawable: false,
+    })
+    expect(health.detail).toContain('contextPresent=false')
+    expect(repairRendererIfNeeded(built.terminal).repaired).toBe(false)
+    expect(
+      repairRendererIfNeeded(built.terminal, { allowInitializing: true })
+        .repaired,
+    ).toBe(true)
+  })
+
+  it('a context that appears during the bounded wait becomes ready', async () => {
+    const built = terminalWithHealthyWebgl()
+    const renderer = built.renderer as { _gl?: unknown }
+    delete renderer._gl
+    setTimeout(() => {
+      renderer._gl = { isContextLost: () => false }
+    }, 20)
+
+    await expect(
+      waitForRendererToSettle(built.terminal, { timeoutMs: 500 }),
+    ).resolves.toMatchObject({
+      kind: 'webgl',
+      state: 'ready',
+      drawable: true,
+    })
   })
 
   it('a renderer with no containers and no canvas cannot paint and is replaced', () => {
@@ -156,9 +215,15 @@ describe('inspectRenderer judges each renderer kind by its own shape', () => {
      * reasoning that an unfamiliar renderer should not be dropped. That was wrong in
      * the one way that matters: this exact shape *is* the defect. Nothing here draws.
      */
-    const { terminal, createRenderer } = terminalWith({ constructor: { name: 'Nn' } })
+    const { terminal, createRenderer } = terminalWith({
+      constructor: { name: 'Nn' },
+    })
     const health = inspectRenderer(terminal)
-    expect(health).toMatchObject({ kind: 'unknown', drawable: false })
+    expect(health).toMatchObject({
+      kind: 'unknown',
+      state: 'unsupported',
+      drawable: false,
+    })
     expect(repairRendererIfNeeded(terminal).repaired).toBe(true)
     expect(createRenderer).toHaveBeenCalledTimes(1)
   })
@@ -186,8 +251,21 @@ describe('inspectRenderer judges each renderer kind by its own shape', () => {
 
   it('no renderer at all is reported as such', () => {
     const { terminal } = terminalWith(null)
-    expect(inspectRenderer(terminal)).toMatchObject({ kind: 'unknown', drawable: false })
+    expect(inspectRenderer(terminal)).toMatchObject({
+      kind: 'unknown',
+      state: 'initializing',
+      drawable: false,
+    })
     expect(inspectRenderer(terminal).detail).toContain('no renderer')
+  })
+
+  it('a disposed terminal is not initializing', () => {
+    const { terminal } = terminalWith(null, { disposed: true })
+    expect(inspectRenderer(terminal)).toMatchObject({
+      kind: 'unknown',
+      state: 'disposed',
+      drawable: false,
+    })
   })
 })
 
@@ -213,7 +291,10 @@ describe('repairRendererIfNeeded replaces only what cannot draw', () => {
      * The addon's own restore guard exists for the same reason: writing to a disposed
      * terminal is worse than leaving it blank. This is the boundary the hook relies on.
      */
-    const { terminal, setRenderer, createRenderer } = terminalWith({}, { disposed: true })
+    const { terminal, setRenderer, createRenderer } = terminalWith(
+      {},
+      { disposed: true },
+    )
     expect(repairRendererIfNeeded(terminal).repaired).toBe(false)
     expect(setRenderer).not.toHaveBeenCalled()
     expect(createRenderer).not.toHaveBeenCalled()
@@ -222,7 +303,9 @@ describe('repairRendererIfNeeded replaces only what cannot draw', () => {
 
   it('reports rather than throws when the terminal cannot be repaired', () => {
     // A terminal object without `_createRenderer` must not crash the render path.
-    const terminal = { _core: { _renderService: { _renderer: { value: {} } } } } as never
+    const terminal = {
+      _core: { _renderService: { _renderer: { value: {} } } },
+    } as never
     expect(() => repairRendererIfNeeded(terminal)).not.toThrow()
     expect(repairRendererIfNeeded(terminal).repaired).toBe(false)
   })

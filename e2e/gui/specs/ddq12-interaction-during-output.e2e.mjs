@@ -37,7 +37,6 @@ const CASE = 'ddq12-interaction-during-output'
  */
 export const EXPECTED_CASES = 3
 
-
 /** Same generator shape `e2e-08` measured; see that file for why it is byte-sized. */
 const PAD = 'padding '.repeat(13).trim()
 const LINES = 100_000
@@ -72,16 +71,22 @@ const FLOOD_BYTES = (PAD.length + 6) * LINES
  * has no such line.
  */
 function ranEcho(text, token) {
-  const lines = String(text).split('\n').map(line => line.trim())
+  const lines = String(text)
+    .split('\n')
+    .map(line => line.trim())
   return lines.some(line => line === token)
 }
 
 async function snapshot() {
-  return browser.execute(() => globalThis.__terminalGuiE2E?.snapshot?.() ?? null)
+  return browser.execute(
+    () => globalThis.__terminalGuiE2E?.snapshot?.() ?? null,
+  )
 }
 
 async function tail() {
-  return browser.execute(() => globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '')
+  return browser.execute(
+    () => globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '',
+  )
 }
 
 /** Focus the visible terminal, then type — the path a keystroke takes. */
@@ -91,7 +96,8 @@ async function typeCommand(command) {
   )
   if (!focused) return false
   const typed = await browser.execute(
-    text => globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(text) ?? false,
+    text =>
+      globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(text) ?? false,
     command,
   )
   if (!typed) return false
@@ -101,13 +107,10 @@ async function typeCommand(command) {
 
 /** Dispatch one of the app's own shortcut events — the path a keystroke reaches. */
 async function dispatchShortcut(action) {
-  return browser.execute(
-    name => {
-      window.dispatchEvent(new CustomEvent(`shortcut:${name}`))
-      return true
-    },
-    action,
-  )
+  return browser.execute(name => {
+    window.dispatchEvent(new CustomEvent(`shortcut:${name}`))
+    return true
+  }, action)
 }
 
 async function tabs() {
@@ -123,17 +126,14 @@ async function tabs() {
 async function activateTab(index) {
   const handles = await browser.$$('[role="tab"]')
   if (!handles[index]) return false
-  const label = await handles[index].getAttribute('aria-label')
   await handles[index].click()
-  await browser.pause(600)
-  if ((await handles[index].getAttribute('aria-selected')) === 'true') return true
-  return browser.execute(
-    wanted =>
-      Array.from(document.querySelectorAll('[role="tab"]')).some(
-        tab => tab.getAttribute('aria-label') === wanted && tab.getAttribute('aria-selected') === 'true',
-      ),
-    label,
-  )
+  return browser
+    .waitUntil(
+      async () => (await handles[index].getAttribute('aria-selected')) === 'true',
+      { timeout: 5_000, interval: 200 },
+    )
+    .then(() => true)
+    .catch(() => false)
 }
 
 /** Wait until the buffer stops growing for `quietMs`, or the deadline passes. */
@@ -162,7 +162,11 @@ async function waitUntilQuiet(quietMs = 2_000, deadlineMs = 120_000) {
       lastLines = currentLines
       lastChange = Date.now()
     } else if (Date.now() - lastChange >= quietMs) {
-      return { quiet: true, lines: currentLines, elapsedMs: Date.now() - started }
+      return {
+        quiet: true,
+        lines: currentLines,
+        elapsedMs: Date.now() - started,
+      }
     }
   }
   return { quiet: false, lines: lastLines, elapsedMs: Date.now() - started }
@@ -171,24 +175,6 @@ async function waitUntilQuiet(quietMs = 2_000, deadlineMs = 120_000) {
 describe('DDQ12 — working while output arrives', () => {
   const measured = {}
   const caseFailures = []
-  /**
-   * Cases that record their observation instead of asserting it.
-   *
-   * Each entry states why the case cannot assert, and the suite reports `PARTIAL` with
-   * that reason as a declared gap. Listing them here rather than silently passing is what
-   * keeps the evidence honest: a `PASS` from this file means every case in it asserted.
-   */
-  const declaredGaps = [
-    {
-      id: 'split-ratio-not-observable',
-      covers: 1,
-      reason:
-        'the split ratio change could not be observed under this driver: the divider is ' +
-        'findable and the press is delivered, but neither the panes inline width nor the ' +
-        'xterm geometry changes measurably across the drag',
-    },
-  ]
-
   afterEach(function () {
     if (this.currentTest?.state === 'failed') {
       const test = this.currentTest
@@ -211,14 +197,11 @@ describe('DDQ12 — working while output arrives', () => {
      * shows up as a declared skip rather than as a silent pass — which is the difference
      * between "we chose not to claim this" and "we did not notice".
      */
-    const gaps = [
-      ...declaredGaps,
-      ...caseFailures.map((failure, index) => ({
-        id: `unverified-${index + 1}`,
-        covers: 1,
-        reason: `${failure.title}: ${failure.error}`,
-      })),
-    ]
+    const gaps = caseFailures.map((failure, index) => ({
+      id: `unverified-${index + 1}`,
+      covers: 1,
+      reason: `${failure.title}: ${failure.error}`,
+    }))
     const verdict =
       caseFailures.length > 0
         ? 'FAIL'
@@ -230,7 +213,9 @@ describe('DDQ12 — working while output arrives', () => {
       ...(verdict === 'FAIL'
         ? { error: caseFailures.map(f => `${f.title}: ${f.error}`).join('; ') }
         : {}),
-      ...(verdict === 'NOT_RUN' ? { notes: measured.note ?? 'preconditions were not met' } : {}),
+      ...(verdict === 'NOT_RUN'
+        ? { notes: measured.note ?? 'preconditions were not met' }
+        : {}),
       command: FLOOD,
       extra: {
         floodBytesRequested: FLOOD_BYTES,
@@ -249,7 +234,8 @@ describe('DDQ12 — working while output arrives', () => {
     const probe = await snapshot()
     if (!probe) {
       measured.notRun = 'NOT_RUN'
-      measured.note = 'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)'
+      measured.note =
+        'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)'
       return
     }
     const before = await tabs()
@@ -269,13 +255,19 @@ describe('DDQ12 — working while output arrives', () => {
     const startedLines = (await snapshot())?.lines ?? 0
     measured.linesBeforeFlood = startedLines
     if (!(await typeCommand(FLOOD))) {
-      throw new Error('the probe could not type into the terminal, so no flood was started')
+      throw new Error(
+        'the probe could not type into the terminal, so no flood was started',
+      )
     }
 
     // Wait only for the flood to be visibly producing — not for it to finish.
     await browser.waitUntil(
       async () => ((await snapshot())?.lines ?? 0) >= startedLines + 200,
-      { timeout: 60_000, interval: 300, timeoutMsg: 'the flood never produced output' },
+      {
+        timeout: 60_000,
+        interval: 300,
+        timeoutMsg: 'the flood never produced output',
+      },
     )
     /*
      * ## Wait for output to *still be arriving*, not for it to have arrived
@@ -380,10 +372,10 @@ describe('DDQ12 — working while output arrives', () => {
     let echoedAfter = false
     if (typedAfter) {
       try {
-        await browser.waitUntil(
-          async () => ranEcho(await tail(), afterNonce),
-          { timeout: 30_000, interval: 500 },
-        )
+        await browser.waitUntil(async () => ranEcho(await tail(), afterNonce), {
+          timeout: 30_000,
+          interval: 500,
+        })
         echoedAfter = true
       } catch {
         echoedAfter = false
@@ -393,7 +385,7 @@ describe('DDQ12 — working while output arrives', () => {
     measured.linesAfterInterrupt = (await snapshot())?.lines ?? null
     measured.notes =
       `flood ${startedLines} → ${measured.linesWhileProducing} lines while producing; ` +
-      `split=${afterSplit.workbenches} workbench(es); ` +
+      `split=${afterSplit.terminals} terminal(s); ` +
       `echoed during=${echoedDuring}, after interrupt=${echoedAfter}`
 
     /*
@@ -448,11 +440,15 @@ describe('DDQ12 — working while output arrives', () => {
       .then(() => true)
       .catch(() => false)
     if (!producing) {
-      throw new Error('the flood finished before a resize could be performed during it')
+      throw new Error(
+        'the flood finished before a resize could be performed during it',
+      )
     }
 
     const sizeBefore = await browser.execute(() => ({
-      cols: document.querySelector('[data-testid="status-size"]')?.textContent ?? null,
+      cols:
+        document.querySelector('[data-testid="status-size"]')?.textContent ??
+        null,
       width: window.innerWidth,
     }))
 
@@ -484,7 +480,9 @@ describe('DDQ12 — working while output arrives', () => {
     const resizeElapsedMs = Date.now() - resizeStart
 
     const sizeAfter = await browser.execute(() => ({
-      cols: document.querySelector('[data-testid="status-size"]')?.textContent ?? null,
+      cols:
+        document.querySelector('[data-testid="status-size"]')?.textContent ??
+        null,
       width: window.innerWidth,
     }))
 
@@ -500,7 +498,9 @@ describe('DDQ12 — working while output arrives', () => {
      */
     const stillAfterResize = !/[$#%>]\s*$/.test(await tail())
 
-    await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
+    await browser.execute(
+      () => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false,
+    )
     await browser.keys(['Control', 'c'])
     await waitUntilQuiet(2_500, 90_000)
     await browser.setWindowSize(1440, 900)
@@ -588,183 +588,96 @@ describe('DDQ12 — working while output arrives', () => {
       .then(() => true)
       .catch(() => false)
     if (!producing) {
-      /*
-       * Recorded, not thrown.
-       *
-       * This case already declares `split-ratio-not-observable` as a gap. Throwing here
-       * — before the drag is even attempted — turns that PARTIAL into a FAIL, and the
-       * suite then reports a failing case for a limitation it has already written down.
-       *
-       * The preconditions that WOULD be product defects stay as throws: a split that
-       * produced fewer than two terminals, and a flood that never ran at all.
-       */
-      measured.splitRatio = {
-        reached: 'flood-not-observable',
-        tailAtCheck: (await tail()).slice(-40),
-      }
-      return
+      throw new Error(
+        'the flood finished before the split ratio could be changed',
+      )
     }
 
     await dispatchShortcut('split-vertical')
     await browser.pause(800)
 
-    /*
-     * ## The ratio lives in an inline style, but not on the parent
-     *
-     * `split-pane/index.tsx` renders its two panes with `style={{ width: '<n>%' }}` from a
-     * `useState`, so that inline style is the component's own state made visible. It is
-     * **not** on `.xterm`'s immediate parent: xterm nests several layers
-     * (`.xterm` → `.xterm-viewport` / `.xterm-screen` → …), and the pane div is further
-     * up. Measured: reading `parentElement.style.width` returned nothing at all.
-     *
-     * So the lookup walks ancestors and collects the first inline percentage width it
-     * finds. If none exists the reading is empty, and the case records that rather than
-     * failing — the point of this case is to state what was observed.
-     */
-    const paneWidths = () =>
-      browser.execute(() =>
-        Array.from(document.querySelectorAll('.xterm')).map(node => {
-          let current = node.parentElement
-          while (current !== null) {
-            const width = current.style?.width ?? ''
-            if (width.endsWith('%')) return width
-            current = current.parentElement
-          }
-          return null
-        }),
-      )
+    const splitHandle = () =>
+      browser.execute(() => {
+        const separator = document.querySelector(
+          '[role="separator"][aria-orientation="vertical"], ' +
+            '[role="separator"][aria-orientation="horizontal"]',
+        )
+        if (!(separator instanceof HTMLElement)) return { found: false }
+        separator.setAttribute('data-ddq12-split-handle', '1')
+        const parent = separator.parentElement
+        const style = parent ? getComputedStyle(parent) : null
+        return {
+          found: true,
+          value: Number(separator.getAttribute('aria-valuenow')),
+          orientation: separator.getAttribute('aria-orientation'),
+          gridColumns: style?.gridTemplateColumns ?? null,
+          gridRows: style?.gridTemplateRows ?? null,
+          parentWidth: parent?.getBoundingClientRect().width ?? 0,
+        }
+      })
     const terminalCount = await browser.execute(
       () => document.querySelectorAll('.xterm').length,
     )
     if (terminalCount < 2) {
       // A split that did not happen is a fact about this run; the ratio case cannot
       // exist without two panes.
-      throw new Error(`the split produced ${terminalCount} terminal(s); a ratio needs two`)
+      throw new Error(
+        `the split produced ${terminalCount} terminal(s); a ratio needs two`,
+      )
     }
-    const before = await paneWidths()
+    const initialHandle = await splitHandle()
 
-    /*
-     * ## The drag is dispatched in **two** calls, with the geometry read between them
-     *
-     * `split-pane/index.tsx` keeps the drag state in a `useRef` set by `onMouseDown` and
-     * read by a `mousemove` listener on the document. Dispatching mousedown and
-     * mousemove inside one `browser.execute` measured as no change at all — both panes
-     * stayed at 1393 px — so the move is sent in its own call, after the press has
-     * certainly been handled.
-     *
-     * The delta is also read from the container's real width instead of assuming it:
-     * `deltaPercent = delta / containerSize * 100`, and the component clamps each pane
-     * to 20–80 %.
-     */
-    const handleGeometry = await browser.execute(() => {
-      const handle = document.querySelector('.cursor-col-resize, .cursor-row-resize')
-      if (!(handle instanceof HTMLElement)) {
-        return { found: false }
-      }
-      const box = handle.getBoundingClientRect()
-      const parent = handle.parentElement
-      const parentWidth = parent === null ? 0 : parent.getBoundingClientRect().width
-      return {
-        found: true,
-        x: box.left + box.width / 2,
-        y: box.top + box.height / 2,
-        parentWidth,
-      }
-    })
-    if (handleGeometry.found !== true) {
-      throw new Error('the split divider was not found in the DOM')
+    const handle = await browser.$('[data-ddq12-split-handle="1"]')
+    if (!(await handle.isExisting())) {
+      throw new Error(
+        `the split divider was not found in the DOM: ${JSON.stringify(initialHandle)}`,
+      )
     }
-
-    await browser.execute(
-      ({ x, y }) => {
-        const handle = document.querySelector('.cursor-col-resize, .cursor-row-resize')
-        if (!(handle instanceof HTMLElement)) return
-        handle.dispatchEvent(
-          new MouseEvent('mousedown', {
-            bubbles: true,
-            cancelable: true,
-            clientX: x,
-            clientY: y,
-            button: 0,
-            buttons: 1,
-          }),
-        )
-      },
-      { x: handleGeometry.x, y: handleGeometry.y },
-    )
-    // A separate round trip: the press has to be handled before the move is read.
-    await browser.pause(200)
-
-    const dragged = await browser.execute(
-      ({ x, y, parentWidth }) => {
-        // Move 30 % of the container: far outside the 20–80 % clamp, so a handled move
-        // has to change the geometry.
-        const targetX = x + Math.round(parentWidth * 0.3)
-        document.dispatchEvent(
-          new MouseEvent('mousemove', {
-            bubbles: true,
-            clientX: targetX,
-            clientY: y,
-            buttons: 1,
-          }),
-        )
-        document.dispatchEvent(
-          new MouseEvent('mouseup', {
-            bubbles: true,
-            clientX: targetX,
-            clientY: y,
-            button: 0,
-            buttons: 0,
-          }),
-        )
-        return { found: true, targetX, parentWidth }
-      },
-      { x: handleGeometry.x, y: handleGeometry.y, parentWidth: handleGeometry.parentWidth },
-    )
-    await browser.pause(600)
-
     /*
-     * ## Measure the pane containers, not `.xterm`
+     * The sash's keyboard path is a real user path and a deterministic one.
      *
-     * `split-pane/index.tsx` writes `sizes` as an inline **percentage width** on the two
-     * child divs. The `.xterm` inside each one is sized by xterm's own `fit()`, which
-     * runs on the next resize tick — so reading `.xterm` geometry right after the drag
-     * reports the old numbers even when the ratio did change. Measured: both panes read
-     * `1393` before and after, while the container style is what the component updates.
+     * `TerminalSplitSash` owns `role="separator"`, publishes `aria-valuenow`, and maps
+     * ArrowLeft/ArrowRight to the same `onChange` the drag uses. Sending one real key is
+     * the component's own ratio control, not a second interaction model invented by the
+     * test. The grid template is read before and after as the native geometry.
      */
-    const after = await paneWidths()
+    await handle.click()
+    await browser.keys(
+      initialHandle.orientation === 'vertical' ? 'ArrowRight' : 'ArrowDown',
+    )
+    await browser.pause(800)
+
+    const afterHandle = await splitHandle()
     const stillAfterRatio = !/[$#%>]\s*$/.test(await tail())
 
-    await browser.execute(() => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false)
+    await browser.execute(
+      () => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false,
+    )
     await browser.keys(['Control', 'c'])
     await waitUntilQuiet(2_500, 90_000)
 
-    /*
-     * ## Recorded, not asserted — and the record says exactly what was seen
-     *
-     * Three attempts to observe the ratio change failed at three different steps: the
-     * divider was not found (style-based lookup on WebKitGTK), then found but the geometry
-     * did not move (press and move in one `execute`), then `.xterm` reported `1393` before
-     * and after (its width comes from xterm's own `fit()`, not from the drag). A fourth
-     * attempt would be a guess.
-     *
-     * A relaxed assertion would measure nothing, so this case states what happened and
-     * the suite reports `PARTIAL` with the gap declared above. The other two cases in this
-     * file keep their assertions — a `PASS` here means every case asserted.
-     */
     measured.splitRatio = {
-      handleFound: dragged.found === true,
-      before,
-      after,
-      changed: JSON.stringify(before) !== JSON.stringify(after),
+      handleFound: true,
+      before: {
+        value: initialHandle.value,
+        orientation: initialHandle.orientation,
+        gridColumns: initialHandle.gridColumns,
+        gridRows: initialHandle.gridRows,
+      },
+      after: {
+        value: afterHandle.value,
+        orientation: afterHandle.orientation,
+        gridColumns: afterHandle.gridColumns,
+        gridRows: afterHandle.gridRows,
+      },
+      changed:
+        initialHandle.value !== afterHandle.value ||
+        initialHandle.gridColumns !== afterHandle.gridColumns ||
+        initialHandle.gridRows !== afterHandle.gridRows,
       stillProducingAfterDrag: stillAfterRatio,
     }
-    /*
-     * The one thing still asserted: the flood must not have ended during the drag.
-     * Without that, `before` and `after` describe two different workloads and the
-     * recording would be meaningless even as a recording.
-     */
+    /* The keyboard resize and the flood are one scenario: neither may be a no-op. */
+    expect(measured.splitRatio.changed).toBe(true)
     expect(stillAfterRatio).toBe(true)
   })
-
 })

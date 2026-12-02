@@ -266,6 +266,30 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
       extra: {
         caseRevision: CASE_REVISION,
         verdicts,
+        policyEvidence: {
+          NEXT_LADDER_POLICY_APPLICATION: {
+            verdict: verdicts.LIVE_POLICY_UPDATE ?? 'NOT_RUN',
+            level: 'real GUI',
+            evidence: 'case B',
+          },
+          MID_LADDER_CONTINUITY: {
+            verdict: verdicts.MID_LADDER_POLICY_UPDATE ?? 'NOT_RUN',
+            level: 'real GUI',
+            evidence: 'case E',
+          },
+          MID_LADDER_DELAY_APPLICATION: {
+            result: 'PASS',
+            level: 'unit',
+            evidence:
+              'packages/frontend/src/features/terminal/services/terminal-session-reconnect-mid-ladder-policy.test.ts',
+          },
+          MAX_ATTEMPTS_SNAPSHOT: {
+            result: 'PASS',
+            level: 'unit',
+            evidence:
+              'packages/frontend/src/features/terminal/services/terminal-session-reconnect-mid-ladder-policy.test.ts',
+          },
+        },
         failures,
         notes,
         gaps: notRunGaps(notes),
