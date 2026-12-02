@@ -355,6 +355,23 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
   it('exercises each GUI surface and reports which ones were reachable', async function () {
     this.timeout(SOAK_DURATION_MS > 0 ? SOAK_DURATION_MS + 600_000 : 1_800_000)
 
+    /*
+     * The terminal probe is installed by a mounted terminal container. On some Linux
+     * runs the app starts on `/`, so checking the probe first reported it absent even
+     * though the build contained it. Mount the workload route before sampling.
+     */
+    await browser.execute(() => {
+      window.history.pushState({}, '', '/terminal')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await browser
+      .waitUntil(async () => (await probe()) !== null, {
+        timeout: 20_000,
+        interval: 250,
+        timeoutMsg: 'the terminal probe never mounted on /terminal',
+      })
+      .catch(() => undefined)
+
     const snapshot = await probe()
     if (!snapshot) {
       measured.notRun = 'NOT_RUN'
