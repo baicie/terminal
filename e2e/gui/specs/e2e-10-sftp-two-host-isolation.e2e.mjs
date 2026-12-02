@@ -160,8 +160,11 @@ async function ensureBoundHost(label) {
       connected:
         document.querySelector('[data-testid="tab-connection-connected"]') !==
         null,
+      rows: document.querySelectorAll('[data-testid="file-row"]').length,
     }))
-    if (state.bound.includes(label)) return state
+    if (state.bound.includes(label) && state.connected && state.rows > 0) {
+      return state
+    }
     if (state.follow) {
       await browser.execute(() => {
         const follow = document.querySelector(
@@ -375,17 +378,13 @@ describe('E2E-10 — two real SFTP hosts stay isolated', () => {
       throw new Error('the E2E file-picker branch is absent from this build')
     }
 
-    step('connect A and B')
+    step('connect A')
     await connectHost('E2E Local')
     await waitConnectedRemoteCount(1)
-    await connectHost('E2E Second')
-    await waitConnectedRemoteCount(2)
-    await activateRemote(1)
-    await ensureBoundHost('E2E Second')
-
-    step('upload a unique file through A')
     await activateRemote(0)
     await ensureBoundHost('E2E Local')
+
+    step('upload a unique file through A')
     const aContents = payload(768 * 1024, 11)
     const aName = `e2e-10-a-${Date.now()}.bin`
     const aLocal = path.join(workdir, aName)
@@ -402,9 +401,13 @@ describe('E2E-10 — two real SFTP hosts stay isolated', () => {
     expect(measured.uploadA.sha256).toBe(measured.uploadA.expected)
     expect(measured.uploadA.onB).toBe(false)
 
-    step('download a known file from B')
+    step('connect B')
+    await connectHost('E2E Second')
+    await waitConnectedRemoteCount(2)
     await activateRemote(1)
     await ensureBoundHost('E2E Second')
+
+    step('download a known file from B')
     const bContents = payload(512 * 1024, 22)
     const bName = `e2e-10-b-${Date.now()}.bin`
     const bDestination = path.join(workdir, bName)
