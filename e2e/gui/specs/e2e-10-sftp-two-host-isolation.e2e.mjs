@@ -276,31 +276,45 @@ async function seedAndDownload(remoteName, contents, destination, envName) {
     }
   }
   if (!trigger) throw new Error(`the ${remoteName} row has no actions trigger`)
-  const box = await trigger.getLocation()
-  const size = await trigger.getSize()
-  await browser.performActions([
-    {
-      type: 'pointer',
-      id: 'sftp-row-menu',
-      parameters: { pointerType: 'mouse' },
-      actions: [
-        {
-          type: 'pointerMove',
-          duration: 0,
-          origin: 'viewport',
-          x: Math.round(box.x + size.width / 2),
-          y: Math.round(box.y + size.height / 2),
-        },
-        { type: 'pointerDown', button: 0 },
-        { type: 'pointerUp', button: 0 },
-      ],
-    },
-  ])
-  await browser.releaseActions()
-  await browser.pause(500)
-  const item = await browser.$('[data-testid="file-row-download"]')
-  if (!(await item.isExisting()))
-    throw new Error('the download action never mounted')
+  await trigger.scrollIntoView().catch(() => undefined)
+  // Trusted element click first; coordinates from getLocation can land on a neighbour
+  // after the dock's horizontal layout settles on Linux.
+  await trigger.click().catch(() => undefined)
+  await browser.pause(400)
+  let item = await browser.$('[data-testid="file-row-download"]')
+  if (!(await item.isExisting())) {
+    const box = await trigger.getLocation()
+    const size = await trigger.getSize()
+    await browser.performActions([
+      {
+        type: 'pointer',
+        id: 'sftp-row-menu',
+        parameters: { pointerType: 'mouse' },
+        actions: [
+          {
+            type: 'pointerMove',
+            duration: 0,
+            origin: 'viewport',
+            x: Math.round(box.x + size.width / 2),
+            y: Math.round(box.y + size.height / 2),
+          },
+          { type: 'pointerDown', button: 0 },
+          { type: 'pointerUp', button: 0 },
+        ],
+      },
+    ])
+    await browser.releaseActions()
+    await browser.pause(500)
+    item = await browser.$('[data-testid="file-row-download"]')
+  }
+  if (!(await item.isExisting())) {
+    const hit = await browser.execute(() => ({
+      triggers: document.querySelectorAll('[data-testid="file-row-actions"]').length,
+      rows: document.querySelectorAll('[data-testid="file-row"]').length,
+      menus: document.querySelectorAll('[role="menu"]').length,
+    }))
+    throw new Error(`the download action never mounted: ${JSON.stringify(hit)}`)
+  }
   await item.click()
   if (!(await waitForTransfer(remoteName))) {
     throw new Error(
