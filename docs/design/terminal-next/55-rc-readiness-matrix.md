@@ -1522,3 +1522,19 @@ TASK 33 写的门禁在第一次真实多平台运行时，暴露的两个缺陷
 假设 gap 在 `extra.gaps`、假设 verdict 只有 PASS 和 PARTIAL。真实的仓库同时存在三种 gap 形态
 和四种 verdict。门禁比产品更容易犯这个错——产品跑错会有人立刻发现，门禁跑错只会让红灯
 指向错误的地方。
+
+### 22.6 真实 CI 复验（run 46851209268，`7d284c0c`）
+
+Linux GUI E2E **success**，三条都确认：
+
+| spec | 上一轮（`2b3ff60f`） | 这一轮（`7d284c0c`） |
+| --- | --- | --- |
+| `e2e-05-snippet-workflow` | FAIL `no Extensions tab` | **PASSED**（tablist 修复） |
+| `t09-refresh-hit-test` | FAIL 声称 PARTIAL 未声明 gap | **PASSED**（顶层 notes 被读到） |
+| `ddq08-phased-soak` | FAIL `verdict is NOT_RUN` | 通过（NOT_RUN 被接受为诚实结果） |
+
+这一轮的失败列表里只剩九条 `PARTIAL — declared gap`，全部是事先声明的环境性缺口
+（无 model endpoint、无 sshd 等），没有一条 FAIL。
+
+**这三条合起来说明一件事**：上一轮 Linux 的红不是产品回归，而是门禁在判真实的仓库形态时
+读错了两个字段。修的是门禁，不是产品。
