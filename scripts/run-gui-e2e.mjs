@@ -104,7 +104,7 @@ if (!skipBuild) {
    */
   log('building the app through the build contract (gui-e2e)')
   const build = runCommand(
-    'node',
+    process.execPath,
     ['scripts/build-tauri.mjs', '--mode', 'gui-e2e', '--profile', 'release'],
     { cwd: ROOT, env: process.env },
   )

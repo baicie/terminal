@@ -106,11 +106,18 @@ export function listProcesses({ exec = execFileSync } = {}) {
  */
 export function selectOwnedProcesses(rows, { binaryPath, ownerId }) {
   const marker = ownerArgument(ownerId)
-  const binary = normalisePath(realpathOrSelf(binaryPath))
+  const requestedBinary = normalisePath(binaryPath)
+  const resolvedBinary = normalisePath(realpathOrSelf(binaryPath))
   return rows.filter(row => {
     if (!String(row.command ?? '').includes(marker)) return false
     const executable = normalisePath(row.executable)
-    return executable === binary || normalisePath(row.command).includes(binary)
+    const command = normalisePath(row.command)
+    return (
+      executable === requestedBinary ||
+      executable === resolvedBinary ||
+      command.includes(requestedBinary) ||
+      command.includes(resolvedBinary)
+    )
   })
 }
 
