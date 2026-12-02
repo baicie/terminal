@@ -1422,3 +1422,41 @@ being used by another process. (os error 32)   (during: select the backup and co
 一直通过，原因不是恢复正确，而是 POSIX 允许代码做一件 Windows 不允许的事，而且做完之后
 静默地留下一个悬空连接。判据是"删掉被占用的文件之后，原持有者还能读到什么"，不是
 "删除调用有没有报错"。
+
+### 21.5 真实 runner 结果（run 46840507074，`93842281`）
+
+Windows GUI E2E **pass**，这是这条用例第一次在 Windows 上通过。证据：
+
+```
+verdict: PASS
+lifecycle: {"restartRequested": true, "oldProcessExited": true,
+            "oldPids": [7848, 3980, 8532, 3212, 7316, 1992, 6424],
+            "newProcessStarted": true, "newPid": 7768, "newProcessBootstraped": true}
+```
+
+七个旧进程全部退出、新进程启动并完成 bootstrap，整条链路都走产品自己的 UI：
+`New Host` 对话框建主机 → Data 页签备份 → 卡片菜单删除（确认框文案完整）→ 恢复 → 重启 → 读回。
+
+同一轮 Linux 也是 `EXPECTED_TEARDOWN`（它一直能过，因为 POSIX 允许 unlink 打开的文件）。
+这正好印证 21.1 的表：**Linux 的绿不构成产品正确的证据，Windows 的绿才构成。**
+
+### 21.6 顺带发现的 harness flake：`[role="tablist"]` 不是 Settings 的判据
+
+同一轮 Linux 上 `e2e-05-snippet-workflow` 失败，报 `no Extensions tab in Settings`。诊断
+证据里写着 `{"tabs":["ConnectedLocal"],"url":"/settings"}` —— 在 `/settings` 上读到的是
+**终端会话标签**。
+
+根因：终端标签栏（`layout/tabs.tsx`）常驻且就是 `[role="tablist"]`，所以
+
+```js
+await browser.$('[role="tablist"]').waitForExist({ timeout: 20_000 })
+```
+
+在 `goTo('/settings')` 之后约 400 ms 就满足了，那时 Settings 的懒加载 chunk 还没到。
+下一行扫 `[role="tab"]` 读到的是打开的会话。**等待条件等的不是它下一行要用的东西。**
+
+修复：`extensionsTabIndex()` 直接等"有一个 tab 的文案匹配 `/extension/i`"，也就是下一行
+真正要用的那个元素。两处调用点都换掉。
+
+`rc-task23` 里有一处同样写法的 `[role="tablist"]` 等待，**不改** —— 那里等的是终端路由
+挂载、并明确依赖标签栏常驻（它的注释就是这么写的），换掉反而是错的。

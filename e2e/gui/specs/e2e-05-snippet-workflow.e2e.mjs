@@ -47,6 +47,42 @@ async function goTo(pathname) {
   await browser.pause(400)
 }
 
+/**
+ * Index of the Settings "Extensions" tab, waiting for *Settings' own* tablist.
+ *
+ * ## Why `$('[role="tablist"]').waitForExist()` is not that wait
+ *
+ * The terminal's session strip is a `[role="tablist"]` and it is always mounted — measured
+ * in `layout/tabs.tsx`, with `aria-label` = "Sessions". So the old wait succeeded against
+ * the tab bar roughly 400 ms after `goTo('/settings')`, while Settings' lazy chunk was
+ * still loading, and the subsequent `[role="tab"]` scan read the open sessions
+ * (`["ConnectedLocal"]`) instead of the settings tabs.
+ *
+ * Measured on the Linux runner (run 46840507074): `{"tabs":["ConnectedLocal"],"url":"/settings"}`,
+ * and the spec failed with `no Extensions tab in Settings` on a Settings page that has one.
+ *
+ * The fix is to wait for the thing the next line uses: a tab whose text says "extension".
+ */
+async function extensionsTabIndex() {
+  await browser.waitUntil(
+    async () =>
+      (await browser.execute(() =>
+        Array.from(document.querySelectorAll('[role="tab"]')).some(tab =>
+          /extension/i.test(tab.textContent ?? ''),
+        ),
+      )) === true,
+    {
+      timeout: 20_000,
+      interval: 250,
+      timeoutMsg: 'the Settings tablist never rendered an Extensions tab',
+    },
+  )
+  return browser.execute(() => {
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
+    return tabs.findIndex(tab => /extension/i.test(tab.textContent ?? ''))
+  })
+}
+
 /** Open a command-palette row by exact title, waiting for the rows to exist. */
 async function runPaletteAction(title) {
   await browser.execute(() => {
@@ -251,8 +287,6 @@ describe('a snippet survives the round trip a user makes', () => {
      * that doing it works.
      */
     await goTo('/settings')
-    // Settings is a lazy route: the tablist only exists after its chunk loads.
-    await browser.$('[role="tablist"]').waitForExist({ timeout: 20_000 })
     const diagnostics = await browser.execute(() => ({
       url: location.pathname,
       tabs: Array.from(document.querySelectorAll('[role="tab"]')).map(tab =>
@@ -265,10 +299,7 @@ describe('a snippet survives the round trip a user makes', () => {
     // A script `.click()` on a Radix trigger does not switch it — the same lesson the
     // palette case learned. WebDriver's own click dispatches the real pointer sequence.
     const tabSelector = '[role="tab"]'
-    const tabIndex = await browser.execute(sel => {
-      const tabs = Array.from(document.querySelectorAll(sel))
-      return tabs.findIndex(tab => /extension/i.test(tab.textContent ?? ''))
-    }, tabSelector)
+    const tabIndex = await extensionsTabIndex()
     check(tabIndex >= 0, 'no Extensions tab in Settings')
     const tabElements = await browser.$$(tabSelector)
     await tabElements[tabIndex].click()
@@ -597,11 +628,7 @@ describe('a snippet survives the round trip a user makes', () => {
    */
   it('survives being switched off and on again, and the choice is persisted', async () => {
     await goTo('/settings')
-    await browser.$('[role="tablist"]').waitForExist({ timeout: 20_000 })
-    const tabIndex = await browser.execute(sel => {
-      const tabs = Array.from(document.querySelectorAll(sel))
-      return tabs.findIndex(tab => /extension/i.test(tab.textContent ?? ''))
-    }, '[role="tab"]')
+    const tabIndex = await extensionsTabIndex()
     check(tabIndex >= 0, 'no Extensions tab in Settings')
     await browser.$$('[role="tab"]')[tabIndex].click()
     await browser.pause(800)
