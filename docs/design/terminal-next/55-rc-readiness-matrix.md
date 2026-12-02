@@ -1348,3 +1348,77 @@ Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@tauri-apps/api'
 改解析器会让这条测试在本机通过而掩盖真正想验证的排序与清理行为，而它在 CI 上是有效的。
 
 这条记录的作用：下次有人在本机看到 RC06 四红，不必重新推导一遍。
+
+### 20.1 后续：本机也转绿了，原因是依赖树
+
+2026-12-02 重跑时 4/4 全过。当时的"本机解析够不到 `@tauri-apps/api`"是一个**损坏的
+`node_modules`** 的表现，不是路径解析规则：
+
+* 仓库根的 `node_modules/` 只剩 `.vite` 与 `.vitest-cache` 两个目录，`node_modules/.pnpm`
+  **整个不存在**；
+* `packages/frontend/node_modules/vitest` 之类的条目还在，但都是指向
+  `node_modules/.pnpm/<hash>` 的**悬空符号链接**——`pnpm install --frozen-lockfile`
+  重建后才恢复。
+
+所以上一节记录的差异结论（"CI 通过、本机失败是安装布局不同"）**不成立**，正确的说法是
+"本机依赖树损坏"。判据是 `ls node_modules/.pnpm`：一个包都不在就是坏了，不必去查解析器。
+
+保留这一节而不是删掉上一节，是因为下一次遇到"某个测试只在本机红"时，正确的第一问是
+"依赖树完整吗"，而不是"路径解析规则不同吗"。
+
+---
+
+## 二十一、Windows 恢复备份从来就不可能成功（2026-12-02，已修）
+
+`rc-task04-restore` 在 `windows-latest` 上长期失败。上一轮把失败信息从步骤名改成真实
+错误之后，Windows 报的是：
+
+```
+could not remove ...\terminal.db-wal: The process cannot access the file because it is
+being used by another process. (os error 32)   (during: select the backup and confirm the restore)
+```
+
+`os error 32` 是 Rust `io::Error` 的措辞，所以这句来自产品代码，不是 harness：
+`user_restore::remove_sidecars`。
+
+### 21.1 根因
+
+`tauri_plugin_sql` 的连接池在整个进程生命周期里一直开着，而恢复流程要在 COMMIT 前删掉
+`terminal.db-wal` / `-shm` 再 rename 覆盖 `terminal.db`。两个平台对"删除被另一个句柄打开的
+文件"这件事的处理不同，**而且两种结果都是错的**：
+
+| 平台 | 行为 | 后果 |
+| --- | --- | --- |
+| Windows | `remove_file` 失败（共享冲突） | 恢复**从来不可能成功**，报 os error 32 |
+| macOS / Linux | `unlink` 对已打开文件成功 | 恢复"通过"，但池里的连接仍在**被替换掉的 inode** 上；之后每次读写都落进没人会再读的文件 |
+
+第二个更危险：它没有任何症状。macOS/Linux 的 GUI 套件一直是绿的。
+
+### 21.2 修复
+
+- `db_import::close_application_pool` 关闭插件池，带 30 秒预算；超时**报错**而不是绕过。
+- `apply_restore` 在**复制任何东西之前**调用它。顺序也纠正了一处：`checkpoint` 只是截断
+  WAL，不是释放——活着的池下次写入会重新打开它，所以"先关池再 checkpoint"才是真正的
+  quiesce。
+- quiesce 以参数传入 `apply_restore`，不是在里面直接拿 `AppHandle`：测试要能观察"释放发生在
+  替换之前"，只有调用方控制得住这个时机。
+- 前端：池关掉后缓存 `Database` 句柄属于那个池，之后的查询全部失败。恢复**成功之后**调用
+  `forgetCachedConnection()` 丢掉它，下次 `getDb()` 重新 load。放在命令返回之后，因为恢复
+  可以被拒绝，而一个没发生的恢复不该让正在跑的应用失去连接。
+
+### 21.3 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 删掉 `quiesce.await?` | `a_restore_releases_the_live_pool_before_it_swaps` 变红 |
+| 把 `forgetCachedConnection()` 移到 `invoke` 之前 | 前端两条都变红 |
+
+第二条变异对应的正是"先丢连接再恢复"这个错法——它会让一次被拒绝的恢复也毁掉正在跑的
+应用的连接。
+
+### 21.4 这一条说明了什么
+
+`PARTIAL` / `FAIL` 之外还有第三种状态：**"绿了但产品是坏的"**。macOS 和 Linux 的恢复测试
+一直通过，原因不是恢复正确，而是 POSIX 允许代码做一件 Windows 不允许的事，而且做完之后
+静默地留下一个悬空连接。判据是"删掉被占用的文件之后，原持有者还能读到什么"，不是
+"删除调用有没有报错"。
