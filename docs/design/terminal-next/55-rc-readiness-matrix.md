@@ -1460,3 +1460,65 @@ await browser.$('[role="tablist"]').waitForExist({ timeout: 20_000 })
 
 `rc-task23` 里有一处同样写法的 `[role="tablist"]` 等待，**不改** —— 那里等的是终端路由
 挂载、并明确依赖标签栏常驻（它的注释就是这么写的），换掉反而是错的。
+
+---
+
+## 二十二、门禁把诚实标签判红（2026-12-02，已修）
+
+Linux GUI run `46847124384` 红在两条，都不是产品的错，是**门禁自己的**错。
+
+### 22.1 读错了字段：`t09` 的 `notes` 在顶层
+
+`t09-refresh-hit-test` 写证据的方式是：
+
+```js
+await writeEvidence(CASE, {
+  verdict: value,
+  notes: notes.join('\n'),          // 顶层字符串
+  extra: { measurements, notRunCount },
+})
+```
+
+而 `gui-e2e-verdict.mjs` 的 PARTIAL 守卫读的是 `evidence.extra.notes`（数组）。`extra.notes`
+是 `undefined`，于是判「声称 PARTIAL 却没有声明 gap」——而 `NOT_RUN: the refresh button never
+rendered at 300 px` 就写在同一份文档的顶层。**隔了一个字段。**
+
+上一轮为这件事写的测试喂的是 `extra.notes`：测的是假设的形状，不是 spec 实际写的形状，
+所以它是绿的。这一轮补的测试直接从实测文档里抄。
+
+### 22.2 把环境性的 NOT_RUN 判成了失败：`ddq08`
+
+`ddq08-phased-soak` 需要编译进只读 GUI 探针（`VITE_TERMINAL_GUI_E2E`）。release 构建没有它，
+spec 什么都测不到，于是诚实地记 `NOT_RUN`，并在 `extra.note` 写明
+`the read-only GUI probe is absent`。守卫只接受 PASS/PARTIAL，把这个标签判成了 FAIL。
+
+这比「少一条测试」严重：**把诚实标签判红，下一个人的选择是删掉这条 spec 或伪造通过。**
+
+### 22.3 现在的规则
+
+| verdict | 终态 | 附加要求 |
+| --- | --- | --- |
+| PASS / OK / SUCCESS | PASS | — |
+| PARTIAL | PARTIAL | 必须声明 gap（三种形态之一） |
+| NOT_RUN | NOT_RUN | 必须说明环境缺什么 |
+| FAIL / MISSING / UNKNOWN | FAIL | — |
+
+`MISSING` 和 `UNKNOWN` 仍然判红：**没有证据不等于诚实的缺口**，这两者说的是
+「不知道有没有跑」，不是「跑不了」。
+
+### 22.4 验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 不接受顶层 `notes` 字符串 | `t09` 那条测试变红 |
+| `declaredNotRun = false` | NOT_RUN 三条测试变红 |
+
+用真实 Linux 证据重放：`t09 → PARTIAL`、`ddq08 → NOT_RUN`，`problems` 均为空。
+脚本测试 1035 项 / 1031 通过 / 0 失败（4 项平台跳过）。
+
+### 22.5 这一条和上一条是同一个教训的两面
+
+TASK 33 写的门禁在第一次真实多平台运行时，暴露的两个缺陷都来自**我在一处假设了形状**：
+假设 gap 在 `extra.gaps`、假设 verdict 只有 PASS 和 PARTIAL。真实的仓库同时存在三种 gap 形态
+和四种 verdict。门禁比产品更容易犯这个错——产品跑错会有人立刻发现，门禁跑错只会让红灯
+指向错误的地方。
