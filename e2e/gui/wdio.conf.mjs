@@ -41,6 +41,7 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 const BINARY = process.env.GUI_E2E_BINARY ?? appBinaryPath(ROOT)
 const HOME = process.env.GUI_E2E_HOME
 const OWNER_ID = process.env.GUI_E2E_OWNER_ID ?? null
+const SOAK_DURATION_MS = Number(process.env.SOAK_DURATION_MS ?? 0)
 
 if (!HOME) {
   throw new Error(
@@ -95,7 +96,12 @@ export const config = {
   ],
   mochaOpts: {
     ui: 'bdd',
-    timeout: 240_000,
+    /*
+     * A WDIO worker enforces `mochaOpts.timeout`; a per-test `this.timeout()` was not
+     * overriding it in the runner build. A soak therefore died at 240 s with valid work
+     * still running. The deadline mode sets this once for every worker.
+     */
+    timeout: SOAK_DURATION_MS > 0 ? SOAK_DURATION_MS + 600_000 : 240_000,
   },
   services: [
     [
