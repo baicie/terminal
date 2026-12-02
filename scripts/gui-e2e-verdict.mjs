@@ -169,6 +169,14 @@ export function classifySpecOutcome({
 
   // --- evidence identity: is this file this invocation's? --------------------
   let assertionVerdict = 'MISSING'
+  /*
+   * How the spec's own verdict is classified. Defined out here because the final ruling
+   * needs them too: the block below decides whether the evidence is trustworthy, not
+   * whether an honest `PARTIAL` or `NOT_RUN` is a failure.
+   */
+  const PASSING = new Set(['PASS', 'OK', 'SUCCESS'])
+  let declaredPartial = false
+  let declaredNotRun = false
   if (evidence === null || typeof evidence !== 'object') {
     identityProblems.push('the spec wrote no evidence file, so nothing about it can be read')
   } else if (evidence.runId !== invocation.runId) {
@@ -216,35 +224,69 @@ export function classifySpecOutcome({
      * What still fails: `FAIL`, and any explicit error — a spec that recorded an error has
      * a case that did not work, whatever label it chose.
      */
-    const PASSING = new Set(['PASS', 'OK', 'SUCCESS'])
-    const DECLARED_PARTIAL = assertionVerdict === 'PARTIAL'
-    if (!PASSING.has(assertionVerdict) && !DECLARED_PARTIAL) {
+    declaredPartial = assertionVerdict === 'PARTIAL'
+    /*
+     * ## NOT_RUN is an honest result, not a failure
+     *
+     * A spec that could not exercise anything because the *environment* lacks the thing it
+     * needs — `ddq08` needs the read-only GUI probe compiled in (`VITE_TERMINAL_GUI_E2E`),
+     * and a release build without it has nothing to measure — must say so rather than
+     * invent a pass. Failing that label teaches the next person to delete the spec or to
+     * fake a pass, which is strictly worse than an honest gap.
+     *
+     * It is accepted only as an explicit verdict (`NOT_RUN`, optionally `NOT_RUN: reason`),
+     * never as a missing or unparsable one: `MISSING` and `UNKNOWN` still fail, because
+     * those say nothing about whether the case ran.
+     */
+    declaredNotRun = /^NOT_RUN\b/.test(assertionVerdict)
+    if (!PASSING.has(assertionVerdict) && !declaredPartial && !declaredNotRun) {
       assertionProblems.push(`the spec's own verdict is ${assertionVerdict}`)
     }
-    if (DECLARED_PARTIAL) {
+    /*
+     * A NOT_RUN must name why, on the same principle as a PARTIAL. `extra.note` is where
+     * `ddq08` puts it; the argument shape is accepted too so a spec can pass it positionally.
+     */
+    if (declaredNotRun) {
+      const reason =
+        assertionVerdict.slice('NOT_RUN'.length).replace(/^:\s*/, '') ||
+        evidence.extra?.note ||
+        evidence.extra?.reason ||
+        ''
+      if (String(reason).trim() === '') {
+        assertionProblems.push(
+          'the spec reported NOT_RUN without saying what the environment was missing',
+        )
+      }
+    }
+    if (declaredPartial) {
       /*
        * A PARTIAL must say *what* it could not do, or the label is a way to leave a case
        * red without saying so.
        *
-       * ## Two shapes are accepted, because the repository has two
+       * ## Three shapes are accepted, because the repository has three
        *
        * Most specs declare `extra.gaps: [{ id, reason }]`. Some predate that and write
-       * `NOT_RUN: …` lines into `extra.notes`, with `notRunCount` as the tally — `t09` does
-       * exactly this, and its first `NOT_RUN` line reads `the refresh button never rendered
-       * at 300 px`, which says precisely what could not be done.
+       * `NOT_RUN: …` lines, with `notRunCount` as the tally. And where those lines live
+       * differs: `e2e-05` puts them in `extra.notes` (an array), while `t09` calls
+       * `writeEvidence({ notes: notes.join('\n') })` — a **top-level string** — leaving
+       * only `notRunCount` inside `extra`.
        *
-       * Requiring only the structured shape failed `t09` on Linux for having the information
-       * in the other form. The rule being enforced is "the reason must be recorded", not
-       * "the reason must be in a particular field" — so both are read, and a PARTIAL that
-       * has neither still fails.
+       * The previous version of this guard read only `extra.notes`, so it failed `t09` on
+       * Linux (run 46847124384) for a PARTIAL whose reasons were right there in the
+       * document, one field over. The rule being enforced is "the reason must be
+       * recorded", not "the reason must be in a particular field".
        *
-       * What is **not** accepted: a bare `notRunCount` with no text. That is the number
-       * without the explanation, which is the shape this guard exists to reject.
+       * What is **not** accepted: a bare `notRunCount` with no text anywhere. That is the
+       * number without the explanation, which is the shape this guard exists to reject.
        */
       const gaps = evidence.extra?.gaps
       const structured = Array.isArray(gaps) && gaps.length > 0
-      const notes = evidence.extra?.notes
-      const prose = Array.isArray(notes) && notes.some(note => String(note).includes('NOT_RUN'))
+      const extraNotes = evidence.extra?.notes
+      const topNotes = evidence.notes
+      const prose =
+        (Array.isArray(extraNotes) &&
+          extraNotes.some(note => String(note).includes('NOT_RUN'))) ||
+        (typeof topNotes === 'string' && topNotes.includes('NOT_RUN'))
       if (!structured && !prose) {
         assertionProblems.push(
           'the spec claimed PARTIAL without declaring a gap, so the label does not say what ' +
@@ -427,7 +469,12 @@ export function classifySpecOutcome({
     } else if (!assertionOk) {
       finalVerdict = 'FAIL'
     } else {
-      finalVerdict = assertionVerdict === 'PARTIAL' ? 'PARTIAL' : 'PASS'
+      finalVerdict =
+        assertionVerdict === 'PARTIAL'
+          ? 'PARTIAL'
+          : declaredNotRun
+            ? 'NOT_RUN'
+            : 'PASS'
     }
   } else {
     /*

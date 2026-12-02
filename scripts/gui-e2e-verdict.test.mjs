@@ -705,4 +705,106 @@ describe('a PARTIAL may declare its gap in either shape the repository uses', ()
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
   })
+
+  it('accepts a top-level notes string, which is the shape t09 actually writes', () => {
+    /*
+     * ## The shape the previous fix missed
+     *
+     * The test above fed `extra.notes` and passed, but `t09` writes
+     * `writeEvidence({ notes: notes.join('\n'), extra: { measurements, notRunCount } })` —
+     * `notes` is a **top-level string**, and `extra` carries only the tally. The guard read
+     * `extra.notes`, found undefined, and failed the spec on Linux anyway (run 46847124384),
+     * with the reasons sitting in the document one field over.
+     *
+     * A test built on the shape I assumed, rather than the shape the spec writes, is how
+     * that got through. This one is copied from the measured document.
+     */
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...baseline().evidence,
+          verdict: 'PARTIAL',
+          notes: 'seeded host card never appeared\nNOT_RUN: the refresh button never rendered at 300 px',
+          extra: { measurements: { median: 6 }, notRunCount: 2 },
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'PARTIAL')
+    assert.deepEqual(outcome.problems, [])
+  })
+
+  it('a top-level notes string with no NOT_RUN line is still not a declaration', () => {
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...baseline().evidence,
+          verdict: 'PARTIAL',
+          notes: 'step: measure\nround trip median 6 ms',
+          extra: { notRunCount: 2 },
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+  })
+})
+
+describe('NOT_RUN is an honest result when the environment lacks the subject', () => {
+  it('a NOT_RUN that names its missing precondition is NOT_RUN, not FAIL', () => {
+    /*
+     * ## Measured: ddq08 on Linux, run 46847124384
+     *
+     * `ddq08-phased-soak` needs the read-only GUI probe compiled in
+     * (`VITE_TERMINAL_GUI_E2E`); a release build without it has nothing to measure, so the
+     * spec records `verdict: NOT_RUN` with `extra.note` saying exactly that. The previous
+     * guard accepted only PASS and PARTIAL, so the honest label was recorded as a failure —
+     * which teaches the next person to delete the spec or fake a pass.
+     */
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...baseline().evidence,
+          verdict: 'NOT_RUN',
+          extra: {
+            phases: [],
+            scale: null,
+            notRun: 'NOT_RUN',
+            note: 'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)',
+          },
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'NOT_RUN')
+    assert.deepEqual(outcome.problems, [])
+  })
+
+  it('a NOT_RUN that says nothing about why is FAIL', () => {
+    // The label must carry the reason, or it is a way to leave a case red without saying so.
+    const outcome = classifySpecOutcome(
+      baseline({ evidence: { ...baseline().evidence, verdict: 'NOT_RUN', extra: {} } }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+    assert.ok(outcome.problems.some(p => p.includes('without saying what')))
+  })
+
+  it('a bare NOT_RUN verdict with the reason inline is accepted', () => {
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: {
+          ...baseline().evidence,
+          verdict: 'NOT_RUN: no X server on this runner',
+          extra: {},
+        },
+      }),
+    )
+    assert.equal(outcome.finalVerdict, 'NOT_RUN')
+  })
+
+  it('MISSING and UNKNOWN still fail — absent evidence is not an honest gap', () => {
+    for (const verdict of ['MISSING', 'UNKNOWN']) {
+      const outcome = classifySpecOutcome(
+        baseline({ evidence: { ...baseline().evidence, verdict, extra: { note: 'something' } } }),
+      )
+      assert.equal(outcome.finalVerdict, 'FAIL', verdict)
+    }
+  })
 })
