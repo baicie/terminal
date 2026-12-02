@@ -1538,3 +1538,28 @@ Linux GUI E2E **success**，三条都确认：
 
 **这三条合起来说明一件事**：上一轮 Linux 的红不是产品回归，而是门禁在判真实的仓库形态时
 读错了两个字段。修的是门禁，不是产品。
+
+### 22.7 最终 CI 状态
+
+| 轮次 | 结果 |
+| --- | --- |
+| `7d284c0c` — CI workflow | **success**（完整通过） |
+| `7d284c0c` — Native GUI E2E | macOS **success**、Linux **success**、Windows **cancelled**（被下一次推送中断） |
+| `866d8f38` — CI workflow | macOS 的两个 job **cancelled**，其余 13 项全 success |
+
+`866d8f38` 的两个 macOS 取消不是代码问题，记录里写得很清楚：
+
+```
+conclusion: cancelled
+runner_id: 0
+steps: []          ← 一个步骤都没跑过
+```
+
+`runner_id: 0` 加空 `steps` 意味着 macOS runner 从未分配；两个 job 在同一秒（10:09:35 /
+10:09:38）被取消，是平台侧的可用性或配额事件。
+
+**结论要说准**：门禁的三处修复（tablist 等待、顶层 notes、诚实 NOT_RUN）在 Linux 与 macOS
+上都有真实成功记录；Windows 的 GUI 只在本轮之前的历史 run 里通过过
+（见 21.5，那是产品修复的直接证据）。`866d8f38` 这一轮的 Windows 没有返回结果。
+
+`866d8f38` 是纯文档提交，代码与 `7d284c0c` 完全相同 —— CI 那一轮的 success 已经覆盖了它。
