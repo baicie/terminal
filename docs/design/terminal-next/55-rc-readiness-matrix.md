@@ -1320,3 +1320,31 @@ TASK 36.3 要求重启后用新的 WebDriver session 打开 GUI。摸清后确�
 **没有在本轮做**，理由是它会在 CI 未绿时引入第三个变量：一次 GUI 全量运行约 12 分钟，
 而两阶段编排改的是 runner 本身——`runSpecs` 的失败会让**所有** spec 一起红。先让
 TASK 33 的新门禁在真实 CI 上稳定下来，再在同一套门禁上做两阶段。
+
+---
+
+## 二十、本地门禁与 CI 的一处已知差异（2026-12-02）
+
+`scripts/verify-install/rc06-credential-crash-matrix.test.mjs` 在本机全红、在 CI 全绿。
+
+实测本机错误：
+
+```
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@tauri-apps/api'
+  imported from packages/frontend/src/service/vault.ts
+  at runWorker → npx tsx --tsconfig packages/frontend/tsconfig.json ...
+```
+
+原因不是产品也不是本轮改动：
+
+* `@tauri-apps/api` 只存在于 `packages/frontend/node_modules`（pnpm 的严格隔离），
+  仓库根 `node_modules/@tauri-apps` **不存在**；
+* worker 以 `cwd: scripts/verify-install` 启动 `npx tsx`，Node 的解析从那里向上走到
+  仓库根就停了，够不到 `packages/frontend/node_modules`；
+* CI 的 `Repository gates` 里同一条测试是 **✔ RC06（2794 ms）**，所以这个差异在
+  CI 的安装布局下不成立。
+
+**本机去掉这一项后的门禁读数是可信的；把它当产品回归是误读。** 没有为它改代码——
+改解析器会让这条测试在本机通过而掩盖真正想验证的排序与清理行为，而它在 CI 上是有效的。
+
+这条记录的作用：下次有人在本机看到 RC06 四红，不必重新推导一遍。

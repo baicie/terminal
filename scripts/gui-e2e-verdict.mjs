@@ -224,12 +224,28 @@ export function classifySpecOutcome({
     if (DECLARED_PARTIAL) {
       /*
        * A PARTIAL must say *what* it could not do, or the label is a way to leave a case
-       * red without saying so. The repository's evidence format already requires this; the
-       * check is here because the runner is where it becomes load-bearing.
+       * red without saying so.
+       *
+       * ## Two shapes are accepted, because the repository has two
+       *
+       * Most specs declare `extra.gaps: [{ id, reason }]`. Some predate that and write
+       * `NOT_RUN: …` lines into `extra.notes`, with `notRunCount` as the tally — `t09` does
+       * exactly this, and its first `NOT_RUN` line reads `the refresh button never rendered
+       * at 300 px`, which says precisely what could not be done.
+       *
+       * Requiring only the structured shape failed `t09` on Linux for having the information
+       * in the other form. The rule being enforced is "the reason must be recorded", not
+       * "the reason must be in a particular field" — so both are read, and a PARTIAL that
+       * has neither still fails.
+       *
+       * What is **not** accepted: a bare `notRunCount` with no text. That is the number
+       * without the explanation, which is the shape this guard exists to reject.
        */
       const gaps = evidence.extra?.gaps
-      const declared = Array.isArray(gaps) && gaps.length > 0
-      if (!declared) {
+      const structured = Array.isArray(gaps) && gaps.length > 0
+      const notes = evidence.extra?.notes
+      const prose = Array.isArray(notes) && notes.some(note => String(note).includes('NOT_RUN'))
+      if (!structured && !prose) {
         assertionProblems.push(
           'the spec claimed PARTIAL without declaring a gap, so the label does not say what ' +
             'could not be done',

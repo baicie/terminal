@@ -50,7 +50,6 @@ import {
   openMenu,
   openMenuByKeyboard,
   selectMenuItem,
-  waitForDialog,
 } from '../fixtures/driver.mjs'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
@@ -232,12 +231,37 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
   afterEach(function () {
     if (this.currentTest?.state !== 'failed') return
     /*
-     * The runner attaches no error object (measured in `e2e-08` and again in `ddq16`), so
-     * the reason has to be produced here: `step()` names what the case was about to check.
+     * ## The step name is not the reason
+     *
+     * This hook used to record `lastStep` as the error — so every failure in this spec read
+     * like `select the backup and confirm the restore`, which names what it was doing and
+     * nothing about why. Measured on `windows-latest` (run 46608709226): that string was the
+     * entire failure message, and the real cause — which of the three waits in that step
+     * expired, and what `clickControl` could not find — was not in the artifact at all.
+     *
+     * `wdio.conf.mjs`'s `afterTest` records the authoritative error in
+     * `process.__guiE2ELastError`, where wdio hands the reporter the real object. This hook
+     * had never read it. `e2e-03` documents the same gap and the same fix; this is the copy
+     * that was missed.
+     *
+     * The step name is kept, but as context appended to the reason rather than replacing it.
      */
+    const fromRunner = process.__guiE2ELastError
+    const runnerText =
+      fromRunner && fromRunner.title === this.currentTest.title ? fromRunner.text : null
+    const err = this.currentTest.err
+    const mochaText =
+      (typeof err === 'string' ? err : undefined) ??
+      err?.message ??
+      err?.stack?.split('\n')[0] ??
+      err?.toString?.() ??
+      null
+    const reason = runnerText ?? mochaText
     failures.push({
       title: this.currentTest.title,
-      error: lastStep ?? '(no step note was recorded before the failure)',
+      error: reason
+        ? `${reason}${lastStep ? ` (during: ${lastStep})` : ''}`
+        : `${lastStep ?? '(no step note was recorded before the failure)'} — and wdio recorded no error text`,
     })
   })
 
@@ -734,17 +758,39 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
 
     step('select the backup and confirm the restore')
     await clickControl(browser, '[data-testid="restore-entry-action"]')
-    await waitForDialog(browser, 'alertdialog', { timeout: 10_000 }).catch(() => undefined)
-    // The panel renders its own confirmation region rather than an alert dialog.
-    await browser
+    /*
+     * ## The confirmation panel has to appear before it can be clicked
+     *
+     * The first version waited with `.catch(() => undefined)` and then clicked
+     * `restore-confirm-apply` regardless. Two waits were swallowed that way, so a panel
+     * that never opened produced a `clickControl` failure against a button that was never
+     * going to exist — with the step name as the only recorded reason.
+     *
+     * Measured on `windows-latest` (run 46608709226): the case failed at this step and the
+     * artifact said `select the backup and confirm the restore`, nothing more.
+     *
+     * The panel's own confirmation region is the signal (it renders instead of an
+     * alertdialog), and its absence is now a failure that says so.
+     */
+    const confirmShown = await browser
       .waitUntil(
         async () =>
-          browser.execute(
-            () => document.querySelector('[data-testid="restore-confirm"]') !== null,
-          ),
-        { timeout: 10_000, interval: 200 },
+          browser.execute(() => document.querySelector('[data-testid="restore-confirm"]') !== null),
+        { timeout: 15_000, interval: 200 },
       )
-      .catch(() => undefined)
+      .then(() => true)
+      .catch(() => false)
+    if (!confirmShown) {
+      const seen = await browser.execute(() => ({
+        entries: document.querySelectorAll('[data-testid="restore-entry"]').length,
+        actions: document.querySelectorAll('[data-testid="restore-entry-action"]').length,
+        panel: document.querySelector('[data-testid="restore-list"]') !== null,
+        listError: document.querySelector('[data-testid="restore-list-error"]')?.textContent ?? null,
+      }))
+      throw new Error(
+        `the restore confirmation never opened after clicking the backup entry: ${JSON.stringify(seen)}`,
+      )
+    }
     await clickControl(browser, '[data-testid="restore-confirm-apply"]')
 
     /*

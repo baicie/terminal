@@ -645,3 +645,64 @@ describe('the seeding loop and the spec launch agree on one profile', () => {
     )
   })
 })
+
+describe('a PARTIAL may declare its gap in either shape the repository uses', () => {
+  const partialWith = extra => ({
+    ...baseline().evidence,
+    verdict: 'PARTIAL',
+    extra,
+  })
+
+  it('accepts NOT_RUN lines in notes, which is how t09 records them', () => {
+    /*
+     * ## The measured case
+     *
+     * `t09-refresh-hit-test` writes `NOT_RUN: the refresh button never rendered at 300 px`
+     * into `extra.notes` and tallies them in `notRunCount`. On Linux (run 46608709226) the
+     * runner failed it for "claiming PARTIAL without declaring a gap" — the information was
+     * there, in the other of the repository's two shapes.
+     *
+     * The rule being enforced is "the reason must be recorded", not "the reason must live in
+     * `gaps`", so this must pass.
+     */
+    const outcome = classifySpecOutcome(
+      baseline({
+        evidence: partialWith({
+          notes: ['step: measure', 'NOT_RUN: the refresh button never rendered at 300 px'],
+          notRunCount: 1,
+        }),
+      }),
+    )
+    assert.equal(outcome.assertionVerdict, 'PARTIAL')
+    assert.equal(outcome.finalVerdict, 'PARTIAL')
+    assert.deepEqual(outcome.problems, [])
+  })
+
+  it('still rejects a bare notRunCount with no text anywhere', () => {
+    /*
+     * A count without words is the number without the explanation — the exact shape the
+     * guard exists to reject. This is the assertion that keeps the relaxation above from
+     * becoming "any extra field at all will do".
+     */
+    const outcome = classifySpecOutcome(
+      baseline({ evidence: partialWith({ notRunCount: 2, measurements: { a: 1 } }) }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+    assert.ok(outcome.problems.some(p => p.includes('without declaring a gap')))
+  })
+
+  it('rejects an empty notes list and an empty gaps list alike', () => {
+    for (const extra of [{ notes: [] }, { gaps: [] }, { notes: [], gaps: [] }]) {
+      const outcome = classifySpecOutcome(baseline({ evidence: partialWith(extra) }))
+      assert.equal(outcome.finalVerdict, 'FAIL', JSON.stringify(extra))
+    }
+  })
+
+  it('a notes list with no NOT_RUN line is not a declaration', () => {
+    // Ordinary narration ("step: open the dock") says what ran, not what could not run.
+    const outcome = classifySpecOutcome(
+      baseline({ evidence: partialWith({ notes: ['step: open the dock', 'dock is open'] }) }),
+    )
+    assert.equal(outcome.finalVerdict, 'FAIL')
+  })
+})
