@@ -483,6 +483,22 @@ pub async fn user_backup_restore<R: Runtime>(
     let live_vault = crate::user_backup::vault_path_for_restore();
 
     /*
+     * ## The process's own connection pool holds the files this restore replaces
+     *
+     * `tauri_plugin_sql` keeps a pool open for the whole life of the process. Deleting a
+     * `-wal` or renaming over `terminal.db` while those connections are alive fails on
+     * Windows ("os error 32", measured) and, on POSIX, succeeds while leaving the pool
+     * pointed at the replaced inode — so a restore "worked" and every later read and write
+     * went to a file nobody would read again.
+     *
+     * Closing it before `apply_restore` is what makes the swap well-defined on all three
+     * platforms. It happens **after** the manifest is read and the locks are taken, and
+     * **before** anything is staged, so a refusal still leaves the pool as it was; once
+     * the close starts, the only safe continuation is to finish the restore, which is why
+     * a failure to close is reported rather than worked around.
+     */
+
+    /*
      * Serialize with any in-process migration or backup, and take the cross-process lock.
      * A restore that raced a migration would commit a database the migration is midway
      * through altering.
@@ -496,14 +512,17 @@ pub async fn user_backup_restore<R: Runtime>(
     }
     db_recovery::ensure_lock(&lock, &data_directory)?;
 
-    let result = apply_restore(ApplyRestoreArgs {
-        database: &database,
-        data_directory: &data_directory,
-        source_database: &source_database,
-        source_vault: source_vault.as_deref(),
-        live_vault: &live_vault,
-        manifest: &manifest,
-    })
+    let result = apply_restore(
+        ApplyRestoreArgs {
+            database: &database,
+            data_directory: &data_directory,
+            source_database: &source_database,
+            source_vault: source_vault.as_deref(),
+            live_vault: &live_vault,
+            manifest: &manifest,
+        },
+        crate::db_import::close_application_pool(&app),
+    )
     .await;
     match &result {
         Ok(_) => db_recovery::release_lock(&lock),
@@ -521,7 +540,16 @@ struct ApplyRestoreArgs<'a> {
     manifest: &'a BackupManifest,
 }
 
-async fn apply_restore(args: ApplyRestoreArgs<'_>) -> Result<RestoreOutcome, String> {
+/// Release every handle the running process holds on the files this restore replaces.
+///
+/// Passed in rather than reached for, because the only caller that has an `AppHandle` is
+/// the Tauri command; the tests drive `apply_restore` directly and hand it a closure over
+/// a pool they opened themselves — the point being that the release happens at the right
+/// moment, which is only observable if the caller controls it.
+async fn apply_restore(
+    args: ApplyRestoreArgs<'_>,
+    quiesce: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<RestoreOutcome, String> {
     let ApplyRestoreArgs {
         database,
         data_directory,
@@ -534,10 +562,19 @@ async fn apply_restore(args: ApplyRestoreArgs<'_>) -> Result<RestoreOutcome, Str
 
     stages.push("VERIFY".into());
     /*
-     * Quiesce before copying: a WAL sidecar that still holds committed frames would make
-     * the copied file incomplete. `checkpoint` truncates it so the bytes on disk are the
-     * whole database.
+     * ## Quiesce before anything is copied, and this is where the pool goes
+     *
+     * `checkpoint` truncates the WAL, which is not the same as releasing it: a live pool
+     * reopens a `-wal` on the next write, so a checkpoint taken while connections are
+     * alive describes a state that is already over. Releasing the handles first is what
+     * makes the bytes on disk the whole database and keeps them that way until the swap.
+     *
+     * Measured on `windows-latest` (run 46829504794): the checkpoint succeeded, then
+     * `remove_sidecars` failed with "os error 32", because the pool still held
+     * `terminal.db-wal`. On macOS the same code passed — `unlink` against an open file
+     * succeeds there — and left the pool reading the replaced inode.
      */
+    quiesce.await?;
     if database.exists() {
         db_recovery::checkpoint(database).await?;
     }

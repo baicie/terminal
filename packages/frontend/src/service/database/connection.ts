@@ -81,8 +81,25 @@ async function closeCachedConnection(): Promise<void> {
   }
 }
 
-async function assertRuntimeInstanceLock(): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core')
+/**
+ * Drop the cached handle after the backend replaced the database file.
+ *
+ * A user restore closes the plugin's pool in Rust before swapping — what lets the swap
+ * happen on Windows at all, and what stops the app keeping connections on the replaced
+ * inode. The `Database` cached here is a view of that closed pool, so every query through
+ * it fails from then on. Dropping it (without a second `close`, which would target an
+ * already-closed pool) makes the next `getDb()` re-run `establishConnection`, where the
+ * schema check and pragmas run against the file that is now live.
+ *
+ * Not called before the command: the restore can refuse, and dropping a working handle for
+ * a restore that never happened would break the running app for nothing.
+ */
+export function forgetCachedConnection(): void {
+  db = null
+  initPromise = null
+}
+
+async function assertRuntimeInstanceLock(): Promise<void> {  const { invoke } = await import('@tauri-apps/api/core')
   let held = false
   try {
     held = await invoke<boolean>('runtime_instance_lock_held')

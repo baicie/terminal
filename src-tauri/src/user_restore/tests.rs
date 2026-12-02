@@ -224,6 +224,16 @@ fn the_manifest_is_found_by_deriving_its_name_from_the_snapshot() {
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePoolOptions};
 use sqlx::Connection;
 
+/// The quiesce step for tests that do not hold the files open.
+///
+/// `apply_restore` releases the process's connection pool before it copies or replaces
+/// anything. Most cases here never opened one, so the honest stand-in is a future that
+/// resolves immediately — and the cases that *do* hold a pool pass their own, which is how
+/// "the release happens before the swap" is observable instead of assumed.
+fn no_handles_held() -> std::future::Ready<Result<(), String>> {
+    std::future::ready(Ok(()))
+}
+
 async fn database_with(dir: &Path, name: &str, marker: &str) -> PathBuf {
     let path = dir.join(name);
     let pool = SqlitePoolOptions::new()
@@ -307,14 +317,17 @@ async fn a_restore_replaces_the_database_and_keeps_the_old_one() {
     let manifest_path = backup_with(&dir, "backup-marker", false).await;
     let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
 
-    let outcome = apply_restore(ApplyRestoreArgs {
-        database: &live,
-        data_directory: &data,
-        source_database: &dir.join("backups/manual-9.db"),
-        source_vault: None,
-        live_vault: &dir.join("vault.json"),
-        manifest: &manifest,
-    })
+    let outcome = apply_restore(
+        ApplyRestoreArgs {
+            database: &live,
+            data_directory: &data,
+            source_database: &dir.join("backups/manual-9.db"),
+            source_vault: None,
+            live_vault: &dir.join("vault.json"),
+            manifest: &manifest,
+        },
+        no_handles_held(),
+    )
     .await
     .expect("restore");
 
@@ -347,14 +360,17 @@ async fn a_restore_carries_the_vault_from_the_same_backup() {
     let manifest_path = backup_with(&dir, "backup", true).await;
     let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
 
-    let outcome = apply_restore(ApplyRestoreArgs {
-        database: &live,
-        data_directory: &data,
-        source_database: &dir.join("backups/manual-9.db"),
-        source_vault: Some(&dir.join("backups/manual-9.vault.json")),
-        live_vault: &live_vault,
-        manifest: &manifest,
-    })
+    let outcome = apply_restore(
+        ApplyRestoreArgs {
+            database: &live,
+            data_directory: &data,
+            source_database: &dir.join("backups/manual-9.db"),
+            source_vault: Some(&dir.join("backups/manual-9.vault.json")),
+            live_vault: &live_vault,
+            manifest: &manifest,
+        },
+        no_handles_held(),
+    )
     .await
     .expect("restore");
 
@@ -410,14 +426,17 @@ async fn the_journal_is_removed_only_after_the_swap_completes() {
     let manifest_path = backup_with(&dir, "backup", false).await;
     let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
 
-    apply_restore(ApplyRestoreArgs {
-        database: &live,
-        data_directory: &data,
-        source_database: &dir.join("backups/manual-9.db"),
-        source_vault: None,
-        live_vault: &dir.join("vault.json"),
-        manifest: &manifest,
-    })
+    apply_restore(
+        ApplyRestoreArgs {
+            database: &live,
+            data_directory: &data,
+            source_database: &dir.join("backups/manual-9.db"),
+            source_vault: None,
+            live_vault: &dir.join("vault.json"),
+            manifest: &manifest,
+        },
+        no_handles_held(),
+    )
     .await
     .expect("restore");
 
@@ -425,6 +444,88 @@ async fn the_journal_is_removed_only_after_the_swap_completes() {
         !journal_path(&data).exists(),
         "a completed restore must leave no journal"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A pool held open on the live database, the way the process holds one.
+///
+/// Returns the pool plus a reader that reports what a connection **in that pool** sees. The
+/// distinction is the whole point: a restore that replaces the file under a live pool leaves
+/// the pool's connections on the old inode, and only reading through them shows it.
+async fn live_pool(database: &Path) -> (sqlx::Pool<sqlx::Sqlite>, std::path::PathBuf) {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(2)
+        .connect_with(SqliteConnectOptions::new().filename(database))
+        .await
+        .expect("open live pool");
+    // Touch the file the way a real write does, so the WAL exists and is held.
+    sqlx::query("PRAGMA journal_mode=WAL")
+        .execute(&pool)
+        .await
+        .expect("wal");
+    sqlx::query("INSERT INTO markers (value) VALUES ('pool-was-here')")
+        .execute(&pool)
+        .await
+        .expect("write");
+    (pool, database.to_path_buf())
+}
+
+#[tokio::test]
+async fn a_restore_releases_the_live_pool_before_it_swaps() {
+    /*
+     * ## The defect this pins
+     *
+     * `tauri_plugin_sql` holds a pool open for the life of the process. The restore deletes
+     * `-wal`/`-shm` and renames over `terminal.db`; on Windows that fails outright
+     * ("os error 32", measured on `windows-latest` run 46829504794), and on POSIX it
+     * "succeeds" while leaving every pooled connection on the **replaced inode** — so the
+     * app keeps reading pre-restore data and writing to a file nothing will read again.
+     *
+     * The pool here is the app's: opened before the restore, closed by the restore's own
+     * quiesce step, then asked what it can still see. A closed pool refuses to serve, which
+     * is the honest outcome — the frontend has to `Database.load` again, which is exactly
+     * what the product does after a restore.
+     *
+     * With the quiesce call removed, the pool stays open, keeps serving the old data, and
+     * this assertion fails on every platform — which is why it is written against the pool
+     * and not against the delete.
+     */
+    let dir = scratch("restore-quiesce");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data dir");
+    let live = database_with(&data, "terminal.db", "live-marker").await;
+    let (pool, _) = live_pool(&live).await;
+    let manifest_path = backup_with(&dir, "backup-marker", false).await;
+    let manifest = read_and_verify_manifest(&manifest_path).expect("verify");
+
+    let held = pool.clone();
+    let outcome = apply_restore(
+        ApplyRestoreArgs {
+            database: &live,
+            data_directory: &data,
+            source_database: &dir.join("backups/manual-9.db"),
+            source_vault: None,
+            live_vault: &dir.join("vault.json"),
+            manifest: &manifest,
+        },
+        async move {
+            held.close().await;
+            Ok(())
+        },
+    )
+    .await
+    .expect("restore");
+
+    assert!(outcome.stages.contains(&"COMMIT".to_string()));
+    assert!(
+        pool.is_closed(),
+        "the restore must have released the process's pool before replacing the file"
+    );
+    /*
+     * And the file itself now holds the backup, read by a connection that is not the pool:
+     * releasing the handles must not be mistaken for the restore failing to land.
+     */
+    assert_eq!(marker_of(&live).await, "backup-marker");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -13,6 +13,14 @@ import { browser } from '@wdio/globals'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'e2e-02'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 5
+
 const FLOOR = 60
 
 /** Widths from the task's matrix, in CSS pixels. */
@@ -492,6 +500,31 @@ describe('E2E-02 Explorer and Dock across widths', () => {
     await writeEvidence(CASE, {
       verdict,
       window: rows[0] ?? null,
+      /*
+       * ## The gap is declared as data, not only as prose
+       *
+       * This case has always been PARTIAL when `requestAnimationFrame` does not run under
+       * automation, and the reason lived only in `notes`. A reader — and now the runner's
+       * verdict, which refuses a PARTIAL that declares nothing — cannot tell "the case
+       * chose PARTIAL because of a named limitation" from "the case wrote PARTIAL and did
+       * not say why" unless the reason is a field.
+       *
+       * The prose below is kept: it explains the mechanism to a human, which a one-line
+       * gap does not.
+       */
+      extra: {
+        gaps: rafObserved
+          ? []
+          : [
+              {
+                id: 'raf-not-observed-under-automation',
+                reason:
+                  'requestAnimationFrame does not run in the WebDriver-driven WebView, so ' +
+                  'the terminal refit path is not exercised by this case',
+                needs: 'a real display with a compositor; covered by the manual checklist',
+              },
+            ],
+      },
       notes:
         JSON.stringify(rows, null, 2) +
         `\n\nrequestAnimationFrame observed under automation: ${rafObserved}. ` +

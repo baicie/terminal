@@ -484,6 +484,14 @@ jobs:
       # this job was widened to close.
       - name: Verification evidence is internally consistent
         run: node scripts/check-verification-evidence.mjs --mode=integrity
+      # TASK 41.2 — the readiness table is derived, not edited beside its data.
+      #
+      # `55-rc-readiness-matrix.md` accumulated hand-written verdicts that disagreed with
+      # each other: a top-of-file PASS and a table further down still saying NOT_RUN for the
+      # same requirement. The JSON is authoritative now; this step fails when the committed
+      # table no longer matches it, so the drift cannot come back through a hand edit.
+      - name: The readiness matrix matches its data
+        run: node scripts/render-readiness-matrix.mjs --check
       - name: Gate script tests (machine-readable)
         run: |
           set -o pipefail

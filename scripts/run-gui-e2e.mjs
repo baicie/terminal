@@ -14,10 +14,13 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { readLedger } from '../e2e/gui/fixtures/case-ledger.mjs'
+import { describePreflight, preflightProfile } from './build-preflight.mjs'
 import { sqliteProblem } from './gui-e2e-preconditions.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import * as verdictModule from './gui-e2e-verdict.mjs'
 import {
   appBinaryPath,
   binaryHasWebDriver,
@@ -173,6 +176,34 @@ const profile = isolatedProfileEnv(home)
 for (const dir of [home, profile.APPDATA, profile.LOCALAPPDATA, profile.XDG_CONFIG_HOME]) {
   mkdirSync(dir, { recursive: true })
 }
+
+/*
+ * ## The profile is checked before the app can touch it
+ *
+ * `build-preflight.mjs` had a `preflightProfile` that answered exactly this question — "does
+ * the directory the app will use resolve inside the throwaway root, with no symlink
+ * escaping" — and **nothing in the repository called it**. Its only appearances were its own
+ * tests and four comments in this file that were about the SSH host-key preflight, a
+ * different thing entirely.
+ *
+ * That is the shape the task book warns about: a guard that exists, is tested, and is not
+ * wired to anything. The check runs here, after the directories are created and **before**
+ * the app starts, which is the only window in which it can prevent a real profile from being
+ * opened.
+ *
+ * A failure stops the run. Continuing would mean the rest of the suite describes a profile
+ * nobody chose.
+ */
+const profilePreflight = preflightProfile({
+  configDir: profile.TERMINAL_GUI_E2E_CONFIG_DIR,
+  home,
+})
+if (!profilePreflight.ok) {
+  fail(
+    `refusing to run: the isolated profile does not hold.\n  ${describePreflight(profilePreflight)}`,
+  )
+}
+log(`profile preflight: ${profilePreflight.checks.length} check(s) passed`)
 
 log(`binary ${path.relative(ROOT, binary)}`)
 log(`isolated profile ${home}`)
@@ -340,7 +371,7 @@ if (sshFixtureRequested) {
 }
 
 /**
- * Run the specs, isolating each from the next.
+ * Run the specs, isolating each from the next, and judge each on three dimensions.
  *
  * ## Why per-spec instead of one `wdio run`
  *
@@ -360,106 +391,264 @@ if (sshFixtureRequested) {
  * A fresh process per spec is the only reset that makes the order irrelevant, and it
  * is cheap next to the build: each spec already pays for a WebDriver session.
  * `--one-run` keeps the old single-process behaviour for debugging state carry-over.
- */
-/**
- * The verdict a spec's own evidence file recorded, or `null` when it wrote none.
  *
- * The case id is the spec's basename without the `.e2e.mjs` suffix — that is the
- * convention every spec follows (`writeEvidence(CASE, …)` with `CASE` equal to its own
- * filename stem), and it is what lets this read the file without the spec telling it.
+ * ## How a result becomes green
  *
- * Returns `null` rather than throwing for anything unreadable: a missing or malformed
- * evidence file must not turn a failed spec into a passing one.
+ * `scripts/gui-e2e-verdict.mjs` holds the whole contract, and this function's only job
+ * is to gather its inputs honestly: the process result as the OS reported it, the
+ * evidence file the spec wrote **for this invocation**, and the case counts from the
+ * report the reporter wrote for this invocation. Nothing here reads a message.
+ *
+ * The previous rule was one line — "evidence says PASS, so a non-zero exit is
+ * teardown" — and it could not tell a clean restart apart from a spec that wrote PASS
+ * and then called `process.exit(1)`.
  */
-function readEvidenceVerdict(spec) {
-  const caseId = path.basename(spec, '.e2e.mjs')
-  const file = path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`)
-  try {
-    const record = JSON.parse(readFileSync(file, 'utf8'))
-    return { verdict: record.verdict ?? null, error: record.error ?? null }
-  } catch {
-    return null
+function runSpecs(specFiles, environment) {
+  if (process.env.GUI_E2E_ONE_RUN || specFiles.length === 0) {
+    return runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', ...specArgs], {
+      cwd: path.join(ROOT, 'e2e/gui'),
+      env: environment,
+    })
+  }
+
+  /*
+   * ## One run id, one invocation id per spec
+   *
+   * `runId` names the whole suite invocation and is what the summary is filed under.
+   * `invocationId` is unique per spec, so two runs of the same spec an hour apart
+   * cannot be confused — which is exactly what the fixed evidence path makes easy.
+   *
+   * Both are generated here and passed down through the environment. A spec cannot
+   * choose its own: an id a spec could set is an id a stale file could also claim.
+   */
+  const runId = process.env.GUI_E2E_RUN_ID ?? `gui-${Date.now()}-${process.pid}`
+  const outcomes = []
+  for (const spec of specFiles) {
+    /*
+     * ## The case id is read from the spec, not derived from its filename
+     *
+     * They are not the same thing, and assuming they were made the new gate report a
+     * spec that passed six of six as `FAIL — the spec wrote no evidence file`.
+     *
+     * Measured: `./specs/e2e-01-startup.e2e.mjs` writes its evidence under
+     * `artifacts/e2e-01/` because its `CASE` constant is `'e2e-01'`. `path.basename(spec,
+     * '.e2e.mjs')` yields `e2e-01-startup`, so the runner deleted and then looked for a
+     * file that never existed — `MISSING` on a spec whose six cases all passed.
+     *
+     * Most specs do match their filename (`rc-task23-reconnect-scenarios`), which is why
+     * the shortcut looked right. `e2e-01` … `e2e-09` and `rc-ssh-output-diagnosis` do
+     * not. Reading `CASE` from the source is the only rule that holds for both.
+     */
+    const caseId = readSpecCaseId(spec)
+    const invocationId = `${runId}/${caseId}`
+    /*
+     * ## The evidence file is removed before the spec runs
+     *
+     * Removing it is what turns "the file says PASS" into "this invocation wrote a
+     * file at all". Without it, a spec that dies before its `after()` hook leaves the
+     * previous run's PASS in place, and every identity check below would be comparing
+     * against a file that was never this run's. The check still exists — a spec could
+     * restore an old file — but the common case is closed here.
+     */
+    const evidenceFile = path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`)
+    rmSync(evidenceFile, { force: true })
+    /*
+     * The ledger is removed for the same reason: a run that records no case must not be
+     * read against the previous run's cases.
+     */
+    const ledgerFile = path.join(
+      ROOT,
+      'e2e/gui/artifacts/json',
+      `ledger-${invocationId.replace(/[^A-Za-z0-9._-]/g, '_')}.jsonl`,
+    )
+    rmSync(ledgerFile, { force: true })
+
+    const startedAt = new Date().toISOString()
+    log(`running ${spec} in its own app process (invocation ${invocationId})`)
+    const specHome = profileHomeFor(spec)
+    const run = runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', '--spec', spec], {
+      cwd: path.join(ROOT, 'e2e/gui'),
+      env: {
+        ...environment,
+        // A distinct profile per spec: the app is new, so its state must be too.
+        GUI_E2E_HOME: specHome,
+        // ## Recomputed from the spec's own home
+        //
+        // `TERMINAL_GUI_E2E_CONFIG_DIR` is an absolute path the app reads directly.
+        // Copying the parent's value here would point every spec at the *first*
+        // spec's profile — the app would open one database while the harness
+        // inspected another, which is the same class of mismatch that made Windows
+        // fail. Derive it from the home this spec will use.
+        TERMINAL_GUI_E2E_CONFIG_DIR: isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR,
+        GUI_E2E_RUN_ID: runId,
+        GUI_E2E_INVOCATION_ID: invocationId,
+        GUI_E2E_CASE_LEDGER: ledgerFile,
+      },
+    })
+
+    outcomes.push(
+      judgeInvocation({
+        spec,
+        caseId,
+        runId,
+        invocationId,
+        startedAt,
+        run,
+      }),
+    )
+  }
+
+  /*
+   * `FAIL` is the only verdict that reddens the run. `PARTIAL` and `EXPECTED_TEARDOWN` are
+   * results the suite already knows how to report: the first says which part of a case
+   * could not be exercised and why, the second says the case passed and its own restart
+   * took the session away afterwards.
+   */
+  const hardFailures = outcomes.filter(o => o.finalVerdict === 'FAIL')
+  const teardownOnly = outcomes.filter(o => o.finalVerdict === 'EXPECTED_TEARDOWN')
+  const partials = outcomes.filter(o => o.finalVerdict === 'PARTIAL')
+  for (const outcome of teardownOnly) {
+    log(`${outcome.specId}: ${outcome.reasons.join('; ')} — counted as passed`)
+  }
+  for (const outcome of partials) {
+    log(`${outcome.specId}: PARTIAL — ${outcome.problems[0] ?? 'declared gap'}`)
+  }
+  for (const outcome of hardFailures) {
+    log(`${outcome.specId}: ${outcome.finalVerdict} — ${outcome.problems[0] ?? 'no reason recorded'}`)
+  }
+
+  /*
+   * The per-invocation records are written next to the summary so a reader can see how
+   * each spec was judged without reconstructing it from the log. They are the answer to
+   * "was this green because it passed, or because the runner stopped looking".
+   */
+  writeFileSync(
+    path.join(ROOT, 'e2e/gui/artifacts/run-verdicts.json'),
+    `${JSON.stringify({ runId, generatedAt: new Date().toISOString(), outcomes }, null, 2)}\n`,
+  )
+
+  return {
+    ok: hardFailures.length === 0,
+    // The first failure's status is what the process exit code should be, and its
+    // spawn error (if any) is the one worth printing.
+    status: hardFailures.length === 0 ? 0 : (hardFailures[0].process.status ?? 1),
+    error: hardFailures[0]?.process.error,
   }
 }
 
-function runSpecs(specFiles, environment) {
-  if (!process.env.GUI_E2E_ONE_RUN && specFiles.length > 0) {
-    const runs = []
-    for (const spec of specFiles) {
-      log(`running ${spec} in its own app process`)
-      runs.push(
-        runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', '--spec', spec], {
-          cwd: path.join(ROOT, 'e2e/gui'),
-          env: {
-            ...environment,
-            // A distinct profile per spec: the app is new, so its state must be too.
-            ...(() => {
-              const specHome = `${environment.GUI_E2E_HOME}-${path.basename(spec, '.e2e.mjs')}`
-              return {
-                GUI_E2E_HOME: specHome,
-                // ## Recomputed from the spec's own home
-                //
-                // `TERMINAL_GUI_E2E_CONFIG_DIR` is an absolute path the app reads
-                // directly. Copying the parent's value here would point every spec at
-                // the *first* spec's profile — the app would open one database while
-                // the harness inspected another, which is the same class of mismatch
-                // that made Windows fail. Derive it from the home this spec will use.
-                TERMINAL_GUI_E2E_CONFIG_DIR: isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR,
-              }
-            })(),
-          },
-        }),
-      )
-    }
-    const failed = runs.filter(run => !run.ok)
-    /*
-     * ## A spec whose only failure is its own teardown
-     *
-     * `rc-task04-restore` stops the app and starts a new process on purpose — that is
-     * how it proves the restore survives a real startup. The WebDriver session belonged
-     * to the process that was killed, so wdio's own teardown (`DELETE /session/<id>`)
-     * returns `ECONNREFUSED`, and the runner records that as `FAILED in … <spec>`
-     * regardless of what the case asserted.
-     *
-     * The distinction is checkable, not assumed: `writeEvidence` refuses to write a
-     * passing verdict alongside an error (`writeEvidence(caseId): verdict … contradicts
-     * the recorded error`), and it writes on every path including the failing one. So
-     * "the process exited non-zero" plus "that spec's evidence says PASS with no error"
-     * can only mean the failure happened after the case finished.
-     *
-     * Anything else — a real assertion failure, a crash, a case that never wrote
-     * evidence — keeps the run red. The line printed for a forgiven spec says so, so a
-     * reader never has to guess which happened.
-     */
-    const forgiven = []
-    for (const [index, run] of runs.entries()) {
-      if (run.ok) continue
-      const spec = specFiles[index]
-      if (spec === undefined) continue
-      const evidence = readEvidenceVerdict(spec)
-      if (evidence?.verdict === 'PASS' && evidence.error === null) {
-        forgiven.push({ spec, run })
-      }
-    }
-    const hardFailures = failed.filter(run => !forgiven.some(entry => entry.run === run))
-    for (const entry of forgiven) {
-      log(
-        `${entry.spec}: the case passed and only wdio's teardown failed ` +
-          `(the app it was attached to was replaced by the case itself) — counted as passed`,
-      )
-    }
-    return {
-      ok: hardFailures.length === 0,
-      // The first failure's status is what the process exit code should be, and its
-      // spawn error (if any) is the one worth printing.
-      status: hardFailures.length === 0 ? 0 : (hardFailures[0].status ?? 1),
-      error: hardFailures[0]?.error,
-    }
+/**
+ * The profile directory one spec gets.
+ *
+ * ## Why this is a function and not an expression written twice
+ *
+ * It *was* written twice, and the two copies drifted the moment one of them changed:
+ *
+ *   seeding loop   `${home}-${path.basename(spec, '.e2e.mjs')}`   → `…-e2e-03-sftp-dock`
+ *   spec launch    `${home}-${caseId}`                            → `…-e2e-03`
+ *
+ * The seeding wrote host rows, `known_hosts` and the SFTP root into one directory while the
+ * app opened the other, empty one. Measured on run 46590872947 (macOS and Linux, identical):
+ * `no card labelled E2E Second`, `snippets is REQUIRED but did not open`, commands echoing
+ * with no output — five specs failing for one reason, none of which resembles the others.
+ *
+ * Both callers use `caseId`, which is read from the spec's own `CASE` constant. The
+ * filename is not the case id for `e2e-01`…`e2e-09` or `rc-ssh-output-diagnosis`, and
+ * deriving it from the filename is what created the split in the first place.
+ */
+function profileHomeFor(spec) {
+  return `${home}-${readSpecCaseId(spec)}`
+}
+
+/**
+ * The `CASE` constant a spec writes its evidence under.
+ *
+ * One place, because the id is used twice — to delete the previous file and to read the
+ * new one — and two derivations of "the same" id is exactly how those drift apart.
+ *
+ * A spec that cannot be read falls back to its filename stem, which is what most specs
+ * use anyway. The fallback is visible: the spec will then be judged `MISSING`, and the
+ * line says so.
+ */
+function readSpecCaseId(spec) {
+  const file = path.resolve(path.join(ROOT, 'e2e/gui'), spec)
+  try {
+    const source = readFileSync(file, 'utf8')
+    const match = /^const CASE = '([^']+)'$/m.exec(source)
+    if (match !== null) return match[1]
+  } catch {
+    // Fall through: the spec is unreadable, and its own run will say why.
   }
-  return runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', ...specArgs], {
-    cwd: path.join(ROOT, 'e2e/gui'),
-    env: environment,
-  })
+  return path.basename(spec, '.e2e.mjs')
+}
+
+/**
+ * Gather one invocation's three dimensions and ask the contract to judge them.
+ *
+ * Kept separate from `runSpecs` so the gathering is readable next to the rule it
+ * feeds: everything here is an observation, and the decision lives in one place.
+ */
+function judgeInvocation({ spec, caseId, runId, invocationId, startedAt, run }) {
+  const { classifySpecOutcome, readSpecContract } = verdictModule
+  const specFile = path.resolve(path.join(ROOT, 'e2e/gui'), spec)
+  let contract = { expectedCases: null, allowsProcessRestart: false }
+  try {
+    contract = readSpecContract(readFileSync(specFile, 'utf8'))
+  } catch {
+    // A spec that cannot be read will fail on its own; the contract stays unknown.
+  }
+
+  let evidence = null
+  try {
+    evidence = JSON.parse(
+      readFileSync(path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`), 'utf8'),
+    )
+  } catch {
+    evidence = null
+  }
+
+  return {
+    ...classifySpecOutcome({
+      specId: spec,
+      invocation: { runId, invocationId, startedAt },
+      contract,
+      process: { status: run.status, signal: run.signal, error: run.error },
+      evidence,
+      ...readInvocationCases(invocationId),
+    }),
+    process: run,
+  }
+}
+
+/**
+ * The cases this invocation executed, from the ledger the `afterTest` hook appends to.
+ *
+ * ## Why the ledger and not the wdio JSON report
+ *
+ * The report is written in `onRunnerEnd`, which does not run when the session dies. A
+ * restart spec's teardown kills the session after every case has finished, so its report
+ * is 0 bytes while its six cases all passed (measured on `rc-task04-restore`).
+ *
+ * The ledger is appended once per case from wdio's own result object, so it survives that
+ * death and records the same facts. Both sources are read and compared: a disagreement is
+ * reported rather than silently resolved in whichever direction is convenient.
+ */
+function readInvocationCases(invocationId) {
+  const safe = invocationId.replace(/[^A-Za-z0-9._-]/g, '_')
+  return {
+    ledger: readLedger(path.join(ROOT, 'e2e/gui/artifacts/json', `ledger-${safe}.jsonl`)),
+    report: readInvocationReport(invocationId),
+  }
+}
+
+/** The wdio JSON report, when the session reached `onRunnerEnd`. */
+function readInvocationReport(invocationId) {
+  const safe = invocationId.replace(/[^A-Za-z0-9._-]/g, '_')
+  const file = path.join(ROOT, 'e2e/gui/artifacts/json', `invocation-${safe}.json`)
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
 }
 
 // Which specs to run, in order. An explicit `--spec` wins so a developer can run one
@@ -489,7 +678,7 @@ if (fixture !== null && specFiles.length > 0) {
   )
   fixture.seededProfiles = []
   for (const spec of specFiles) {
-    const specHome = `${home}-${path.basename(spec, '.e2e.mjs')}`
+    const specHome = profileHomeFor(spec)
     const configDir = isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR
     fixture.seededProfiles.push(
       await seedSftpHost({
@@ -741,7 +930,17 @@ const summary = {
   // Recorded explicitly: a run with no SSH host cannot make the claims that need
   // one, and the summary has to say which run this was.
   sshFixture: fixture
-    ? { started: true, port: fixture.port }
+    ? {
+        started: true,
+        port: fixture.port,
+        /*
+         * What the fixture could do, so a NOT_RUN is attributable. Without this, four
+         * reconnect cases on Windows recorded the same reason string four times and a
+         * reader had to infer from the repetition that the cause was the platform rather
+         * than the product.
+         */
+        capabilities: fixture.capabilities ?? null,
+      }
     : { started: false, reason: fixtureSkipReason ?? 'disabled by --no-ssh-fixture' },
   exitCode: run.status,
   verdict: run.ok ? 'PASS' : 'FAIL',

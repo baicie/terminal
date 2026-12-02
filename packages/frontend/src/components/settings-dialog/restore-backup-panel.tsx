@@ -17,8 +17,10 @@ import { DatabaseBackup, HardDriveDownload, Loader2, RotateCcw } from 'lucide-re
 import { invoke } from '@tauri-apps/api/core'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/sonner'
+import { forgetCachedConnection } from '@/service/database'
 
 import { BackupEntryList, formatBackupDate as formatDate, type BackupEntry } from './backup-entry-list'
+import { RestoreOutcomeReport, type RestoreOutcome } from './restore-outcome-report'
 
 interface RestorePreview {
   manifestPath: string
@@ -30,14 +32,6 @@ interface RestorePreview {
   tables: number
   rows: number
   preRestoreSnapshot: string
-}
-
-interface RestoreOutcome {
-  databasePath: string
-  vaultPath: string | null
-  preRestoreSnapshot: string
-  preRestoreVault: string | null
-  stages: string[]
 }
 
 type Step = 'idle' | 'previewing' | 'confirming' | 'restoring' | 'done'
@@ -91,6 +85,12 @@ export function RestoreBackupPanel() {
       const result = await invoke<RestoreOutcome>('user_backup_restore', {
         manifestPath: preview.manifestPath,
       })
+      /*
+       * The backend closed the pool this handle belonged to before swapping the file, so
+       * drop it and let the next query reopen the live one. **After** the command: a
+       * refused restore must not cost the running app its working connection.
+       */
+      forgetCachedConnection()
       setOutcome(result)
       setStep('done')
       toast.success(t('settings.restoreDone'), { description: result.preRestoreSnapshot })
@@ -171,18 +171,7 @@ export function RestoreBackupPanel() {
         </p>
       ) : null}
 
-      {step === 'done' && outcome !== null ? (
-        <div className="rounded-md border p-3 space-y-1" data-testid="restore-done">
-          <p className="text-sm font-medium">{t('settings.restoreDone')}</p>
-          <p className="text-xs break-all">{outcome.databasePath}</p>
-          <p className="text-xs text-muted-foreground break-all">
-            {t('settings.restoreKeptPrevious')}: {outcome.preRestoreSnapshot}
-          </p>
-          {/* The running process still holds the previous database; a restart is the next
-              honest step and the journal makes it safe. */}
-          <p className="text-xs text-muted-foreground">{t('settings.restoreRestartHint')}</p>
-        </div>
-      ) : null}
+      {step === 'done' && outcome !== null ? <RestoreOutcomeReport outcome={outcome} /> : null}
 
       {error !== null ? (
         <p className="text-xs text-destructive break-all" data-testid="restore-error">

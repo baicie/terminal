@@ -43,18 +43,39 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { browser, expect } from '@wdio/globals'
-import { readHostsFromFile, restartApplication } from '../fixtures/app-restart.mjs'
+import { restartApplication, waitForRestoredHost } from '../fixtures/app-restart.mjs'
 import {
   clickControl,
   InteractionFailure,
   openMenu,
   openMenuByKeyboard,
   selectMenuItem,
-  waitForDialog,
 } from '../fixtures/driver.mjs'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'rc-task04-restore'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 1
+/*
+ * ## The one spec that is allowed to lose wdio's session
+ *
+ * This case stops the app process on purpose — that is how it proves the restore survives
+ * a real startup — so wdio's own `DELETE /session/<id>` afterwards gets `ECONNREFUSED`
+ * and the runner used to record `FAILED` for a case whose every assertion passed.
+ *
+ * Declaring it is what bounds the exception. The runner grants it only when its evidence
+ * records the old process exiting and a new one starting (see `lifecycle` in the
+ * `after()` hook below), every declared case executed, and no case failed. A spec that
+ * tried to grant itself the same treatment without doing the restart is `UNDECLARED`,
+ * which is a failure.
+ */
+export const ALLOWS_PROCESS_RESTART = true
+
 
 const HOST_NAME = 'Restore Probe'
 
@@ -82,8 +103,7 @@ const GAPS = [
 const HOST_ADDRESS = '127.0.0.1'
 
 /** The app's data directory inside the throwaway profile. */
-function databasePath() {
-  const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
+function databasePath() {  const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
   if (configDir) return path.join(configDir, 'terminal.db')
   const home = process.env.GUI_E2E_HOME
   if (!home) throw new Error('GUI_E2E_HOME is not set; run through scripts/run-gui-e2e.mjs')
@@ -188,6 +208,21 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
   let lastStep = null
   /** Set once the case has restarted the app; the session is gone from then on. */
   let restartedInThisRun = false
+  /**
+   * What the restart actually observed, in the shape the runner's contract reads.
+   *
+   * Recorded here rather than inferred there: the runner never sees the old pid or the
+   * new one, so a claim that "the process was replaced" has to come from the only code
+   * that called `kill` and `spawn`. `null` fields are honest — a step that did not run
+   * leaves its fact unset, and an unset fact is `UNPROVEN`, not "probably fine".
+   */
+  const lifecycle = {
+    restartRequested: false,
+    oldProcessExited: null,
+    oldPids: [],
+    newProcessStarted: null,
+    newPid: null,
+  }
   const step = name => {
     lastStep = name
     notes.push(`step: ${name}`)
@@ -196,12 +231,37 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
   afterEach(function () {
     if (this.currentTest?.state !== 'failed') return
     /*
-     * The runner attaches no error object (measured in `e2e-08` and again in `ddq16`), so
-     * the reason has to be produced here: `step()` names what the case was about to check.
+     * ## The step name is not the reason
+     *
+     * This hook used to record `lastStep` as the error — so every failure in this spec read
+     * like `select the backup and confirm the restore`, which names what it was doing and
+     * nothing about why. Measured on `windows-latest` (run 46608709226): that string was the
+     * entire failure message, and the real cause — which of the three waits in that step
+     * expired, and what `clickControl` could not find — was not in the artifact at all.
+     *
+     * `wdio.conf.mjs`'s `afterTest` records the authoritative error in
+     * `process.__guiE2ELastError`, where wdio hands the reporter the real object. This hook
+     * had never read it. `e2e-03` documents the same gap and the same fix; this is the copy
+     * that was missed.
+     *
+     * The step name is kept, but as context appended to the reason rather than replacing it.
      */
+    const fromRunner = process.__guiE2ELastError
+    const runnerText =
+      fromRunner && fromRunner.title === this.currentTest.title ? fromRunner.text : null
+    const err = this.currentTest.err
+    const mochaText =
+      (typeof err === 'string' ? err : undefined) ??
+      err?.message ??
+      err?.stack?.split('\n')[0] ??
+      err?.toString?.() ??
+      null
+    const reason = runnerText ?? mochaText
     failures.push({
       title: this.currentTest.title,
-      error: lastStep ?? '(no step note was recorded before the failure)',
+      error: reason
+        ? `${reason}${lastStep ? ` (during: ${lastStep})` : ''}`
+        : `${lastStep ?? '(no step note was recorded before the failure)'} — and wdio recorded no error text`,
     })
   })
 
@@ -216,6 +276,13 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
           : notes.some(note => note.includes('NOT_RUN'))
             ? 'PARTIAL'
             : 'PASS',
+      /*
+       * The process replacement this spec is allowed to make. The runner reads exactly
+       * these three facts; the two extra (`oldPids`, `newPid`) are for a human reading the
+       * evidence, so "a restart happened" can be checked against the OS rather than taken
+       * on the spec's word.
+       */
+      lifecycle,
       extra: {
         /*
          * The case stops the app and starts a new process on purpose, so by the time the
@@ -691,32 +758,88 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
 
     step('select the backup and confirm the restore')
     await clickControl(browser, '[data-testid="restore-entry-action"]')
-    await waitForDialog(browser, 'alertdialog', { timeout: 10_000 }).catch(() => undefined)
-    // The panel renders its own confirmation region rather than an alert dialog.
-    await browser
+    /*
+     * ## The confirmation panel has to appear before it can be clicked
+     *
+     * The first version waited with `.catch(() => undefined)` and then clicked
+     * `restore-confirm-apply` regardless. Two waits were swallowed that way, so a panel
+     * that never opened produced a `clickControl` failure against a button that was never
+     * going to exist — with the step name as the only recorded reason.
+     *
+     * Measured on `windows-latest` (run 46608709226): the case failed at this step and the
+     * artifact said `select the backup and confirm the restore`, nothing more.
+     *
+     * The panel's own confirmation region is the signal (it renders instead of an
+     * alertdialog), and its absence is now a failure that says so.
+     */
+    const confirmShown = await browser
       .waitUntil(
         async () =>
-          browser.execute(
-            () => document.querySelector('[data-testid="restore-confirm"]') !== null,
-          ),
-        { timeout: 10_000, interval: 200 },
+          browser.execute(() => document.querySelector('[data-testid="restore-confirm"]') !== null),
+        { timeout: 15_000, interval: 200 },
       )
-      .catch(() => undefined)
+      .then(() => true)
+      .catch(() => false)
+    if (!confirmShown) {
+      const seen = await browser.execute(() => ({
+        entries: document.querySelectorAll('[data-testid="restore-entry"]').length,
+        actions: document.querySelectorAll('[data-testid="restore-entry-action"]').length,
+        panel: document.querySelector('[data-testid="restore-list"]') !== null,
+        listError: document.querySelector('[data-testid="restore-list-error"]')?.textContent ?? null,
+      }))
+      throw new Error(
+        `the restore confirmation never opened after clicking the backup entry: ${JSON.stringify(seen)}`,
+      )
+    }
     await clickControl(browser, '[data-testid="restore-confirm-apply"]')
 
     /*
      * The restore reports when it finishes. Waiting for the running marker to disappear is
      * waiting on the product's own signal rather than a fixed pause.
      */
+    /*
+     * ## Waiting for the spinner to go is not waiting for the restore
+     *
+     * The panel has three outcomes after `restoring`: `done`, `idle` **with an error**, and
+     * `idle` after a reset. Only `done` is the restore landing — the other two also remove
+     * `restore-running`, so `waitUntil(running === null)` returns true for a restore that
+     * failed.
+     *
+     * Measured on `windows-latest` (run 46602571575): the spinner disappeared, the spec
+     * recorded `restore applied through the GUI`, and the database after the restart held
+     * the five fixture hosts and **not** the probe — the restore had not happened, and the
+     * case only found out four steps later.
+     *
+     * `restore-done` is the positive signal the product already renders (`step === 'done'`),
+     * so this asks the question the case means: did the restore report success?
+     */
     const applied = await browser
       .waitUntil(
         async () =>
-          browser.execute(() => document.querySelector('[data-testid="restore-running"]') === null),
+          browser.execute(() => document.querySelector('[data-testid="restore-done"]') !== null),
         { timeout: 60_000, interval: 400 },
       )
       .catch(() => false)
     if (!applied) {
-      notes.push('NOT_RUN: the restore did not report completion')
+      const seen = await browser.execute(() => ({
+        running: document.querySelector('[data-testid="restore-running"]') !== null,
+        confirm: document.querySelector('[data-testid="restore-confirm"]') !== null,
+        error: document.querySelector('[data-testid="restore-error"]')?.textContent ?? null,
+        listError: document.querySelector('[data-testid="restore-list-error"]')?.textContent ?? null,
+      }))
+      /*
+       * A restore that reported an error is a **failure**, not an unrun case: the button was
+       * pressed, the product tried, and it said it could not. Only the "nothing happened"
+       * shapes — the panel still asking for confirmation, or no signal at all — are NOT_RUN,
+       * because those say nothing about whether a restore works.
+       */
+      if (seen.error !== null || seen.listError !== null) {
+        throw new Error(
+          `the restore reported an error instead of completing: ` +
+            `${JSON.stringify({ error: seen.error, listError: seen.listError })}`,
+        )
+      }
+      notes.push(`NOT_RUN: the restore never reported completion — ${JSON.stringify(seen)}`)
       return
     }
     notes.push('restore applied through the GUI')
@@ -785,27 +908,94 @@ describe('RC TASK 04 — a deleted host comes back from a backup, through the GU
 
     step('restart the application against the same profile')
     restartedInThisRun = true
+    lifecycle.restartRequested = true
     const restart = await restartApplication({
       binaryPath: process.env.GUI_E2E_BINARY,
       profileEnv: {
         HOME: process.env.GUI_E2E_HOME,
         TERMINAL_GUI_E2E_CONFIG_DIR: process.env.TERMINAL_GUI_E2E_CONFIG_DIR,
+        /*
+         * ## The restarted process needs to be as talkative as the one wdio launched
+         *
+         * `wdio.conf.mjs` sets `RUST_LOG` in the **service's** `env`, which is applied to
+         * the app wdio spawns — it is not in this spec process's environment. The restart
+         * inherits `process.env`, so without this line the new process runs at the default
+         * filter and never prints the startup line the bootstrap check waits for.
+         *
+         * Measured: the first run of the new check timed out after 60 s against a log whose
+         * tail was full of `INFO startup: db bootstrap` lines — proof the app was logging,
+         * just not the line the check needed, because the default filter dropped `info`
+         * from the `terminal` target.
+         */
+        RUST_LOG: process.env.RUST_LOG ?? 'info',
       },
     })
-    notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, reason: restart.reason ?? null })}`)
-    if (restart.restarted !== true || restart.alive !== true) {
+    /*
+     * ## The three facts the runner gates the teardown exception on, as observed
+     *
+     * `restartApplication` already stops the old processes and reports per-pid whether
+     * each was still alive after SIGKILL, so this is a transcription of what it saw —
+     * not a second opinion about it. `newProcessStarted` is the new pid existing at all;
+     * `alive` (checked below) is whether it survived its startup window, which is a
+     * strictly stronger claim and the one the NOT_RUN branch uses.
+     */
+    lifecycle.oldPids = (restart.stopped ?? []).map(entry => entry.pid)
+    lifecycle.oldProcessExited =
+      restart.stopped !== undefined && restart.stopped.every(entry => entry.alive === false)
+    lifecycle.newPid = restart.newPid ?? null
+    lifecycle.newProcessStarted = restart.restarted === true && restart.newPid !== null
+    notes.push(`restart: ${JSON.stringify({ restarted: restart.restarted, alive: restart.alive, bootstrap: restart.bootstrap, reason: restart.reason ?? null })}`)
+    if (restart.restarted !== true) {
       notes.push(`NOT_RUN: the application could not be restarted — ${restart.reason ?? 'unknown'}`)
       return
     }
+    /*
+     * ## A live process is not a started application
+     *
+     * The task book says it plainly: 「新进程存活不等于 bootstrap 成功」. The dead pid proves
+     * the old process went away; `bootstrap.reached` proves the new one got far enough to
+     * write its own startup line, which happens only after `startup_recovery_locked`
+     * returned and the recovery verdict was stored — the exact code path this case exists
+     * to exercise.
+     *
+     * A failure here is a real failure, not NOT_RUN: the binary was started from the same
+     * file with the same profile, so "it did not reach its own startup line" is a fact
+     * about this build.
+     */
+    if (restart.bootstrap?.reached !== true) {
+      throw new Error(
+        `the restarted application never reported that it started: ` +
+          `${restart.bootstrap?.reason ?? 'no reason recorded'}`,
+      )
+    }
+    lifecycle.newProcessBootstraped = true
+    if (restart.alive !== true) {
+      notes.push('the process exited after reporting its startup line, so later reads are of its files only')
+    }
 
     step('verify the restored host exists for a fresh process')
-    const afterRestart = await readHostsFromFile(databasePath())
-    const restored = afterRestart.find(host => host.id === probeId)
+    /*
+     * ## The startup line does not mean the database is open
+     *
+     * `bootstrap.reached` proves the new process got past recovery and printed its own
+     * line. It does **not** prove it has opened `terminal.db` yet — that happens when the
+     * frontend asks for it, which is after the WebView boots.
+     *
+     * Measured on `windows-latest` (run 46597342767): `bootstrap: {reached: true}` with a
+     * new pid, and then `the probe host is not in the database after the restart` reading
+     * the file **once**, immediately. On macOS and Linux the same read happened to happen
+     * after the open, which is why this only failed on one platform.
+     *
+     * So the wait is on the observable the assertion is actually about: the host row
+     * appearing. A fixed sleep would be a guess about how long Windows takes; polling for
+     * the row is the same question the case is asking, asked repeatedly with a bound.
+     */
+    const restored = await waitForRestoredHost(databasePath(), probeId, notes)
     restart.reap?.()
     if (restored === undefined) {
       throw new Error(
-        `the probe host is not in the database after the restart; hosts: ` +
-          JSON.stringify(afterRestart.map(host => host.name)),
+        `the probe host never appeared in the database after the restart; ` +
+          `last read: ${notes.filter(n => n.startsWith('post-restart hosts')).at(-1) ?? '(none)'}`,
       )
     }
     notes.push(`restored host after restart: ${JSON.stringify(restored)}`)

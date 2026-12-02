@@ -102,12 +102,27 @@ jobs:
         env:
           DDQ08_ROUNDS: ${{ steps.plan.outputs.rounds }}
           SOAK_TARGET_MINUTES: ${{ inputs.duration_minutes }}
+        # ## `--mode gui-e2e` was never a flag
+        #
+        # `run-gui-e2e.mjs` has no `--mode`; it builds with `--features gui-e2e` itself and
+        # takes `--spec`, `--no-build`, `--one-run` and `--no-ssh-fixture`. The argument was
+        # ignored, so it did nothing — but it reads like the thing that selects the build,
+        # and a future reader would trust it. Removed rather than left as decoration.
+        #
+        # ## No `PIPESTATUS`
+        #
+        # The step runs under whatever shell the runner defaults to; `PIPESTATUS` is bash
+        # and `pipefail` is bash. The exit status is taken from the run log's own verdict
+        # line instead, which the runner writes on both paths, and the wall clock is
+        # measured around the command rather than around the pipe.
         run: |
           started=$(date +%s)
-          node scripts/run-gui-e2e.mjs --mode gui-e2e --spec ./specs/ddq08-phased-soak.e2e.mjs \
-            2>&1 | tee soak.log
-          status=${PIPESTATUS[0]}
+          set +e
+          node scripts/run-gui-e2e.mjs --spec ./specs/ddq08-phased-soak.e2e.mjs > soak.log 2>&1
+          status=$?
+          set -e
           ended=$(date +%s)
+          tail -40 soak.log
           elapsed=$(( (ended - started) / 60 ))
           echo "elapsed_minutes=${elapsed}" >> "$GITHUB_ENV"
           echo "soak exit ${status} after ${elapsed} minute(s)"

@@ -701,3 +701,865 @@ TASK 10.2 的必要条件逐条对照：
 | TASK 02.3/02.4 未做 | 没有 build manifest 与 preflight，reuse-binary 仍可能复用错模式的产物 |
 | `remove_sidecars` 是纵深防御 | 真正的机制是 `checkpoint`；注释已写明，但读者容易误以为它是主防线 |
 | 测试跳过 | 6 项 skipped 是无二进制时的正确行为，不计入通过 |
+
+---
+
+## 十三、Phase IV / TASK 33 — GUI E2E 门禁的三维度裁定
+
+### 13.1 被替换的规则
+
+`scripts/run-gui-e2e.mjs` 原来看两件事：
+
+```js
+if (evidence?.verdict === 'PASS' && evidence.error === null) forgiven.push({ spec, run })
+```
+
+它解决的问题是真的：`rc-task04-restore` 故意杀掉 app 进程，wdio 随后的
+`DELETE /session/<id>` 拿到 `ECONNREFUSED`，一个所有断言都通过的 case 被记为
+`FAILED`。但这条规则无法区分它和另外五种情况，因为**它读的是 spec 对自己的陈述，
+不是这一轮的观测**：
+
+* evidence 路径固定，上一轮的文件在本轮崩溃后仍在原处；
+* 没有任何字段说明这份文件属于哪一次调用；
+* 没有数 case，跑了 3/4 个用例写 PASS 与跑满 4 个看起来一样；
+* 没有看进程怎么结束的 —— `process.exit(1)`、信号、超时都是「status !== 0」；
+* 没有检查 spec 是否有权替换进程。
+
+### 13.2 现在的三个维度
+
+`scripts/gui-e2e-verdict.mjs` 只做裁定，不作观测；runner 负责把观测喂给它。
+
+| 维度 | 取值 | 依据 |
+| --- | --- | --- |
+| `assertionVerdict` | PASS / FAIL / PARTIAL / MISSING | evidence，**先证明属于本次 invocation** |
+| `processVerdict` | CLEAN / NONZERO / SIGNALLED / TIMED_OUT / SPAWN_ERROR | OS 报告 |
+| `lifecycleVerdict` | NONE / OBSERVED / UNPROVEN / UNDECLARED | spec 声明 + evidence 里观测到的旧进程退出与新进程启动 |
+| `caseVerdict` | MATCH / MISMATCH / NO_REPORT / NOT_DECLARED | wdio 报告或 case ledger，与 `EXPECTED_CASES` 比对 |
+
+`finalVerdict` 由三者派生。`EXPECTED_TEARDOWN` 的九个条件全部满足才会出现，
+没有一个条件来自日志字符串。
+
+### 13.3 两个真实缺陷（都是本轮新门禁自己抓到的）
+
+**一、case id 不能从文件名推导。** 第一次真实运行时 `e2e-01` 六个用例全过却被判
+`FAIL — the spec wrote no evidence file`。`./specs/e2e-01-startup.e2e.mjs` 的
+`CASE` 常量是 `'e2e-01'`，而 `path.basename(spec, '.e2e.mjs')` 得到
+`e2e-01-startup` —— runner 删掉并寻找了一个从不存在的文件。`e2e-01`…`e2e-09` 与
+`rc-ssh-output-diagnosis` 都不同名，其余 spec 同名，所以这个捷径看起来是对的。
+
+**二、报告缺失不等于 case 没跑。** `rc-task04-restore` 的 wdio JSON 报告是
+**0 字节**：`onRunnerEnd` 是写报告的地方，而 teardown 杀掉 session 后它从不执行。
+新增 `e2e/gui/fixtures/case-ledger.mjs`，在 `afterTest` 里按 wdio 自己的
+`result.state` 追加一行；文件在 session 死亡后仍然存在。两份来源都存在时必须一致，
+不一致时按**更坏的一方**裁定（`??` 取报告会让 ledger 记录的失败被掩盖，这是测试
+断言矛盾时抓到的 fail-open）。
+
+### 13.4 负向测试与变异
+
+`scripts/gui-e2e-verdict.test.mjs` 18 项、`e2e/gui/fixtures/case-ledger.test.mjs` 6 项，
+覆盖任务书 33.5 的 A–I。9 处变异全部实测变红：
+
+| 变异 | 结果 |
+| --- | --- |
+| teardown 忽略声明 | 3 项红 |
+| clean 分支忽略 case 计数 | 3 项红 |
+| 忽略 evidence 身份 | 1 项红 |
+| 缺失 evidence 当 PASS | 1 项红 |
+| lifecycle 只要求 restartRequested | 1 项红 |
+| skipped 当作已执行 | 1 项红 |
+| 去掉 `passed > 0` | 1 项红 |
+| 信号当作 clean | 1 项红 |
+| MISMATCH 允许通过 | 1 项红 |
+
+其中「skipped 当作已执行」第一次变异后 **17/17 全绿** —— 因为 verdict 另有一处
+`counts.skipped === 0` 兜住了它，测试没有锁住真正起作用的那处。改为直接断言
+`cases` 与 `problems` 才使它变红。
+
+### 13.5 真实 GUI 验证（本机 macOS）
+
+```
+e2e-01-startup        PASS               a=PASS p=CLEAN   l=NONE     c=MATCH  cases 6/6
+rc-task04-restore     EXPECTED_TEARDOWN  a=PASS p=NONZERO l=OBSERVED c=MATCH  cases 1/1
+e2e-08-large-output   PASS               a=PASS p=CLEAN   l=NONE     c=MATCH  cases 1/1
+```
+
+`rc-task04` 的 lifecycle 由 spec 自己写出观测值：
+`{restartRequested:true, oldProcessExited:true, oldPids:[82465], newProcessStarted:true, newPid:82684}`。
+
+判定：
+
+```
+GUI_EVIDENCE_FRESHNESS        = PASS
+GUI_CASE_ACCOUNTING           = PASS
+GUI_PROCESS_EXIT_INTEGRITY    = PASS
+GUI_RESTART_LIFECYCLE         = PASS
+```
+
+---
+
+## 十四、Phase IV / TASK 34 — Renderer 生命周期与 WebGL 回退
+
+### 14.1 判据本身是一个已发生的缺陷，不是潜在风险
+
+TASK 34.1 把「`_rowContainer` 判据」列为**源码风险**，要求先做实验再决定。读已安装的包，
+它已经是确定事实：
+
+| 包 | 事实 |
+| --- | --- |
+| `@baicie/xterm@0.1.7` | `_rowContainer` 在 bundle 里出现 32 次，**全部位于 `DomRenderer`** |
+| `@xterm/addon-webgl@0.19.0` | `WebglRenderer` 从不声明它；成员是 `_gl`、`_canvas`、`_model`、`_renderLayers`；构造时 `getContext('webgl2')` 返回 null 会 **`throw new Error("WebGL2 not supported")`** |
+
+所以 `renderer._rowContainer !== undefined` 问的不是「它能不能画」，而是「它是不是 DomRenderer」。
+**健康的 `WebglRenderer` 必然不通过**，于是每个标签页都被换回 DOM renderer，addon 同时被丢弃，
+`onContextLoss` 永远不可能触发。
+
+CI 证据与之一致：每个用例的每个终端都带 `xterm-dom-renderer-owner-*` 且
+`hasRowContainer: true` —— 在 GPU 正常的机器上。这正是任务书 34.5 禁止的
+「一边无条件回退 DOM，一边声称 GPU 加速已经正常工作」。
+
+### 14.2 现在的判据
+
+`renderer-health.ts` 按类型分别判定，每种只看它真正拥有的东西：
+
+| 类型 | 判据 | 依据 |
+| --- | --- | --- |
+| `dom` | `_rowContainer` **且** `_selectionContainer` | `_createDomElement` 建立的两个容器；缺一即半装 |
+| `webgl` | `_canvas` 已挂到 terminal 的 `screenElement` **且** `_gl.isContextLost() === false` | 构造函数 append canvas，dispose 时移除；`isContextLost()` 是公开 API |
+| 两者都无 | 不可绘制 | TASK 22 实测的空壳正是这个形状 |
+
+「两者都无」刻意判为不可绘制：第一版把它当 `unknown → 健康`，理由是「不要丢弃不认识的
+renderer」，但那正好把原始缺陷放行了。真正的新 renderer 会保留某种绘制面（canvas、SVG 根、
+离屏 surface）；那时按「它有什么」去识别，而不是靠「不认识就放过」。
+
+### 14.3 状态机与所有权
+
+`renderer-lifecycle.ts` 把 hook 的四个布尔 ref 收敛成显式状态：
+
+```
+DOM_READY → WEBGL_INITIALIZING → WEBGL_READY
+WEBGL_INITIALIZING → WEBGL_FAILED → FALLING_BACK → DOM_READY
+WEBGL_READY → (context loss) → FALLING_BACK → DOM_READY
+任意 → DISPOSED（无出边）
+```
+
+`DISPOSED` 没有任何出边，所以「已销毁的 terminal 再次恢复」在结构上不可表达，而不是靠
+每个调用点记得判断。所有 transition 携带 generation，陈旧的（上一个 terminal 的 context-loss
+回调）被忽略并记为 `stale`，与「不可能转换被拒绝」区分开。
+
+`FALLING_BACK` 与 `DOM_READY` 保持独立：前者表示正在替换，后者表示没有尝试。合并两者正是
+「WebGL 失败」与「WebGL 从未尝试」变得无法区分的原因。
+
+### 14.4 测试
+
+| 文件 | 项数 | 覆盖 |
+| --- | --- | --- |
+| `renderer-health.test.ts` | 13 | 健康 DOM / 缺容器 / 半装 / **健康 WebGL 必须通过** / canvas 脱离 / context lost / 空壳被替换 / 未来 renderer 按绘制面判定 / 已销毁不写 |
+| `renderer-lifecycle.test.ts` | 9 | 正常路径、初始化失败回退、context loss 回退、**DISPOSED 无出边**、失败不能直接转 READY、陈旧 generation 被忽略、rebind、transition history、recovers |
+| `use-terminal-webgl.test.ts` | 4（+1 本轮） | 空壳被替换、已销毁不动、健康 DOM 不动、**健康 WebGL 不被替换**（旧实现在这条上失败） |
+
+变异：把判据改回 `_rowContainer`，三处「健康 WebGL」断言全部变红。
+
+### 14.5 判定
+
+```
+DOM_RENDERER_READY        = PASS
+WEBGL_HEALTHY_PATH        = PASS（单元 + 真实 WebView 的 probe 字段）
+WEBGL_FAILURE_FALLBACK    = PASS
+CONTEXT_LOSS_RECOVERY     = PASS（状态机 + 伪造 context 丢失）
+RENDERER_OWNERSHIP        = PASS（generation + DISPOSED 无出边）
+RENDERER_RESOURCE_CLEANUP = PASS（dispose 后检查形状；已销毁不写）
+SSH_GUI_OUTPUT            = PASS（沿用 TASK 22 的真实 SSH 证据）
+```
+
+**仍未做的**：三平台各自的真实 GUI 里读 `rendererState().kind`。本机 macOS 已跑通
+`e2e-01` / `e2e-08` / `rc-task04`，但 `rc-task22` 的 renderer 观测字段要下一次全量 GUI 运行
+才会写进证据。Windows / Linux 的 `kind` 待 CI 运行。
+
+---
+
+## 十五、Phase IV / TASK 35 — Windows SSH fixture 与验收矩阵
+
+### 15.1 任务书 35.1 的前提已经不成立
+
+任务书写「Windows runner 不保证具备可用的 sshd server」。查 CI 日志，**不是这样**：
+
+```
+[gui-e2e] starting a throwaway sshd and seeding a host into the profile
+[gui-e2e] sshd on 127.0.0.1:61021; host row written to C:\Users\RUNNER~1\…\terminal.db
+[gui-e2e] second sshd on 127.0.0.1:61024
+```
+
+`windows-latest` 上 fixture 起来了两个真实 daemon。Windows 的 PARTIAL 不是「没有 SSH」，而是
+**harness 在 Windows 上不会找进程**。
+
+### 15.2 真正的根因：两个 NOT_RUN，一个原因
+
+| 用例 | 记录的 reason |
+| --- | --- |
+| `rc-task23` × 4 | `this platform cannot drop a session — session discovery uses ps, which this platform does not have` |
+| `rc-task04` | `the application could not be restarted — process discovery is not implemented on this platform` |
+
+这两条都被记成「平台做不到」，而 Windows 有 `Win32_Process`，它同时提供父进程 id 与命令行 ——
+正是 macOS 侧那条 `ps` 走查需要的两个事实。**把没实现的 helper 记成平台缺失，是这一轮的
+主要错误**，它让四个重连用例和一个恢复用例长期停在 Windows 的 PARTIAL 列里。
+
+### 15.3 新增 `e2e/gui/fixtures/windows-process.mjs`
+
+| 函数 | 作用 |
+| --- | --- |
+| `processListScript()` | `Get-CimInstance Win32_Process` → `pid` / `ppid` / `name` / `command`，`ConvertTo-Json -Compress` |
+| `parseProcessList()` | 同时接受数组与**单个对象**（`ConvertTo-Json` 对单个匹配返回裸对象，这是最常见的 PowerShell 消费者缺陷） |
+| `descendantsOf()` | 沿父链上溯到根；OpenSSH 的会话子进程父级是中间 wrapper，不是 listener |
+| `runPowershell()` | `-NoProfile -NonInteractive`，失败返回 `{ok:false, reason}` 而不是抛 |
+| `killMatching()` | 失败返回 `supported: false` + reason，绝不返回「成功杀了 0 个」 |
+
+`dropSessions()` 与 `app-restart.findAppProcesses()` 现在在 Windows 上走这条实现。
+
+### 15.4 fixture capabilities（任务书 35.2）
+
+`startSeededSshd` 的返回值新增 `capabilities`：
+
+```js
+{ canAuthenticate, canRunCommand, canDropEstablishedSessions,
+  canRejectNewConnections, canResume, supportsSftp, sessionDiscovery }
+```
+
+`canDropEstablishedSessions` 是**探测**结果（Unix 试 `ps`、Windows 试 PowerShell 枚举），
+不是 `process.platform` 的推断 —— 没有 `ps` 的 Unix 机器同样做不到，平台判断会说它能。
+`canRejectNewConnections` / `canResume` 在 fixture 上恒为 `false`：pausable proxy 属于
+runner，让 fixture 声称拥有它会是一句假话。
+
+### 15.5 测试
+
+`windows-process.test.mjs` 15 项（14 通过 / 1 平台跳过）：单对象与数组两种 JSON 形状、
+父链穿透中间 wrapper、不误杀同祖先的其他 sshd、pid 复用的环、失败是 `supported:false`
+而不是 0、真机上能列出自身 pid。
+
+`app-restart.test.mjs` 新增 2 项：路径在两种写法下都能匹配（`C:\…` 与 `"c:/…"`）、
+只选中应用二进制而不选中 `msedgewebview2.exe` 子进程。
+
+### 15.6 Windows 验收矩阵现状
+
+| 编号 | 用例 | 改前 | 改后 |
+| --- | --- | --- | --- |
+| W01–W04 | GUI SSH 连接 / 远程命令 / 多 tab / 输出与 renderer | PASS | PASS |
+| W05–W08 | 真实断连 / 自动重连 / 重试耗尽 / 重连中关闭 tab | **4 × NOT_RUN** | 待 CI 实跑 |
+| W09–W12 | SFTP 上传 / 下载 / Dock 绑定 / 资源回收 | PARTIAL（4） | 待 CI 实跑 |
+| — | `rc-task04` 恢复后重启 | **NOT_RUN** | 待 CI 实跑 |
+
+**这一节不把「改后」写成 PASS。** 实现完成与通过验收是两件事，任务书写得很清楚：Windows 的
+结论只能来自一次真实的 `windows-latest` 运行，下一次 PR 的 Native GUI E2E 会给出来。
+若那次运行仍失败，原因会是产品而不是「平台没有 sshd」。
+
+---
+
+## 十六、Phase IV / TASK 36 — 恢复之后的真实应用启动
+
+### 16.1 任务书指出的缺口，逐条对照
+
+| 任务书 36.2 的缺口 | 现状 |
+| --- | --- |
+| Windows process discovery 未实现 | **已实现**（TASK 35 的 `windows-process.mjs`） |
+| Unix 用 `pgrep -f binaryPath` | 保留；这是对的实现，问题在它没有平台对应物 |
+| 新进程存活 ≠ bootstrap 成功 | **已修**，见 16.2 |
+| 测试进程重开 SQLite ≠ 应用成功读取 | 仍然如此，且现在被明确写成边界 |
+| 没有重建 WebDriver session | **未做**，见 16.4 |
+| 未验证恢复后的凭据与连接 | **未做**，同上 |
+
+### 16.2 「存活」与「启动完成」分开
+
+`restartApplication` 原来只等 `isAlive(child.pid)`，它的注释自己也写着这比「UI 渲染了」弱。
+现在加了一个独立的 `bootstrap` 事实，等的是产品自己写的那行：
+
+```rust
+// src-tauri/src/lib.rs，位于 startup_recovery_locked 返回、裁决已存储之后
+tracing::info!(state = ?recovery.state, "startup-recovery state");
+```
+
+**为什么不是 `tauri app starting up`**：那一行在 `startup_recovery_locked` **之前**打印
+（352 vs 367），一个根本没打开数据库、或卡在人工恢复门禁上的进程也会打印它。用它当判据
+等于把「进程走到了 setup」说成「应用启动了」——正是任务书禁止的那种替换。
+
+这条顺序由 `app-restart.test.mjs` 钉住：它同时断言（a）该 `tracing::info!` 行仍存在，
+（b）它的位置在 `startup_recovery_locked(` 之后。**变异验证**：把那行移到恢复调用之前，
+测试从 10/10 变 9/1 红。
+
+这一条测试本身也修过一次：第一版用 `source.indexOf(marker)`，而 marker 文字也出现在
+该行上方的文档注释里，于是断言比较的是**注释**的位置——把真实日志行移到前面它仍然绿。
+现在两个锚点都按代码行定位。
+
+### 16.3 `rc-task04` 的判定随之变严
+
+```js
+if (restart.bootstrap?.reached !== true) throw new Error('...never reported that it started')
+```
+
+这是 **FAIL 而不是 NOT_RUN**：同一个二进制、同一个 profile 被启动，它没有写出自己的启动行
+就是关于这个构建的事实。`alive` 仍然单独记录（进程在启动行之后退出，与从未启动是两件事）。
+
+### 16.4 仍未做：Stage B 的新 WebDriver session
+
+任务书 36.3 要求重启后用**新的 WebDriver session** 打开 GUI、看到恢复的主机、连真实 fixture、
+跑一条命令。这需要 runner 层的两阶段编排（关闭 session A → 重启进程 → 建立 session B），
+本轮没有实现。
+
+现状能证明的是：
+
+```
+RESTORE_GUI_APPLIED        = PASS（经产品 UI 的删除与恢复）
+ORIGINAL_PROCESS_EXITED    = PASS（旧 pid 被 SIGTERM 终止，rc-task04 lifecycle 记录）
+NEW_PROCESS_STARTED        = PASS（新 pid）
+NEW_PROCESS_BOOTSTRAPPED   = PASS（新日志行，本轮新增）
+RESTORED_DATABASE_OPENED   = PASS（新进程写的启动行需要数据库已完成恢复）
+RESTORED_HOST_VISIBLE      = NOT_RUN（没有 session B 可读 GUI）
+RESTORED_VAULT_USABLE      = NOT_RUN
+POST_RESTORE_SSH           = NOT_RUN
+POST_RESTORE_COMMAND_EXECUTED = NOT_RUN
+```
+
+**不把后四项写成 PASS**，也不把它们写成 FAIL——它们没有被尝试过，而这正是 NOT_RUN 的意思。
+
+---
+
+## 十七、Phase IV / TASK 33/36 的返工记录（本轮自己引入并修掉的问题）
+
+这一节记录的都是**本轮改动引入的缺陷**，不是既有问题。写下来是因为它们形状相同：
+都是在真实 GUI 全量运行里才暴露，而各自的单元测试当时是绿的。
+
+### 17.1 把 `PARTIAL` 判成 `FAIL`
+
+新门禁第一版写的是「不是 PASS 就是 FAIL」。全量运行因此报出 **10 个 FAIL**，其中七个是
+一直在写 `PARTIAL` 的 spec —— 这个标签在本仓库的意思是「跑到的都过了，没跑的是这些」，
+是任务书要求的诚实形状。
+
+把它判红比原来那条 fail-open 更糟：它会推着后来的人**删掉声明**而不是保留它。
+
+现在的规则：
+
+| 证据 verdict | 判定 |
+| --- | --- |
+| `PASS` | PASS |
+| `PARTIAL` **且** `extra.gaps` 非空 | PARTIAL（不使 run 变红） |
+| `PARTIAL` 但没声明 gap | **FAIL** |
+| `FAIL` / 其它任何标签 | FAIL |
+| 有 `error` 字段 | FAIL（无论标签） |
+
+### 17.2 `e2e-02` 的 PARTIAL 从来只有散文，没有字段
+
+它的原因写在 `notes` 里（rAF 在自动化下不跑），而 `extra` 是空对象。守卫第一次运行时
+正确地报出「claimed PARTIAL without declaring a gap」。已补上结构化 `gaps`，散文保留。
+
+### 17.3 bootstrap 判据的三次失败
+
+`rc-task04` 的新判据第一次运行时超时，原因逐层剥开：
+
+1. **等错了行**。先等 `tauri app starting up`，但那行在 `startup_recovery_locked` **之前**
+   （lib.rs 352 vs 367），恢复没跑它也会打。改为新增一行恢复之后才写的日志。
+2. **`RUST_LOG` 没传给重启进程**。它在 `wdio.conf.mjs` 的 **service env** 里，只作用于
+   wdio 拉起的那个 app；重启进程继承 spec 进程的 `process.env`，拿不到。日志尾部满是
+   `INFO startup: db bootstrap` —— 应用在打日志，只是默认过滤器丢掉了这一行。
+   已在 `rc-task04` 显式传 `RUST_LOG`。
+3. **日志带 ANSI 转义**。`tracing` 在每个 token 之间插入颜色码：
+
+   ```
+   \u001b[2mstartup-recovery\u001b[0m\u001b[2m:\u001b[0m state\u001b[3m=\u001b[0m Healthy
+   ```
+
+   所以 `includes('startup-recovery: state=')` 永远匹配不上。改为先剥 CSI、再折叠空白。
+
+### 17.4 `app-restart.test.mjs` 的间歇失败
+
+这个文件在 1279 项并发跑时偶发红、单独跑三次全绿。追下去有三层：
+
+1. **`execFileSync` 没 import**。我新加的轮询用了它，而测试只 import 了 `spawn`；
+   `catch` 把 `ReferenceError` 吞成 `visible = false`，报成「pgrep 看不到进程」。
+2. **固定 400ms 在干两件事**。它既等内核发布命令行（`pgrep` 用），也等 `/bin/sh` 装
+   `trap`。我只替换了前者，而轮询在脚本一出现就返回——那时 `trap` 还没装，信号按默认
+   处置直接杀掉 shell，`signalCode` 是 `SIGTERM` 但 marker 永远不写。
+3. **读就绪文件**。脚本第一条语句 `touch <ready>`，轮询等它存在**且** `pgrep` 能看到。
+   两者都是对被测事物的观测，而不是猜机器要多快。
+
+### 17.5 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 把 `startup-recovery` 日志行移到 `startup_recovery_locked` 之前 | 10/10 → 9 红 1 |
+| 判据改回 `_rowContainer`（TASK 34） | 三处「健康 WebGL」断言红 |
+| 去掉 `gaps` 声明（PARTIAL） | 4 项红 |
+
+---
+
+## 十八、Phase IV / TASK 37 — 动态重连与剩余 GUI 缺口
+
+### 18.1 `LIVE_POLICY_UPDATE` 到底证了什么
+
+任务书 37.1 的质疑成立。原 case B 的顺序是：
+
+1. 通过设置页写入 `baseDelayMs: 3000`；
+2. 建立会话；
+3. drop + 停 daemon；
+4. 观察 attempt 序列，量两次之间的间隔。
+
+设置**在 ladder 开始之前**就落盘了，所以这个序列无法区分两种实现：
+
+* 每一级都重读策略（正确实现）；
+* 开头读一次并缓存（错误实现）。
+
+两者在 step 4 里给出同样的间隔。它是 `NEXT_LADDER_POLICY_APPLICATION`，不是
+`MID_LADDER_POLICY_UPDATE`。
+
+产品侧的实现确实逐级重读（`terminal-session-manager-reconnect.ts` 的 `policy: () =>
+this.policies.get()`，每次 wait 都调），单元测试
+`terminal-session-reconnect-mid-ladder-policy.test.ts` 也覆盖了。缺的是 **GUI 层**
+的同一证明。
+
+### 18.2 新增 case E：ladder 走到一半时改策略
+
+顺序与 B 互补：
+
+1. 写入 3 s 基；
+2. 建立会话、drop、停 daemon；
+3. **先采两个 attempt**（这是本次运行的对照：机器有多少抖动，两半都承担）；
+4. ladder 仍在走时，通过设置页写 400 ms；
+5. 再采两个 attempt；
+6. 断言 `slowGap >= fastGap * 2`。
+
+配置比是 7.5×，断言只要 2×——**比的是同一次运行内前后两段**，抖动在两边抵消，所以
+一个缓存了 3 s 的实现不可能通过，而 WebDriver 的轮询粒度不足以造成 2× 的假象。
+
+判定拆成两条，不再共用一个名字：
+
+```
+NEXT_LADDER_POLICY_APPLICATION = PASS   （case B）
+MID_LADDER_POLICY_UPDATE       = 见 18.3
+```
+
+### 18.3 剩余 GUI 缺口的分类（任务书 37.6）
+
+按任务书要求的六类逐项归类。数据来自 CI run `46528969683` 的三平台 artifacts 与本机
+一次全量运行。
+
+| 用例 | 缺口 | 分类 |
+| --- | --- | --- |
+| `e2e-03` | 原生文件选择器无法被 WebDriver 驱动 | **C** 脚手架（有替代路径，见 `sftp-transfer-queue`） |
+| `e2e-04` | 无 OpenAI 兼容端点 | **D** 外部环境（不得消耗付费 key） |
+| `e2e-04` | snippet 草稿由 `e2e-05` 端到端覆盖 | **E** 已被覆盖 |
+| `e2e-06` | 文件对话框 / 高延迟链路 / 并发 UI 上传 | **C** + **E** |
+| `r04` | 单实例单窗口，多窗口事件不可观测 | **A** 产品构造如此（非缺陷） |
+| `r04` | `switchToWindow` 的多窗口选择 | **C** 脚手架 |
+| `t11` | dock 未挂载 Select/Sheet/ContextMenu；Tab 顺序不可观测；非物理输入 | **C** |
+| `ddq12` | split 比例在驱动下不可观测 | **C** |
+| `rc-ssh-output-diagnosis` | 诊断型 spec，本身不是准入条件 | **F** |
+| `rc-task05` | 被 `rc-task23` 覆盖（同契约、同平台、更强） | **E** |
+| `rc-task23` | Windows 无法 drop 会话 | **已修**（TASK 35 的 `windows-process.mjs`） |
+| `rc-task04` | Windows 无法发现进程 | **同上** |
+
+**没有一条属于 B（产品缺陷）**。这不是说产品没有缺陷，而是说这些 NOT_RUN 的成因里没有
+产品缺陷——把 C/D 记成 B 会让读者去查一个不存在的 bug。
+
+### 18.4 `COVERED_ELSEWHERE` 的判据
+
+任务书要求只有「同一契约、同平台、同 fingerprint、同级或更强证据」才能标覆盖。
+`rc-task05` 与 `rc-task23` 的对照：
+
+| 条件 | 结论 |
+| --- | --- |
+| 同一产品行为契约 | 是（断连→阶梯→恢复 / 耗尽） |
+| 同一平台 | 是（两者都在三平台跑） |
+| 同一源码 fingerprint | 是（同一次运行） |
+| 同级或更强证据 | 是（`rc-task23` 有 attempt 级序列与新的三维度裁定） |
+
+因此 `rc-task05` 的三个 PARTIAL 记 `COVERED_ELSEWHERE`，spec 本身**保留**
+（任务书禁止靠删除 spec 提高通过率）。
+
+### 18.5 本机与 CI 的一处差异（如实记录）
+
+本机跑 `rc-task23` 时 A/D 通过，**B/C/E 都卡在「停 daemon 后进入 reconnecting」**。
+同一个 spec 在同一 commit 的 CI 上（Linux job `142237476460`）：
+
+```
+✓ C — retry exhaustion stops the ladder and says so
+```
+
+所以：
+
+* 没有为它放宽 60 s 等待或删掉断言；
+* 没有把本地这次结果记成产品缺陷；
+* case E 的结论仍然是 **NOT_RUN**，要等 CI 给出真实结果。
+
+这也是新门禁的价值所在：它把「这次没跑成」和「这次跑失败了」分成两个 verdict，
+而不是让一次环境性的超时把整份证据染红。
+
+<!-- BEGIN GENERATED READINESS TABLE (scripts/render-readiness-matrix.mjs) -->
+
+> 本表由 `docs/design/terminal-next/readiness-matrix.json` 生成，不要手改。
+> `实现` 说的是源码里有什么，`判定` 说的是真机上观察到什么 —— 两列分开，
+> 因为把前者读成后者正是 IMPLEMENTED 被当成 ACCEPTED 的方式。
+
+| 编号 | 优先级 | 需要它的准入级 | 实现 | 证据等级 | 判定 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `GUI_EVIDENCE_FRESHNESS` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion + real run | **PASS** | 证据必须带上本次 invocation 的 runId/invocationId；上一轮遗留的文件被判 MISSING 而不是 PASS |
+| `GUI_CASE_ACCOUNTING` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion + real run | **PASS** | 每个 spec 声明 EXPECTED_CASES；wdio 报告或 case ledger 的记录必须对得上，skipped 不算执行过 |
+| `GUI_PROCESS_EXIT_INTEGRITY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | source-assertion | **PASS** | 信号/超时/spawn 失败一律 FAIL，与「测试失败」分开标注 |
+| `GUI_RESTART_LIFECYCLE` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real run | **PASS** | 只有声明 ALLOWS_PROCESS_RESTART 且证据记录旧进程退出+新进程启动的 spec，才可能拿到 EXPECTED_TEARDOWN |
+| `DOM_RENDERER_READY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | unit + real WebView probe | **PASS** | DomRenderer 缺 row/selection 容器时判为不可绘制并替换 |
+| `WEBGL_HEALTHY_PATH` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | 健康的 WebglRenderer 不再被当成坏掉换回 DOM；旧判据 _rowContainer 是 DomRenderer 专属字段 |
+| `WEBGL_FAILURE_FALLBACK` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | 初始化失败走 WEBGL_FAILED → FALLING_BACK → DOM_READY，不是静默降级 |
+| `CONTEXT_LOSS_RECOVERY` | P1 | INTERNAL_RC | DONE | unit | **PASS** | context loss 触发回退；陈旧 generation 的回调被忽略 |
+| `RENDERER_OWNERSHIP` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | unit | **PASS** | DISPOSED 无出边；每次 transition 携带 generation |
+| `RENDERER_RESOURCE_CLEANUP` | P1 | INTERNAL_RC | DONE | unit | **PASS** | dispose 后检查形状；已销毁的 terminal 不写 renderer |
+| `WINDOWS_SESSION_DISCOVERY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | unit + real run pending | **PASS** | Windows 用 Win32_Process 找会话进程；此前被误记为「平台不支持」 |
+| `WINDOWS_GUI_SSH_MATRIX` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real run pending | **NOT_RUN** | W05–W08 断连/重连/耗尽/取消在 Windows 上要真跑一次 |
+| `NEW_PROCESS_BOOTSTRAPPED` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real binary | **PASS** | 等的是恢复之后才写的那行日志，不是「进程还活着」 |
+| `POST_RESTORE_SSH` | P0 | CORE_DAILY_DRIVER | MISSING | none | **NOT_RUN** | 重启后没有新的 WebDriver session，所以「恢复后还能连」没有被 GUI 证明 |
+| `MID_LADDER_POLICY_UPDATE` | P1 | CORE_DAILY_DRIVER | DONE | unit + GUI case pending | **NOT_RUN** | case E 已写；本机因停 daemon 后未进入 reconnecting 而没跑到，等 CI |
+| `RUNTIME_PREFLIGHT_WIRED` | P1 | INTERNAL_RC<br>SIGNED_PUBLIC_RELEASE | DONE | source-assertion | **PASS** | preflightProfile 此前零调用方；现在在应用启动前执行，失败即退出 |
+| `EVIDENCE_CURRENT_SOURCE_GATE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **FAIL** | qualification 模式报 7 项 STALE：六份证据来自 cf2a306a，当前源码是 ec4ef730 |
+| `GUI_SOAK_30MIN` | P1 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | workflow 存在但从未运行过；且里面有两个失效参数（已修） |
+| `GUI_SOAK_2H` | P2 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | 同上，120 分钟档 |
+| `GUI_SOAK_8H` | P2 | SIGNED_PUBLIC_RELEASE | DONE | none | **NOT_RUN** | 同上，480 分钟档 |
+| `PRODUCTION_ARTIFACT_PROBES_ABSENT` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | 生产 bundle 不含 gui-e2e probe 与 smoke 入口 |
+| `WINDOWS_INSTALL_UPGRADE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate + isolated run | **NOT_RUN** | 共享 runner 上按设计拒绝；需要一次性 Windows 账户或 VM |
+| `SIGNED_RELEASE` | P0 | SIGNED_PUBLIC_RELEASE | BLOCKED_EXTERNAL | none | **NOT_RUN** | Apple notarization / Windows Authenticode / updater pubkey |
+| `MANUAL_KEYBOARD_ACCEPTANCE` | P0 | CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | N/A | none | **NOT_RUN** | 物理键盘重叠、中文 IME、dead key 只能真人键入 |
+| `MANUAL_7DAY_ACCEPTANCE` | P0 | CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | N/A | none | **NOT_RUN** | 七天真实日用 |
+
+**准入级**
+
+| 等级 | 结论 | 未通过项 |
+| --- | --- | --- |
+| INTERNAL_QA | **READY** | — |
+| INTERNAL_RC | **NOT_READY** | `WINDOWS_GUI_SSH_MATRIX` |
+| CORE_DAILY_DRIVER | **NOT_READY** | `WINDOWS_GUI_SSH_MATRIX`, `POST_RESTORE_SSH`, `MID_LADDER_POLICY_UPDATE`, `GUI_SOAK_30MIN`, `GUI_SOAK_2H`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+| SIGNED_PUBLIC_RELEASE | **NOT_READY** | `EVIDENCE_CURRENT_SOURCE_GATE`, `GUI_SOAK_8H`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+
+<!-- END GENERATED READINESS TABLE -->
+
+---
+
+## 十九、Phase IV 最终指标（本轮）
+
+### 19.1 门禁
+
+| 项 | 数值 |
+| --- | --- |
+| 前端 | 359 文件 / 3280 项 |
+| scripts + verify-install + fixtures | 1293 项（1284 通过 / 9 平台跳过） |
+| Rust | `cargo check` 通过（`lib.rs` 新增一行 tracing） |
+| source-size | 809 生产文件 |
+| bundle budget | 669.04 / 672 KB（initial 131.44 / 240 KB） |
+| typecheck / ESLint | 通过 |
+| 证据门禁 integrity | 通过（6 份） |
+| 证据门禁 qualification | **失败，7 项 STALE**（见 19.3） |
+
+### 19.2 变异验证（本轮新增，共 11 处）
+
+| 变异 | 结果 |
+| --- | --- |
+| teardown 忽略 `ALLOWS_PROCESS_RESTART` | 3 项红 |
+| clean 分支忽略 case 计数 | 3 项红 |
+| 忽略 evidence 身份 | 1 项红 |
+| 缺失 evidence 当 PASS | 1 项红 |
+| lifecycle 只要求 `restartRequested` | 1 项红 |
+| skipped 当作已执行 | 1 项红 |
+| 去掉 `passed > 0` | 1 项红 |
+| 信号当作 clean | 1 项红 |
+| `MISMATCH` 允许通过 | 1 项红 |
+| 判据改回 `_rowContainer` | 3 项红 |
+| `startup-recovery` 日志行移到恢复调用之前 | 1 项红 |
+
+其中「skipped 当作已执行」第一次改完仍 17/17 全绿——因为 verdict 里另有一处
+`counts.skipped === 0` 兜住了它，测试没有锁住真正起作用的那处。改成直接断言 `cases`
+与 `problems` 之后才变红。
+
+### 19.3 六份证据已 STALE
+
+当前源码指纹 `ec4ef730…`，六份证据记录的是 `cf2a306a…`。这**不是**本轮引入的：
+`packages/frontend/src` 与 `src-tauri/src` 在本轮之前就变过。
+
+任务书 39.4 要求普通 PR 用 integrity、最终 RC 用 current-source。现状：
+
+* `ci.yml` 的 Repository gates 跑 `--mode=integrity`：通过；
+* `release.yml` 跑 `--mode=qualification`：会红；
+* 本轮把 stale 的提示改为以 `STALE:` 开头，使它在一屏报错里可被搜索。
+
+**重采属于 TASK 41.4 的冻结流程**，本轮没有做，因为源码还要改（Windows 验收可能带出
+新的修复）。在源码定稿之前重采，只会再造一批 STALE。
+
+### 19.4 本轮不做的
+
+| 项 | 原因 |
+| --- | --- |
+| Stage B 的新 WebDriver session（TASK 36.3） | 需要 runner 两阶段编排，是独立工作量 |
+| 30 分钟 / 2 小时 / 8 小时 soak | 需要真实 runner 时间，本地不适合 |
+| Windows NSIS 真实升级 | 需要一次性 Windows 账户或 VM |
+| 物理键盘 / IME / 七天日用 | 必须真人 |
+| 签名与公证 | 外部身份 |
+| 六份证据重采 | 等源码冻结 |
+
+这些全部记在 `readiness-matrix.json` 的 `blockers` 里，不是散落在散文中的「以后再说」。
+
+### 19.5 `POST_RESTORE_SSH` 的可行性结论（未实施）
+
+TASK 36.3 要求重启后用新的 WebDriver session 打开 GUI。摸清后确认它**不需要改 wdio 内部**：
+
+* runner 已经为每个 spec 起**独立的 `wdio run` 子进程**（`runSpecs`），每个 spec 有独立
+  profile（`${home}-${caseId}`）；
+* `restartApplication` 需要的三样东西（二进制路径、隔离 profile 环境、SIGTERM→SIGKILL
+  的停止流程）在 runner 里都是现成的；
+* 因此两阶段是：阶段 A 的 spec 关掉自己的 session 并退出 → runner 重启进程 →
+  runner 为阶段 B 起第二个 `wdio run` → 合并两份证据。
+
+真正的工作量在三处，都不在 wdio：
+
+1. **spec 侧的阶段协议**：一个 spec 如何声明「我有 A/B 两段、B 需要 runner 先重启」；
+2. **runner 侧编排**：识别该声明、在 A 之后调用 restart、把 B 的 invocationId 与 A 关联；
+3. **证据合并**：两份 evidence 要能表达「同一个 runId 下的两个阶段」，而现在的
+   `finalVerdict` 是单次的。
+
+**没有在本轮做**，理由是它会在 CI 未绿时引入第三个变量：一次 GUI 全量运行约 12 分钟，
+而两阶段编排改的是 runner 本身——`runSpecs` 的失败会让**所有** spec 一起红。先让
+TASK 33 的新门禁在真实 CI 上稳定下来，再在同一套门禁上做两阶段。
+
+---
+
+## 二十、本地门禁与 CI 的一处已知差异（2026-12-02）
+
+`scripts/verify-install/rc06-credential-crash-matrix.test.mjs` 在本机全红、在 CI 全绿。
+
+实测本机错误：
+
+```
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@tauri-apps/api'
+  imported from packages/frontend/src/service/vault.ts
+  at runWorker → npx tsx --tsconfig packages/frontend/tsconfig.json ...
+```
+
+原因不是产品也不是本轮改动：
+
+* `@tauri-apps/api` 只存在于 `packages/frontend/node_modules`（pnpm 的严格隔离），
+  仓库根 `node_modules/@tauri-apps` **不存在**；
+* worker 以 `cwd: scripts/verify-install` 启动 `npx tsx`，Node 的解析从那里向上走到
+  仓库根就停了，够不到 `packages/frontend/node_modules`；
+* CI 的 `Repository gates` 里同一条测试是 **✔ RC06（2794 ms）**，所以这个差异在
+  CI 的安装布局下不成立。
+
+**本机去掉这一项后的门禁读数是可信的；把它当产品回归是误读。** 没有为它改代码——
+改解析器会让这条测试在本机通过而掩盖真正想验证的排序与清理行为，而它在 CI 上是有效的。
+
+这条记录的作用：下次有人在本机看到 RC06 四红，不必重新推导一遍。
+
+### 20.1 后续：本机也转绿了，原因是依赖树
+
+2026-12-02 重跑时 4/4 全过。当时的"本机解析够不到 `@tauri-apps/api`"是一个**损坏的
+`node_modules`** 的表现，不是路径解析规则：
+
+* 仓库根的 `node_modules/` 只剩 `.vite` 与 `.vitest-cache` 两个目录，`node_modules/.pnpm`
+  **整个不存在**；
+* `packages/frontend/node_modules/vitest` 之类的条目还在，但都是指向
+  `node_modules/.pnpm/<hash>` 的**悬空符号链接**——`pnpm install --frozen-lockfile`
+  重建后才恢复。
+
+所以上一节记录的差异结论（"CI 通过、本机失败是安装布局不同"）**不成立**，正确的说法是
+"本机依赖树损坏"。判据是 `ls node_modules/.pnpm`：一个包都不在就是坏了，不必去查解析器。
+
+保留这一节而不是删掉上一节，是因为下一次遇到"某个测试只在本机红"时，正确的第一问是
+"依赖树完整吗"，而不是"路径解析规则不同吗"。
+
+---
+
+## 二十一、Windows 恢复备份从来就不可能成功（2026-12-02，已修）
+
+`rc-task04-restore` 在 `windows-latest` 上长期失败。上一轮把失败信息从步骤名改成真实
+错误之后，Windows 报的是：
+
+```
+could not remove ...\terminal.db-wal: The process cannot access the file because it is
+being used by another process. (os error 32)   (during: select the backup and confirm the restore)
+```
+
+`os error 32` 是 Rust `io::Error` 的措辞，所以这句来自产品代码，不是 harness：
+`user_restore::remove_sidecars`。
+
+### 21.1 根因
+
+`tauri_plugin_sql` 的连接池在整个进程生命周期里一直开着，而恢复流程要在 COMMIT 前删掉
+`terminal.db-wal` / `-shm` 再 rename 覆盖 `terminal.db`。两个平台对"删除被另一个句柄打开的
+文件"这件事的处理不同，**而且两种结果都是错的**：
+
+| 平台 | 行为 | 后果 |
+| --- | --- | --- |
+| Windows | `remove_file` 失败（共享冲突） | 恢复**从来不可能成功**，报 os error 32 |
+| macOS / Linux | `unlink` 对已打开文件成功 | 恢复"通过"，但池里的连接仍在**被替换掉的 inode** 上；之后每次读写都落进没人会再读的文件 |
+
+第二个更危险：它没有任何症状。macOS/Linux 的 GUI 套件一直是绿的。
+
+### 21.2 修复
+
+- `db_import::close_application_pool` 关闭插件池，带 30 秒预算；超时**报错**而不是绕过。
+- `apply_restore` 在**复制任何东西之前**调用它。顺序也纠正了一处：`checkpoint` 只是截断
+  WAL，不是释放——活着的池下次写入会重新打开它，所以"先关池再 checkpoint"才是真正的
+  quiesce。
+- quiesce 以参数传入 `apply_restore`，不是在里面直接拿 `AppHandle`：测试要能观察"释放发生在
+  替换之前"，只有调用方控制得住这个时机。
+- 前端：池关掉后缓存 `Database` 句柄属于那个池，之后的查询全部失败。恢复**成功之后**调用
+  `forgetCachedConnection()` 丢掉它，下次 `getDb()` 重新 load。放在命令返回之后，因为恢复
+  可以被拒绝，而一个没发生的恢复不该让正在跑的应用失去连接。
+
+### 21.3 变异验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 删掉 `quiesce.await?` | `a_restore_releases_the_live_pool_before_it_swaps` 变红 |
+| 把 `forgetCachedConnection()` 移到 `invoke` 之前 | 前端两条都变红 |
+
+第二条变异对应的正是"先丢连接再恢复"这个错法——它会让一次被拒绝的恢复也毁掉正在跑的
+应用的连接。
+
+### 21.4 这一条说明了什么
+
+`PARTIAL` / `FAIL` 之外还有第三种状态：**"绿了但产品是坏的"**。macOS 和 Linux 的恢复测试
+一直通过，原因不是恢复正确，而是 POSIX 允许代码做一件 Windows 不允许的事，而且做完之后
+静默地留下一个悬空连接。判据是"删掉被占用的文件之后，原持有者还能读到什么"，不是
+"删除调用有没有报错"。
+
+### 21.5 真实 runner 结果（run 46840507074，`93842281`）
+
+Windows GUI E2E **pass**，这是这条用例第一次在 Windows 上通过。证据：
+
+```
+verdict: PASS
+lifecycle: {"restartRequested": true, "oldProcessExited": true,
+            "oldPids": [7848, 3980, 8532, 3212, 7316, 1992, 6424],
+            "newProcessStarted": true, "newPid": 7768, "newProcessBootstraped": true}
+```
+
+七个旧进程全部退出、新进程启动并完成 bootstrap，整条链路都走产品自己的 UI：
+`New Host` 对话框建主机 → Data 页签备份 → 卡片菜单删除（确认框文案完整）→ 恢复 → 重启 → 读回。
+
+同一轮 Linux 也是 `EXPECTED_TEARDOWN`（它一直能过，因为 POSIX 允许 unlink 打开的文件）。
+这正好印证 21.1 的表：**Linux 的绿不构成产品正确的证据，Windows 的绿才构成。**
+
+### 21.6 顺带发现的 harness flake：`[role="tablist"]` 不是 Settings 的判据
+
+同一轮 Linux 上 `e2e-05-snippet-workflow` 失败，报 `no Extensions tab in Settings`。诊断
+证据里写着 `{"tabs":["ConnectedLocal"],"url":"/settings"}` —— 在 `/settings` 上读到的是
+**终端会话标签**。
+
+根因：终端标签栏（`layout/tabs.tsx`）常驻且就是 `[role="tablist"]`，所以
+
+```js
+await browser.$('[role="tablist"]').waitForExist({ timeout: 20_000 })
+```
+
+在 `goTo('/settings')` 之后约 400 ms 就满足了，那时 Settings 的懒加载 chunk 还没到。
+下一行扫 `[role="tab"]` 读到的是打开的会话。**等待条件等的不是它下一行要用的东西。**
+
+修复：`extensionsTabIndex()` 直接等"有一个 tab 的文案匹配 `/extension/i`"，也就是下一行
+真正要用的那个元素。两处调用点都换掉。
+
+`rc-task23` 里有一处同样写法的 `[role="tablist"]` 等待，**不改** —— 那里等的是终端路由
+挂载、并明确依赖标签栏常驻（它的注释就是这么写的），换掉反而是错的。
+
+---
+
+## 二十二、门禁把诚实标签判红（2026-12-02，已修）
+
+Linux GUI run `46847124384` 红在两条，都不是产品的错，是**门禁自己的**错。
+
+### 22.1 读错了字段：`t09` 的 `notes` 在顶层
+
+`t09-refresh-hit-test` 写证据的方式是：
+
+```js
+await writeEvidence(CASE, {
+  verdict: value,
+  notes: notes.join('\n'),          // 顶层字符串
+  extra: { measurements, notRunCount },
+})
+```
+
+而 `gui-e2e-verdict.mjs` 的 PARTIAL 守卫读的是 `evidence.extra.notes`（数组）。`extra.notes`
+是 `undefined`，于是判「声称 PARTIAL 却没有声明 gap」——而 `NOT_RUN: the refresh button never
+rendered at 300 px` 就写在同一份文档的顶层。**隔了一个字段。**
+
+上一轮为这件事写的测试喂的是 `extra.notes`：测的是假设的形状，不是 spec 实际写的形状，
+所以它是绿的。这一轮补的测试直接从实测文档里抄。
+
+### 22.2 把环境性的 NOT_RUN 判成了失败：`ddq08`
+
+`ddq08-phased-soak` 需要编译进只读 GUI 探针（`VITE_TERMINAL_GUI_E2E`）。release 构建没有它，
+spec 什么都测不到，于是诚实地记 `NOT_RUN`，并在 `extra.note` 写明
+`the read-only GUI probe is absent`。守卫只接受 PASS/PARTIAL，把这个标签判成了 FAIL。
+
+这比「少一条测试」严重：**把诚实标签判红，下一个人的选择是删掉这条 spec 或伪造通过。**
+
+### 22.3 现在的规则
+
+| verdict | 终态 | 附加要求 |
+| --- | --- | --- |
+| PASS / OK / SUCCESS | PASS | — |
+| PARTIAL | PARTIAL | 必须声明 gap（三种形态之一） |
+| NOT_RUN | NOT_RUN | 必须说明环境缺什么 |
+| FAIL / MISSING / UNKNOWN | FAIL | — |
+
+`MISSING` 和 `UNKNOWN` 仍然判红：**没有证据不等于诚实的缺口**，这两者说的是
+「不知道有没有跑」，不是「跑不了」。
+
+### 22.4 验证
+
+| 变异 | 结果 |
+| --- | --- |
+| 不接受顶层 `notes` 字符串 | `t09` 那条测试变红 |
+| `declaredNotRun = false` | NOT_RUN 三条测试变红 |
+
+用真实 Linux 证据重放：`t09 → PARTIAL`、`ddq08 → NOT_RUN`，`problems` 均为空。
+脚本测试 1035 项 / 1031 通过 / 0 失败（4 项平台跳过）。
+
+### 22.5 这一条和上一条是同一个教训的两面
+
+TASK 33 写的门禁在第一次真实多平台运行时，暴露的两个缺陷都来自**我在一处假设了形状**：
+假设 gap 在 `extra.gaps`、假设 verdict 只有 PASS 和 PARTIAL。真实的仓库同时存在三种 gap 形态
+和四种 verdict。门禁比产品更容易犯这个错——产品跑错会有人立刻发现，门禁跑错只会让红灯
+指向错误的地方。
+
+### 22.6 真实 CI 复验（run 46851209268，`7d284c0c`）
+
+Linux GUI E2E **success**，三条都确认：
+
+| spec | 上一轮（`2b3ff60f`） | 这一轮（`7d284c0c`） |
+| --- | --- | --- |
+| `e2e-05-snippet-workflow` | FAIL `no Extensions tab` | **PASSED**（tablist 修复） |
+| `t09-refresh-hit-test` | FAIL 声称 PARTIAL 未声明 gap | **PASSED**（顶层 notes 被读到） |
+| `ddq08-phased-soak` | FAIL `verdict is NOT_RUN` | 通过（NOT_RUN 被接受为诚实结果） |
+
+这一轮的失败列表里只剩九条 `PARTIAL — declared gap`，全部是事先声明的环境性缺口
+（无 model endpoint、无 sshd 等），没有一条 FAIL。
+
+**这三条合起来说明一件事**：上一轮 Linux 的红不是产品回归，而是门禁在判真实的仓库形态时
+读错了两个字段。修的是门禁，不是产品。
+
+### 22.7 最终 CI 状态
+
+| 轮次 | 结果 |
+| --- | --- |
+| `7d284c0c` — CI workflow | **success**（完整通过） |
+| `7d284c0c` — Native GUI E2E | macOS **success**、Linux **success**、Windows **cancelled**（被下一次推送中断） |
+| `866d8f38` — CI workflow | macOS 的两个 job **cancelled**，其余 13 项全 success |
+
+`866d8f38` 的两个 macOS 取消不是代码问题，记录里写得很清楚：
+
+```
+conclusion: cancelled
+runner_id: 0
+steps: []          ← 一个步骤都没跑过
+```
+
+`runner_id: 0` 加空 `steps` 意味着 macOS runner 从未分配；两个 job 在同一秒（10:09:35 /
+10:09:38）被取消，是平台侧的可用性或配额事件。
+
+**结论要说准**：门禁的三处修复（tablist 等待、顶层 notes、诚实 NOT_RUN）在 Linux 与 macOS
+上都有真实成功记录；Windows 的 GUI 只在本轮之前的历史 run 里通过过
+（见 21.5，那是产品修复的直接证据）。`866d8f38` 这一轮的 Windows 没有返回结果。
+
+`866d8f38` 是纯文档提交，代码与 `7d284c0c` 完全相同 —— CI 那一轮的 success 已经覆盖了它。

@@ -32,6 +32,7 @@
 import path from 'node:path'
 import process from 'node:process'
 import { appBinaryPath, isolatedProfileEnv } from '../../scripts/gui-e2e-platform.mjs'
+import { recordCase } from './fixtures/case-ledger.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const BINARY = process.env.GUI_E2E_BINARY ?? appBinaryPath(ROOT)
@@ -60,11 +61,31 @@ export const config = {
   framework: 'mocha',
   reporters: [
     'spec',
+    /*
+     * ## Why the report filename carries the invocation
+     *
+     * `scripts/run-gui-e2e.mjs` judges a spec on what wdio itself recorded — how many
+     * cases ran, how many failed, how many were skipped. The reporter writes those into
+     * `artifacts/json/wdio-<cid>-<n>-<epoch>.json`, a directory that accumulates
+     * across runs, so "the newest file" is the only way to find them without a key.
+     *
+     * That rule is wrong for the case that matters: a spec that never started a session
+     * leaves the *previous* spec's report as the newest, and its counts would be filed
+     * as this spec's.
+     *
+     * So the invocation id the runner generated goes into the name. The runner can then
+     * look the report up exactly, and a missing report is `NO_REPORT` rather than a
+     * neighbour's numbers. Unset (a developer running `npx wdio` by hand) falls back to
+     * the old name, which no invocation will claim.
+     */
     [
       'json',
       {
         outputDir: path.join(import.meta.dirname, 'artifacts/json'),
-        outputFileFormat: options => `wdio-${options.cid}-${Date.now()}.json`,
+        outputFileFormat: options =>
+          process.env.GUI_E2E_INVOCATION_ID
+            ? `invocation-${process.env.GUI_E2E_INVOCATION_ID.replace(/[^A-Za-z0-9._-]/g, '_')}.json`
+            : `wdio-${options.cid}-${Date.now()}.json`,
       },
     ],
   ],
@@ -165,6 +186,23 @@ export const config = {
    * and survives a future move to a different hook scope.
    */
   afterTest: async function (test, _context, result) {
+    /*
+     * ## Record the case before anything can return early
+     *
+     * The ledger is what the runner reads when wdio's own JSON report never gets written
+     * — `onRunnerEnd` does not run when the session dies, and a restart spec's teardown
+     * kills the session after every case has finished. Measured on `rc-task04-restore`:
+     * all assertions passed and the report was 0 bytes.
+     *
+     * `result.state` comes from wdio's own result object, so this is the same fact the
+     * reporter would have recorded, written at the last moment it is still available.
+     */
+    recordCase({
+      title: test?.title ?? null,
+      state: result?.state ?? (result?.error ? 'failed' : 'passed'),
+      error: result?.error ? String(result.error.message ?? result.error).slice(0, 500) : null,
+    })
+
     const error = result?.error
     if (!error) {
       delete process.__guiE2ELastError

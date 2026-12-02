@@ -29,6 +29,14 @@ import { browser, expect } from '@wdio/globals'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'ddq12-interaction-during-output'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 3
+
 
 /** Same generator shape `e2e-08` measured; see that file for why it is byte-sized. */
 const PAD = 'padding '.repeat(13).trim()

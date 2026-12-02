@@ -48,6 +48,14 @@ import {
 } from '../fixtures/server-state.mjs'
 
 const CASE = 'e2e-06'
+/*
+ * How many cases this spec has, declared so the runner can tell a whole run from
+ * a prefix. Measured from the wdio report of a run where every case executed,
+ * not counted by hand: a spec that drops a case has to drop this number in the
+ * same commit, which is the point.
+ */
+export const EXPECTED_CASES = 6
+
 
 /** Deterministic bytes: same content every run, obvious in a diff, not compressible
  *  to nothing (a repeated pattern would hide a truncation that keeps the length). */
@@ -94,10 +102,39 @@ afterEach(function () {
   const title = this.currentTest.title ?? currentCase
   if (failures.some(entry => entry.title === title)) return
   const err = this.currentTest.err
+  /*
+   * ## `String(err)` is `[object Object]`, and that reached the evidence
+   *
+   * Measured on a local full run: this case's evidence recorded `error: [object Object]`,
+   * so the artifact said a case failed and nothing about why. wdio's error object is nested
+   * here — `.message` is itself an object for the shapes this spec produces — and both the
+   * old `err?.message` and a plain template string collapse to the useless form.
+   *
+   * The fallback walks the shape instead: a string message, then the object's own
+   * `message`, then its JSON. A record that says "an object" is worse than one that says
+   * which object.
+   */
+  const describeError = value => {
+    if (value === undefined || value === null) return null
+    if (typeof value === 'string') return value
+    if (typeof value?.message === 'string') return value.message
+    if (typeof value?.message === 'object') {
+      try {
+        return JSON.stringify(value.message).slice(0, 800)
+      } catch {
+        // Fall through to the whole value.
+      }
+    }
+    try {
+      return JSON.stringify(value).slice(0, 800)
+    } catch {
+      return String(value)
+    }
+  }
   failures.push({
     title,
     error:
-      (typeof err === 'string' ? err : err?.message) ??
+      describeError(err) ??
       `case failed without reaching an assertion (${title})`,
   })
 })

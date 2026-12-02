@@ -18,9 +18,11 @@ import { RestoreBackupPanel } from './restore-backup-panel'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(),
+  forget: vi.fn(),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+vi.mock('@/service/database', () => ({ forgetCachedConnection: mocks.forget }))
 vi.mock('@/components/ui/sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -155,5 +157,62 @@ describe('RC TASK 04 — a backup can be restored from the GUI', () => {
     const error = await screen.findByTestId('restore-error')
     expect(error.textContent).toContain('migration is in progress')
     expect(screen.queryByTestId('restore-done')).toBeNull()
+  })
+
+  it('drops the cached database handle once a restore has replaced the file', async () => {
+    /*
+     * ## Why the panel has to touch the connection cache
+     *
+     * The backend closes the plugin's pool before it swaps the file — that is what lets the
+     * swap happen on Windows at all. The `Database` this frontend cached belonged to that
+     * pool, so after a successful restore every query through it fails; the handle has to
+     * be dropped so the next `getDb()` opens the file that is now live.
+     *
+     * Asserted by call order, not by "was called": dropping the handle *before* the command
+     * would break the app for a restore that gets refused, which is the mistake this pins.
+     */
+    const order: string[] = []
+    mocks.forget.mockImplementation(() => {
+      order.push('forget')
+    })
+    mocks.invoke.mockImplementation(async command => {
+      if (command === 'user_backup_list') return [goodEntry]
+      if (command === 'user_backup_inspect') return preview
+      order.push('restore')
+      return {
+        databasePath: goodEntry.databasePath,
+        vaultPath: preview.vaultPath,
+        preRestoreSnapshot: preview.preRestoreSnapshot,
+        preRestoreVault: null,
+        stages: ['VERIFY', 'COMMIT'],
+      }
+    })
+    render(<RestoreBackupPanel />)
+
+    fireEvent.click(await screen.findByTestId('restore-entry-action'))
+    fireEvent.click(await screen.findByTestId('restore-confirm-apply'))
+
+    await screen.findByTestId('restore-done')
+    expect(order).toEqual(['restore', 'forget'])
+  })
+
+  it('keeps the cached handle when the restore is refused', async () => {
+    /*
+     * A refused restore leaves the live database exactly as it was, so the running app must
+     * keep working. Only a command that succeeded justifies throwing the connection away.
+     */
+    mocks.forget.mockClear()
+    mocks.invoke.mockImplementation(async command => {
+      if (command === 'user_backup_list') return [goodEntry]
+      if (command === 'user_backup_inspect') return preview
+      throw 'the manifest no longer matches the snapshot on disk'
+    })
+    render(<RestoreBackupPanel />)
+
+    fireEvent.click(await screen.findByTestId('restore-entry-action'))
+    fireEvent.click(await screen.findByTestId('restore-confirm-apply'))
+
+    expect(await screen.findByTestId('restore-error')).toBeTruthy()
+    expect(mocks.forget).not.toHaveBeenCalled()
   })
 })

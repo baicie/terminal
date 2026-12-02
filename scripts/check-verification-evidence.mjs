@@ -1204,7 +1204,7 @@ export async function checkVerificationEvidence({
       )
       if (stale.length === 0) continue
       problems.push(
-        `${file} was recorded against source fingerprint ` +
+        `STALE: ${file} was recorded against source fingerprint ` +
           `${stale
             .map(([where, value]) => `${value} (${where})`)
             .join(' and ')}, but the terminal sources now fingerprint as ` +

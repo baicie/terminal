@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "note": "The single authoritative requirement list. Generated Markdown lives beside this file and is derived from it — do not edit the generated table by hand. `implementationStatus` says what exists in the source; `verdict` says what has been observed on real machines. They are separate columns because conflating them is how IMPLEMENTED became read as ACCEPTED.",
+  "requirements": [
+    {
+      "id": "GUI_EVIDENCE_FRESHNESS",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "source-assertion + real run",
+      "evidenceRefs": [
+        "scripts/gui-e2e-verdict.mjs",
+        "scripts/gui-e2e-verdict.test.mjs",
+        "e2e/gui/fixtures/case-ledger.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "证据必须带上本次 invocation 的 runId/invocationId；上一轮遗留的文件被判 MISSING 而不是 PASS",
+      "blockers": []
+    },
+    {
+      "id": "GUI_CASE_ACCOUNTING",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "source-assertion + real run",
+      "evidenceRefs": [
+        "scripts/gui-e2e-verdict.mjs",
+        "e2e/gui/fixtures/case-ledger.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "每个 spec 声明 EXPECTED_CASES；wdio 报告或 case ledger 的记录必须对得上，skipped 不算执行过",
+      "blockers": []
+    },
+    {
+      "id": "GUI_PROCESS_EXIT_INTEGRITY",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "source-assertion",
+      "evidenceRefs": ["scripts/gui-e2e-verdict.mjs"],
+      "verdict": "PASS",
+      "summary": "信号/超时/spawn 失败一律 FAIL，与「测试失败」分开标注",
+      "blockers": []
+    },
+    {
+      "id": "GUI_RESTART_LIFECYCLE",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real run",
+      "evidenceRefs": [
+        "e2e/gui/specs/rc-task04-restore.e2e.mjs",
+        "e2e/gui/fixtures/app-restart.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "只有声明 ALLOWS_PROCESS_RESTART 且证据记录旧进程退出+新进程启动的 spec，才可能拿到 EXPECTED_TEARDOWN",
+      "blockers": []
+    },
+    {
+      "id": "DOM_RENDERER_READY",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit + real WebView probe",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-health.ts",
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-health.test.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "DomRenderer 缺 row/selection 容器时判为不可绘制并替换",
+      "blockers": []
+    },
+    {
+      "id": "WEBGL_HEALTHY_PATH",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-health.test.ts",
+        "packages/frontend/src/features/terminal/components/terminal-container/use-terminal-webgl.test.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "健康的 WebglRenderer 不再被当成坏掉换回 DOM；旧判据 _rowContainer 是 DomRenderer 专属字段",
+      "blockers": []
+    },
+    {
+      "id": "WEBGL_FAILURE_FALLBACK",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-lifecycle.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "初始化失败走 WEBGL_FAILED → FALLING_BACK → DOM_READY，不是静默降级",
+      "blockers": []
+    },
+    {
+      "id": "CONTEXT_LOSS_RECOVERY",
+      "priority": "P1",
+      "requiredFor": ["INTERNAL_RC"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-lifecycle.test.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "context loss 触发回退；陈旧 generation 的回调被忽略",
+      "blockers": []
+    },
+    {
+      "id": "RENDERER_OWNERSHIP",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-lifecycle.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "DISPOSED 无出边；每次 transition 携带 generation",
+      "blockers": []
+    },
+    {
+      "id": "RENDERER_RESOURCE_CLEANUP",
+      "priority": "P1",
+      "requiredFor": ["INTERNAL_RC"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit",
+      "evidenceRefs": [
+        "packages/frontend/src/features/terminal/components/terminal-container/renderer-health.ts"
+      ],
+      "verdict": "PASS",
+      "summary": "dispose 后检查形状；已销毁的 terminal 不写 renderer",
+      "blockers": []
+    },
+    {
+      "id": "WINDOWS_SESSION_DISCOVERY",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit + real run pending",
+      "evidenceRefs": ["e2e/gui/fixtures/windows-process.mjs"],
+      "verdict": "PASS",
+      "summary": "Windows 用 Win32_Process 找会话进程；此前被误记为「平台不支持」",
+      "blockers": []
+    },
+    {
+      "id": "WINDOWS_GUI_SSH_MATRIX",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real run pending",
+      "evidenceRefs": ["e2e/gui/specs/rc-task23-reconnect-scenarios.e2e.mjs"],
+      "verdict": "NOT_RUN",
+      "summary": "W05–W08 断连/重连/耗尽/取消在 Windows 上要真跑一次",
+      "blockers": ["needs a windows-latest run of the current commit"]
+    },
+    {
+      "id": "NEW_PROCESS_BOOTSTRAPPED",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real binary",
+      "evidenceRefs": [
+        "e2e/gui/fixtures/app-restart.mjs",
+        "src-tauri/src/lib.rs"
+      ],
+      "verdict": "PASS",
+      "summary": "等的是恢复之后才写的那行日志，不是「进程还活着」",
+      "blockers": []
+    },
+    {
+      "id": "POST_RESTORE_SSH",
+      "priority": "P0",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "MISSING",
+      "evidenceLevel": "none",
+      "evidenceRefs": [],
+      "verdict": "NOT_RUN",
+      "summary": "重启后没有新的 WebDriver session，所以「恢复后还能连」没有被 GUI 证明",
+      "blockers": ["needs two-phase runner: close session A, restart, open session B"]
+    },
+    {
+      "id": "MID_LADDER_POLICY_UPDATE",
+      "priority": "P1",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit + GUI case pending",
+      "evidenceRefs": [
+        "e2e/gui/specs/rc-task23-reconnect-scenarios.e2e.mjs",
+        "packages/frontend/src/features/terminal/services/terminal-session-reconnect-mid-ladder-policy.test.ts"
+      ],
+      "verdict": "NOT_RUN",
+      "summary": "case E 已写；本机因停 daemon 后未进入 reconnecting 而没跑到，等 CI",
+      "blockers": ["needs a run where the ladder starts after the listener is gone"]
+    },
+    {
+      "id": "RUNTIME_PREFLIGHT_WIRED",
+      "priority": "P1",
+      "requiredFor": ["INTERNAL_RC", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "source-assertion",
+      "evidenceRefs": ["scripts/run-gui-e2e.mjs", "scripts/build-preflight.mjs"],
+      "verdict": "PASS",
+      "summary": "preflightProfile 此前零调用方；现在在应用启动前执行，失败即退出",
+      "blockers": []
+    },
+    {
+      "id": "EVIDENCE_CURRENT_SOURCE_GATE",
+      "priority": "P0",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "gate",
+      "evidenceRefs": ["scripts/check-verification-evidence.mjs"],
+      "verdict": "FAIL",
+      "summary": "qualification 模式报 7 项 STALE：六份证据来自 cf2a306a，当前源码是 ec4ef730",
+      "blockers": [
+        "re-collect the six evidence files on the frozen commit (TASK 41.4)"
+      ]
+    },
+    {
+      "id": "GUI_SOAK_30MIN",
+      "priority": "P1",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "none",
+      "evidenceRefs": [".github/workflows/gui-soak.yml"],
+      "verdict": "NOT_RUN",
+      "summary": "workflow 存在但从未运行过；且里面有两个失效参数（已修）",
+      "blockers": ["dispatch the workflow for 30 min on macOS and Linux"]
+    },
+    {
+      "id": "GUI_SOAK_2H",
+      "priority": "P2",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "none",
+      "evidenceRefs": [".github/workflows/gui-soak.yml"],
+      "verdict": "NOT_RUN",
+      "summary": "同上，120 分钟档",
+      "blockers": ["dispatch after the 30 min run"]
+    },
+    {
+      "id": "GUI_SOAK_8H",
+      "priority": "P2",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "none",
+      "evidenceRefs": [".github/workflows/gui-soak.yml"],
+      "verdict": "NOT_RUN",
+      "summary": "同上，480 分钟档",
+      "blockers": ["dispatch after the 2 h run"]
+    },
+    {
+      "id": "PRODUCTION_ARTIFACT_PROBES_ABSENT",
+      "priority": "P0",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "gate",
+      "evidenceRefs": ["scripts/check-gui-e2e-isolation.mjs"],
+      "verdict": "PASS",
+      "summary": "生产 bundle 不含 gui-e2e probe 与 smoke 入口",
+      "blockers": []
+    },
+    {
+      "id": "WINDOWS_INSTALL_UPGRADE",
+      "priority": "P0",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "gate + isolated run",
+      "evidenceRefs": ["scripts/verify-install/upgrade-e2e.mjs"],
+      "verdict": "NOT_RUN",
+      "summary": "共享 runner 上按设计拒绝；需要一次性 Windows 账户或 VM",
+      "blockers": ["no disposable Windows profile in this environment"]
+    },
+    {
+      "id": "SIGNED_RELEASE",
+      "priority": "P0",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "BLOCKED_EXTERNAL",
+      "evidenceLevel": "none",
+      "evidenceRefs": [],
+      "verdict": "NOT_RUN",
+      "summary": "Apple notarization / Windows Authenticode / updater pubkey",
+      "blockers": ["external signing identity"]
+    },
+    {
+      "id": "MANUAL_KEYBOARD_ACCEPTANCE",
+      "priority": "P0",
+      "requiredFor": ["CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "N/A",
+      "evidenceLevel": "none",
+      "evidenceRefs": [],
+      "verdict": "NOT_RUN",
+      "summary": "物理键盘重叠、中文 IME、dead key 只能真人键入",
+      "blockers": ["requires a person at the keyboard"]
+    },
+    {
+      "id": "MANUAL_7DAY_ACCEPTANCE",
+      "priority": "P0",
+      "requiredFor": ["CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "N/A",
+      "evidenceLevel": "none",
+      "evidenceRefs": [],
+      "verdict": "NOT_RUN",
+      "summary": "七天真实日用",
+      "blockers": ["requires seven days of real use"]
+    }
+  ]
+}
