@@ -205,6 +205,18 @@ async function restoreNewestBackupThroughGui() {
       `the restore panel listed no backups: ${JSON.stringify(observed)}`,
     )
   }
+  /*
+   * The backup operation shows a Sonner toast at bottom-right. On macOS CI it was still
+   * visible here and covered the restore action, so the hit-test correctly refused the
+   * click. Wait for the transient notification to leave; do not click through it.
+   */
+  await browser.waitUntil(
+    async () =>
+      browser.execute(
+        () => document.querySelector('[data-sonner-toast]') === null,
+      ),
+    { timeout: 20_000, interval: 250, timeoutMsg: 'the backup toast never cleared' },
+  )
   await clickControl(browser, '[data-testid="restore-entry-action"]')
   const confirmShown = await browser
     .waitUntil(
