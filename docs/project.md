@@ -1873,4 +1873,19 @@ const response = await teamApi.listTeams()
 
 ---
 
-_文档更新时间: 2026-10-29 (Phase 6.105 完成：debug 与 release 两个产物的六份实机证据全部按当前源码重采，release 10-case 认证矩阵 10/10，evidence gate 与 `pnpm verify` 全绿；剩余为必须人在场的人工验收项)_
+### Phase V - Final Qualification 🟡 本机自动化收口完成
+
+- PR #214 已 squash 合并为 `2feec5f7`；最新 main 基线 19/19 required checks 全绿。
+- 恢复链路拆为 runner 管理的 Stage A/Stage B；本机 macOS 新进程 GUI、Snippet、
+  reconnect policy、fixture identity key 与真实 SSH 命令全部 PASS。
+- 删除 `EXPECTED_TEARDOWN`；非零退出不再有宽恕路径。
+- Renderer 引入独立 health state 与有界初始化；两 Host SFTP 隔离和 DDQ12
+  flood 期间 split/resize/ratio 均在本机真实 PASS。
+- GUI soak 改为 deadline-driven、Windows 可运行；30m 与 2h 三平台全部 PASS。
+- 六份正式证据已在 fingerprint `044155f1…` 上重采，qualification 门禁 6/6 PASS。
+- 剩余：8h soak（需自托管长时 runner）、Windows NSIS A→B、签名、reset-to-default
+  真机点击与两项人工验收。
+
+---
+
+_文档更新时间: 2026-12-03 (Phase V 最终资格：三平台两阶段恢复、Renderer、两 Host SFTP、DDQ12、30m/2h soak 与当前源码证据均 PASS；8h、Windows 安装升级、签名和人工验收仍为外部/未运行项)_

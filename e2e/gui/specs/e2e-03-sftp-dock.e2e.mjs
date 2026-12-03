@@ -2142,8 +2142,11 @@ function readDockBinding() {
               'upload and download go through the OS file picker, which WebDriver ' +
               'cannot drive in these WebViews; the transfer queue and a 24 MiB real ' +
               'upload are covered by sftp-transfer-queue.test.ts and ' +
-              'scripts/verify-install/sftp-staged-upload-e2e.mjs instead',
+              'scripts/verify-install/sftp-staged-upload-e2e.mjs; real two-host bytes are ' +
+              'covered by e2e-06 and e2e-10 with a substituted path source',
             covers: 2,
+            classification: 'HARNESS_UNSUPPORTED',
+            coveredBy: ['e2e-06-sftp-real-bytes', 'e2e-10-sftp-two-host-isolation'],
           },
         ],
       },

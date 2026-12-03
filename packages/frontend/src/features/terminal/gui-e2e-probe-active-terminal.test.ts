@@ -24,7 +24,9 @@ function entry(element?: Element): SelectableTerminal {
 }
 
 /** Append a `.xterm` node under an optional hiding class. */
-function mount({ hiddenBy = null }: { hiddenBy?: string | null } = {}): Element {
+function mount({
+  hiddenBy = null,
+}: { hiddenBy?: string | null } = {}): Element {
   const wrapper = document.createElement('div')
   if (hiddenBy !== null) wrapper.className = hiddenBy
   const node = document.createElement('div')
@@ -114,6 +116,7 @@ describe('observeRenderer reports what xterm knows, not what the DOM shows', () 
     expect(observation.supported).toBe(true)
     expect(observation.hasRenderer).toBe(true)
     expect(observation.rendererType).toBe('DomRenderer')
+    expect(observation.state).toBe('unsupported')
   })
 
   it('reports a terminal with no renderer', () => {
@@ -124,6 +127,7 @@ describe('observeRenderer reports what xterm knows, not what the DOM shows', () 
     expect(observation.supported).toBe(true)
     expect(observation.hasRenderer).toBe(false)
     expect(observation.rendererType).toBeNull()
+    expect(observation.state).toBe('initializing')
   })
 
   it('reports unsupported rather than throwing when the fields move', () => {

@@ -1,0 +1,11 @@
+# The release fingerprint hashes source bytes. A Windows checkout that rewrites tracked
+# files with CRLF during the build makes the same commit fingerprint differently before
+# and after `cargo build`, which the build contract correctly rejects.
+* text=auto
+*.rs text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.json text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.mjs text eol=lf

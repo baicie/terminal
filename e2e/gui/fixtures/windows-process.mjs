@@ -53,6 +53,8 @@ export function processListScript() {
     '    pid = $_.ProcessId',
     '    ppid = $_.ParentProcessId',
     '    name = $_.Name',
+    '    executable = $_.ExecutablePath',
+    '    startTime = $_.CreationDate',
     '    command = $_.CommandLine',
     '  }',
     '} | ConvertTo-Json -Compress',
@@ -84,6 +86,11 @@ export function parseProcessList(stdout) {
       pid,
       ppid: Number.isInteger(ppid) ? ppid : 0,
       name: typeof entry.name === 'string' ? entry.name : '',
+      executable: typeof entry.executable === 'string' ? entry.executable : '',
+      startTime:
+        entry.startTime === null || entry.startTime === undefined
+          ? null
+          : String(entry.startTime),
       command: typeof entry.command === 'string' ? entry.command : '',
     })
   }

@@ -1,34 +1,18 @@
-name: GUI soak (long running)
+name: GUI soak (deadline driven)
 
-# RC TASK 19.1 — the soak modes that are too long for a pull request.
+# Long-running stability evidence. The workload starts after the build and app launch, and
+# stops at a wall-clock deadline; build time is not counted. `run-gui-soak.mjs` reads the
+# evidence's own `workloadDurationMs` and refuses a run that ended early.
 #
-# ## Why this is a separate workflow
-#
-# `ddq08-phased-soak.e2e.mjs` already runs on every PR with light round counts, and it
-# samples RSS and file descriptors per phase. What it cannot do in a PR is run for
-# **thirty minutes**, and the question the task book asks — "does anything grow over a
-# long session" — is a question about time, not about rounds.
-#
-# So this workflow scales the existing phase counts until a wall-clock duration is
-# reached, rather than adding a second soak implementation. `DDQ08_ROUNDS` is the knob
-# the spec already has; this file computes what to set it to.
-#
-# ## What it proves and what it does not
-#
-# It proves the app survives the configured duration with its resources bounded. It does
-# **not** replace the seven-day human trial: an automated soak exercising the same five
-# surfaces cannot find a defect only a person's workflow reaches.
-#
-# ## Trigger
-#
-# Manual only. A scheduled long soak would compete for runners with the acceptance
-# matrix, and its result would be read as a gate it is not.
+# Hosted runners have a six-hour job ceiling. The 8-hour option is therefore only accepted
+# on a self-hosted runner; requesting it on a hosted runner fails immediately with the
+# environment requirement instead of being silently killed by the platform.
 
 on:
   workflow_dispatch:
     inputs:
       duration_minutes:
-        description: 'How long the soak runs'
+        description: 'Workload duration'
         required: true
         default: '30'
         type: choice
@@ -37,31 +21,49 @@ on:
           - '120'
           - '480'
       platform:
-        description: 'Runner to soak on'
+        description: 'Runner'
         required: true
         default: macos-latest
         type: choice
         options:
           - macos-latest
           - ubuntu-latest
+          - windows-latest
+          - self-hosted
+
+permissions:
+  contents: read
 
 concurrency:
-  # One soak at a time. Two on the same machine would each be measuring the other's
-  # load, and the resource numbers would describe neither run.
   group: gui-soak-${{ inputs.platform }}
   cancel-in-progress: false
 
 jobs:
   soak:
     name: soak (${{ inputs.duration_minutes }} min, ${{ inputs.platform }})
-    # The longest option is eight hours; the job limit has to be above it or the run is
-    # killed by the runner with no evidence at all.
-    timeout-minutes: 540
     runs-on: ${{ inputs.platform }}
+    timeout-minutes: 540
     steps:
       - uses: actions/checkout@v4
 
+      - name: Refuse an 8-hour run on a hosted runner
+        if: inputs.duration_minutes == '480' && inputs.platform != 'self-hosted'
+        run: |
+          echo "::error::8-hour soak needs a self-hosted runner; GitHub-hosted jobs are capped at six hours"
+          exit 1
+
+      - name: Install Linux WebKit dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential curl file libayatana-appindicator3-dev libssl-dev \
+            libudev-dev libwebkit2gtk-4.1-dev librsvg2-dev patchelf libxdo-dev xvfb
+
       - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+          run_install: false
 
       - uses: actions/setup-node@v4
         with:
@@ -77,77 +79,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Derive the round count from the requested duration
-        id: plan
-        # ## Why rounds are derived and not fixed
-        #
-        # A "30 minute" soak that sets 200 rounds finishes in four minutes on a fast
-        # runner and in forty on a slow one — neither is the duration that was asked for.
-        # The spec's own per-phase timings are the calibration: a PR-scale run takes about
-        # a minute, so minutes × PR-scale gives a round count in the right ballpark.
-        #
-        # The value is deliberately coarse. The workflow asserts the **elapsed wall clock**
-        # at the end and fails if the run finished far short of the target, which is what
-        # catches a calibration that was wrong rather than trusting the arithmetic here.
-        run: |
-          minutes='${{ inputs.duration_minutes }}'
-          rounds=$(( minutes * 8 ))
-          echo "rounds=${rounds}" >> "$GITHUB_OUTPUT"
-          echo "calibrated ${rounds} rounds for ${minutes} minutes"
-
       - name: Build the GUI E2E binary
         run: pnpm build:tauri --mode gui-e2e --profile release
 
-      - name: Run the soak
-        env:
-          DDQ08_ROUNDS: ${{ steps.plan.outputs.rounds }}
-          SOAK_TARGET_MINUTES: ${{ inputs.duration_minutes }}
-        # ## `--mode gui-e2e` was never a flag
-        #
-        # `run-gui-e2e.mjs` has no `--mode`; it builds with `--features gui-e2e` itself and
-        # takes `--spec`, `--no-build`, `--one-run` and `--no-ssh-fixture`. The argument was
-        # ignored, so it did nothing — but it reads like the thing that selects the build,
-        # and a future reader would trust it. Removed rather than left as decoration.
-        #
-        # ## No `PIPESTATUS`
-        #
-        # The step runs under whatever shell the runner defaults to; `PIPESTATUS` is bash
-        # and `pipefail` is bash. The exit status is taken from the run log's own verdict
-        # line instead, which the runner writes on both paths, and the wall clock is
-        # measured around the command rather than around the pipe.
-        run: |
-          started=$(date +%s)
-          set +e
-          node scripts/run-gui-e2e.mjs --spec ./specs/ddq08-phased-soak.e2e.mjs > soak.log 2>&1
-          status=$?
-          set -e
-          ended=$(date +%s)
-          tail -40 soak.log
-          elapsed=$(( (ended - started) / 60 ))
-          echo "elapsed_minutes=${elapsed}" >> "$GITHUB_ENV"
-          echo "soak exit ${status} after ${elapsed} minute(s)"
-          exit "${status}"
+      - name: Run the deadline-driven workload
+        if: runner.os != 'Linux'
+        run: node scripts/run-gui-soak.mjs --minutes ${{ inputs.duration_minutes }}
 
-      - name: Refuse a run that did not last the requested time
-        # A soak that ended early measured less than it claims. Failing here keeps the
-        # result honest and names the reason: the calibration was wrong, not the product.
-        run: |
-          target='${{ inputs.duration_minutes }}'
-          # 20% slack: the last round can be long, and a run that stops at 24 of 30
-          # minutes still exercised six times what a PR run does.
-          floor=$(( target * 80 / 100 ))
-          if [ "${elapsed_minutes}" -lt "${floor}" ]; then
-            echo "::error::the soak ran ${elapsed_minutes} minute(s) of a requested ${target}; the round calibration is wrong"
-            exit 1
-          fi
+      - name: Run the deadline-driven workload under Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum node scripts/run-gui-soak.mjs --minutes ${{ inputs.duration_minutes }}
 
-      - name: Upload the soak evidence
+      - name: Upload soak evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gui-soak-${{ inputs.duration_minutes }}min-${{ inputs.platform }}
+          name: gui-soak-${{ inputs.duration_minutes }}min-${{ inputs.platform }}-${{ github.run_id }}
           path: |
             e2e/gui/artifacts/ddq08-phased-soak/
             e2e/gui/artifacts/run-summary.json
-            soak.log
+            e2e/gui/artifacts/run-verdicts.json
+            e2e/gui/artifacts/soak-run.json
           retention-days: 30

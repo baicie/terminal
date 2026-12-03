@@ -37,9 +37,26 @@ import type { Terminal as XTerminal } from '@baicie/xterm'
 /** The renderer kinds this module can judge. */
 export type RendererKind = 'dom' | 'webgl' | 'unknown'
 
+/**
+ * How far the renderer has got, independent of what kind it is.
+ *
+ * `ready` says the surface can paint *now*. It is deliberately not derived from
+ * `repaired === false`: a renderer that was never attempted, or one whose context is
+ * still being attached, has not been repaired either.
+ */
+export type RendererHealthState =
+  | 'initializing'
+  | 'ready'
+  | 'context_lost'
+  | 'invalid'
+  | 'unsupported'
+  | 'disposed'
+
 /** What was observed about the installed renderer. */
 export interface RendererHealth {
   kind: RendererKind
+  /** The lifecycle fact, independent of `kind`. */
+  state: RendererHealthState
   /** Whether the renderer has the shape its kind requires. */
   drawable: boolean
   /** Human-readable reason, for the log line and for the E2E probe. */
@@ -82,11 +99,29 @@ export function installedRenderer(terminal: XTerminal | null): unknown {
 export function inspectRenderer(terminal: XTerminal | null): RendererHealth {
   const core = coreOf(terminal)
   if (core === null) {
-    return { kind: 'unknown', drawable: false, detail: 'the terminal has no _core' }
+    return {
+      kind: 'unknown',
+      state: 'invalid',
+      drawable: false,
+      detail: 'the terminal has no _core',
+    }
+  }
+  if (core._store?._isDisposed === true) {
+    return {
+      kind: 'unknown',
+      state: 'disposed',
+      drawable: false,
+      detail: 'the terminal is disposed',
+    }
   }
   const renderer = core._renderService?._renderer?.value ?? null
   if (renderer === null) {
-    return { kind: 'unknown', drawable: false, detail: 'no renderer is installed' }
+    return {
+      kind: 'unknown',
+      state: 'initializing',
+      drawable: false,
+      detail: 'no renderer is installed',
+    }
   }
 
   const shape = renderer as Record<string, unknown>
@@ -96,11 +131,15 @@ export function inspectRenderer(terminal: XTerminal | null): RendererHealth {
    * what makes a *half*-built DOM renderer detectable — the measured blank-screen shape
    * from TASK 22 had neither.
    */
-  if (shape._rowContainer !== undefined || shape._selectionContainer !== undefined) {
+  if (
+    shape._rowContainer !== undefined ||
+    shape._selectionContainer !== undefined
+  ) {
     const hasRows = shape._rowContainer !== undefined
     const hasSelection = shape._selectionContainer !== undefined
     return {
       kind: 'dom',
+      state: hasRows && hasSelection ? 'ready' : 'invalid',
       drawable: hasRows && hasSelection,
       detail: `dom renderer (rowContainer=${hasRows}, selectionContainer=${hasSelection})`,
     }
@@ -131,16 +170,35 @@ export function inspectRenderer(terminal: XTerminal | null): RendererHealth {
       canvas instanceof HTMLCanvasElement &&
       core.screenElement !== undefined &&
       core.screenElement !== null &&
-      canvas.parentElement !== null &&
       core.screenElement.contains(canvas)
+    const hasContext = gl !== undefined && gl !== null
     const contextAlive =
-      gl === undefined ||
-      (typeof (gl as WebGL2RenderingContext).isContextLost === 'function' &&
-        (gl as WebGL2RenderingContext).isContextLost() === false)
+      hasContext &&
+      typeof (gl as WebGL2RenderingContext).isContextLost === 'function' &&
+      (gl as WebGL2RenderingContext).isContextLost() === false
+    let state: RendererHealthState
+    if (!(canvas instanceof HTMLCanvasElement) || !attached) {
+      state = 'invalid'
+    } else if (!hasContext) {
+      /*
+       * `WebglRenderer` assigns `_gl` and attaches its canvas in the constructor before
+       * `setRenderer` publishes it, so the installed version cannot produce this shape.
+       * It can still be observed between activation steps, and calling it `ready` was the
+       * measured fail-open. Leave a bounded window to settle, then let the caller replace it.
+       */
+      state = 'initializing'
+    } else if (!contextAlive) {
+      state = 'context_lost'
+    } else {
+      state = 'ready'
+    }
     return {
       kind: 'webgl',
-      drawable: attached && contextAlive,
-      detail: `webgl renderer (canvasAttached=${attached}, contextAlive=${contextAlive})`,
+      state,
+      drawable: state === 'ready',
+      detail:
+        `webgl renderer (canvasAttached=${attached}, ` +
+        `contextPresent=${hasContext}, contextAlive=${contextAlive})`,
     }
   }
 
@@ -157,6 +215,7 @@ export function inspectRenderer(terminal: XTerminal | null): RendererHealth {
    */
   return {
     kind: 'unknown',
+    state: 'unsupported',
     drawable: false,
     detail: `renderer has neither DOM containers nor a canvas (${Object.keys(shape).slice(0, 6).join(', ')})`,
   }
@@ -168,18 +227,28 @@ export function inspectRenderer(terminal: XTerminal | null): RendererHealth {
  * Returns whether anything was replaced, so a caller can log or count it instead of
  * reporting an unconditional fallback as if it were normal.
  */
-export function repairRendererIfNeeded(terminal: XTerminal | null): {
+export function repairRendererIfNeeded(
+  terminal: XTerminal | null,
+  { allowInitializing = false }: { allowInitializing?: boolean } = {},
+): {
   repaired: boolean
   health: RendererHealth
 } {
   const core = coreOf(terminal)
   const health = inspectRenderer(terminal)
   if (core === null) return { repaired: false, health }
-  if (core._store?._isDisposed === true) return { repaired: false, health }
-  if (health.drawable) return { repaired: false, health }
+  if (health.state === 'disposed' || health.state === 'ready') {
+    return { repaired: false, health }
+  }
+  if (health.state === 'initializing' && !allowInitializing) {
+    return { repaired: false, health }
+  }
 
   const service = core._renderService
-  if (typeof service?.setRenderer !== 'function' || typeof core._createRenderer !== 'function') {
+  if (
+    typeof service?.setRenderer !== 'function' ||
+    typeof core._createRenderer !== 'function'
+  ) {
     return { repaired: false, health }
   }
   service.setRenderer(core._createRenderer())
@@ -189,4 +258,32 @@ export function repairRendererIfNeeded(terminal: XTerminal | null): {
 /** Whether the terminal itself has been disposed; renderer work must stop there. */
 export function isTerminalDisposed(terminal: XTerminal | null): boolean {
   return coreOf(terminal)?._store?._isDisposed === true
+}
+
+/**
+ * Give a renderer a bounded chance to leave `initializing`.
+ *
+ * `WebglAddon` publishes a complete renderer synchronously, but this check also runs
+ * around activation and tab switches where a surface can be between states. A short,
+ * fixed budget separates a real initialization window from a renderer that will never
+ * paint; after the deadline the caller repairs it.
+ */
+export async function waitForRendererToSettle(
+  terminal: XTerminal | null,
+  {
+    timeoutMs = 1_000,
+    intervalMs = 50,
+  }: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<RendererHealth> {
+  const deadline = Date.now() + timeoutMs
+  let health = inspectRenderer(terminal)
+  while (
+    health.state === 'initializing' &&
+    !isTerminalDisposed(terminal) &&
+    Date.now() < deadline
+  ) {
+    await new Promise(resolve => setTimeout(resolve, intervalMs))
+    health = inspectRenderer(terminal)
+  }
+  return health
 }

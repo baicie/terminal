@@ -104,9 +104,17 @@ export interface RendererObservation {
    * at rather than each guessing.
    */
   canvasAttached?: boolean | null
+  contextPresent?: boolean | null
   contextAlive?: boolean | null
   rowContainer?: boolean | null
   selectionContainer?: boolean | null
+  state?:
+    | 'initializing'
+    | 'ready'
+    | 'context_lost'
+    | 'invalid'
+    | 'unsupported'
+    | 'disposed'
   reason?: string
 }
 
@@ -135,22 +143,54 @@ export function observeRenderer(terminal: object): RendererObservation {
     if (service === undefined || service === null) {
       return { supported: false, reason: 'no _renderService on the terminal' }
     }
-    const renderer = (service._renderer?.value ?? null) as Record<string, unknown> | null
+    const renderer = (service._renderer?.value ?? null) as Record<
+      string,
+      unknown
+    > | null
     const shape = renderer ?? {}
     const canvas = shape._canvas
     const gl = shape._gl as WebGL2RenderingContext | undefined
     const screen = current._core?.screenElement ?? null
     const canvasAttached =
-      canvas instanceof HTMLCanvasElement && screen !== null && screen.contains(canvas)
+      canvas instanceof HTMLCanvasElement &&
+      screen !== null &&
+      screen.contains(canvas)
+    const contextPresent = gl !== undefined && gl !== null
+    const rowContainer = shape._rowContainer !== undefined
+    const selectionContainer = shape._selectionContainer !== undefined
+    const contextAlive =
+      contextPresent && typeof gl?.isContextLost === 'function'
+        ? gl.isContextLost() === false
+        : null
+    let state: NonNullable<RendererObservation['state']>
+    if (renderer === null) state = 'initializing'
+    else if (rowContainer || selectionContainer) {
+      state = rowContainer && selectionContainer ? 'ready' : 'invalid'
+    } else if (canvas instanceof HTMLCanvasElement || contextPresent) {
+      state = !canvasAttached
+        ? 'invalid'
+        : !contextPresent
+          ? 'initializing'
+          : !contextAlive
+            ? 'context_lost'
+            : 'ready'
+    } else {
+      state = 'unsupported'
+    }
     return {
       supported: true,
-      hasRenderer: typeof service.hasRenderer === 'function' ? service.hasRenderer() : null,
-      rendererType: (renderer?.constructor as { name?: string } | undefined)?.name ?? null,
-      rowContainer: shape._rowContainer !== undefined,
-      selectionContainer: shape._selectionContainer !== undefined,
+      hasRenderer:
+        typeof service.hasRenderer === 'function'
+          ? service.hasRenderer()
+          : null,
+      rendererType:
+        (renderer?.constructor as { name?: string } | undefined)?.name ?? null,
+      rowContainer,
+      selectionContainer,
       canvasAttached,
-      contextAlive:
-        typeof gl?.isContextLost === 'function' ? gl.isContextLost() === false : null,
+      contextPresent,
+      contextAlive,
+      state,
     }
   } catch (error) {
     return { supported: false, reason: String(error) }

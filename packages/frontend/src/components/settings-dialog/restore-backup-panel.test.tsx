@@ -88,7 +88,10 @@ describe('RC TASK 04 — a backup can be restored from the GUI', () => {
     expect(confirm.textContent).toContain('12 table(s), 340 row(s)')
 
     // Nothing has been applied yet: selecting a backup must not touch the data.
-    expect(mocks.invoke).not.toHaveBeenCalledWith('user_backup_restore', expect.anything())
+    expect(mocks.invoke).not.toHaveBeenCalledWith(
+      'user_backup_restore',
+      expect.anything(),
+    )
 
     fireEvent.click(screen.getByTestId('restore-confirm-apply'))
 
@@ -108,13 +111,19 @@ describe('RC TASK 04 — a backup can be restored from the GUI', () => {
      * is worse. The action is disabled and the reason is rendered.
      */
     mocks.invoke.mockResolvedValue([
-      { ...goodEntry, problem: 'the backup’s database does not match its manifest: recorded aa, on disk bb' },
+      {
+        ...goodEntry,
+        problem:
+          'the backup’s database does not match its manifest: recorded aa, on disk bb',
+      },
     ])
     render(<RestoreBackupPanel />)
 
     const entry = await screen.findByTestId('restore-entry')
     expect(entry.textContent).toContain('does not match its manifest')
-    const action = screen.getByTestId('restore-entry-action') as HTMLButtonElement
+    const action = screen.getByTestId(
+      'restore-entry-action',
+    ) as HTMLButtonElement
     expect(action.disabled).toBe(true)
   })
 
@@ -214,5 +223,27 @@ describe('RC TASK 04 — a backup can be restored from the GUI', () => {
 
     expect(await screen.findByTestId('restore-error')).toBeTruthy()
     expect(mocks.forget).not.toHaveBeenCalled()
+  })
+
+  it('drops a closed-pool handle when a restore fails after quiesce', async () => {
+    /*
+     * Closing the pool is irreversible for this process. A failure after that point did
+     * not swap the file, but it did leave every cached handle pointing at a closed pool;
+     * keeping it would turn the original restore error into a broken app.
+     */
+    mocks.invoke.mockImplementation(async command => {
+      if (command === 'user_backup_list') return [goodEntry]
+      if (command === 'user_backup_inspect') return preview
+      if (command === 'database_pool_is_closed') return true
+      throw 'the staged database failed its integrity check'
+    })
+    render(<RestoreBackupPanel />)
+
+    fireEvent.click(await screen.findByTestId('restore-entry-action'))
+    fireEvent.click(await screen.findByTestId('restore-confirm-apply'))
+
+    expect(await screen.findByTestId('restore-error')).toBeTruthy()
+    expect(mocks.invoke).toHaveBeenCalledWith('database_pool_is_closed')
+    expect(mocks.forget).toHaveBeenCalledTimes(1)
   })
 })

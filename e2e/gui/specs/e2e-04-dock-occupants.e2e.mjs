@@ -586,6 +586,7 @@ describe('Context Dock occupants — real WebView', () => {
     const GAPS = [
       {
         id: 'real-model-answer',
+        classification: 'EXTERNAL_ENVIRONMENT',
         reason: 'no OpenAI-compatible endpoint in this environment',
         needs: 'a model endpoint (BLOCKED_EXTERNAL; the suite must not consume a paid key)',
       },
@@ -604,6 +605,7 @@ describe('Context Dock occupants — real WebView', () => {
          * explicitly rather than saying "covered elsewhere".
          */
         id: 'snippet-draft-capture',
+        classification: 'COVERED_ELSEWHERE',
         reason: 'driven end to end by e2e-05, not by this spec',
         needs: 'nothing — see e2e-05/snippet-draft-save and its PASS verdict',
         coveredBy: 'e2e-05',

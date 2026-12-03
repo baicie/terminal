@@ -1,6 +1,143 @@
 {
   "schemaVersion": 1,
   "note": "The single authoritative requirement list. Generated Markdown lives beside this file and is derived from it — do not edit the generated table by hand. `implementationStatus` says what exists in the source; `verdict` says what has been observed on real machines. They are separate columns because conflating them is how IMPLEMENTED became read as ACCEPTED.",
+  "evidenceRuns": [
+    {
+      "runId": "46860125174",
+      "headSha": "58958c9a3458e62f65c86d250c1b1160b25d0ec8",
+      "platforms": {
+        "macOS": { "jobId": "143386987341", "pass": 12, "partial": 8, "fail": 0 },
+        "Windows": { "jobId": "143386988044", "pass": 12, "partial": 8, "fail": 0 },
+        "Linux": { "jobId": "143386988087", "pass": 12, "partial": 8, "fail": 0 }
+      }
+    },
+    {
+      "runId": "46970828282",
+      "headSha": "2f406b51",
+      "platforms": {
+        "macOS": { "pass": 15, "partial": 7, "fail": 0 },
+        "Windows": { "pass": 15, "partial": 7, "fail": 0 },
+        "Linux": { "pass": 15, "partial": 7, "fail": 0 }
+      }
+    },
+    {
+      "runId": "46948348875",
+      "headSha": "316891da",
+      "soakMinutes": 30,
+      "platforms": ["macOS"],
+      "effectiveWorkloadMs": 1800796,
+      "cycles": 447,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46948361532",
+      "headSha": "316891da",
+      "soakMinutes": 30,
+      "platforms": ["Linux"],
+      "effectiveWorkloadMs": 1800396,
+      "cycles": 511,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46948372250",
+      "headSha": "316891da",
+      "soakMinutes": 30,
+      "platforms": ["Windows"],
+      "effectiveWorkloadMs": 1800325,
+      "cycles": 343,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46958699394",
+      "headSha": "8b21b374",
+      "soakMinutes": 120,
+      "platforms": ["macOS"],
+      "effectiveWorkloadMs": 7200067,
+      "cycles": 1798,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46958706936",
+      "headSha": "8b21b374",
+      "soakMinutes": 120,
+      "platforms": ["Linux"],
+      "effectiveWorkloadMs": 7200489,
+      "cycles": 1956,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46958715286",
+      "headSha": "8b21b374",
+      "soakMinutes": 120,
+      "platforms": ["Windows"],
+      "effectiveWorkloadMs": 7200396,
+      "cycles": 1538,
+      "verdict": "PASS"
+    },
+    {
+      "runId": "46965578393",
+      "headSha": "e7db880a",
+      "evidenceFingerprint": "044155f10f9255962c55e967683ccad6afbcced823eac75041fc47b6178de72d",
+      "verdict": "PASS"
+    }
+  ],
+  "migrationAudit": [
+    {
+      "oldRequirement": "required CI checks PASS",
+      "current": "REQUIRED_CHECKS_AND_GUI_VERDICTS",
+      "disposition": "retained-and-broadened"
+    },
+    {
+      "oldRequirement": "three-platform real GUI E2E has no actual failures",
+      "current": "REQUIRED_CHECKS_AND_GUI_VERDICTS",
+      "disposition": "retained; PARTIAL is classified by GUI_GAP_CLASSIFICATION"
+    },
+    {
+      "oldRequirement": "three-platform formal evidence matrix PASS",
+      "current": "EVIDENCE_CURRENT_SOURCE_GATE",
+      "disposition": "retained"
+    },
+    {
+      "oldRequirement": "six evidence files match current fingerprint",
+      "current": "EVIDENCE_CURRENT_SOURCE_GATE",
+      "disposition": "retained"
+    },
+    {
+      "oldRequirement": "Windows install upgrade really passes",
+      "current": "WINDOWS_INSTALL_UPGRADE",
+      "disposition": "retained"
+    },
+    {
+      "oldRequirement": "user data restore really passes",
+      "current": "RESTORE_FROM_USER_BACKUP, POST_RESTORE_SSH",
+      "disposition": "split into restore data/GUI and post-restore SSH"
+    },
+    {
+      "oldRequirement": "reconnect settings really pass",
+      "current": "MID_LADDER_POLICY_UPDATE, WINDOWS_GUI_SSH_MATRIX",
+      "disposition": "split into policy semantics and real session matrix"
+    },
+    {
+      "oldRequirement": "production artifact contains no test surface",
+      "current": "PRODUCTION_ARTIFACT_PROBES_ABSENT",
+      "disposition": "retained"
+    },
+    {
+      "oldRequirement": "no unresolved P0 defect",
+      "current": "P0_P1_BLOCKER_POLICY",
+      "disposition": "retained as an admission rule"
+    },
+    {
+      "oldRequirement": "P1 resolved or explicitly waived",
+      "current": "P0_P1_BLOCKER_POLICY, RESET_TO_DEFAULT",
+      "disposition": "retained; existing unverified P1 remains NOT_RUN"
+    },
+    {
+      "oldRequirement": "installer version/hash/identity agree",
+      "current": "INSTALLER_IDENTITY_CONSISTENCY",
+      "disposition": "retained"
+    }
+  ],
   "requirements": [
     {
       "id": "GUI_EVIDENCE_FRESHNESS",
@@ -49,11 +186,12 @@
       "implementationStatus": "DONE",
       "evidenceLevel": "real run",
       "evidenceRefs": [
-        "e2e/gui/specs/rc-task04-restore.e2e.mjs",
-        "e2e/gui/fixtures/app-restart.mjs"
+        "e2e/gui/specs/rc-task04-restore-stage-a.e2e.mjs",
+        "e2e/gui/specs/rc-task04-restore-stage-b.e2e.mjs",
+        "e2e/gui/fixtures/app-process.mjs"
       ],
       "verdict": "PASS",
-      "summary": "只有声明 ALLOWS_PROCESS_RESTART 且证据记录旧进程退出+新进程启动的 spec，才可能拿到 EXPECTED_TEARDOWN",
+      "summary": "恢复拆成 runner 管理的 Stage A/B；旧 teardown 例外已删除，非零退出一律 FAIL",
       "blockers": []
     },
     {
@@ -81,7 +219,7 @@
         "packages/frontend/src/features/terminal/components/terminal-container/use-terminal-webgl.test.ts"
       ],
       "verdict": "PASS",
-      "summary": "健康的 WebglRenderer 不再被当成坏掉换回 DOM；旧判据 _rowContainer 是 DomRenderer 专属字段",
+      "summary": "只有 canvas 附着、context 存在且 isContextLost()=false 才是 READY；gl 缺失进入有界 INITIALIZING 后回退",
       "blockers": []
     },
     {
@@ -141,10 +279,13 @@
       "priority": "P0",
       "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "unit + real run pending",
-      "evidenceRefs": ["e2e/gui/fixtures/windows-process.mjs"],
+      "evidenceLevel": "unit + real run",
+      "evidenceRefs": [
+        "e2e/gui/fixtures/windows-process.mjs",
+        "e2e/gui/artifacts/run-verdicts.json"
+      ],
       "verdict": "PASS",
-      "summary": "Windows 用 Win32_Process 找会话进程；此前被误记为「平台不支持」",
+      "summary": "Windows 用 Win32_Process 找会话进程；run 46860125174 的 Windows GUI job 已真实通过",
       "blockers": []
     },
     {
@@ -152,11 +293,11 @@
       "priority": "P0",
       "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "real run pending",
+      "evidenceLevel": "real run",
       "evidenceRefs": ["e2e/gui/specs/rc-task23-reconnect-scenarios.e2e.mjs"],
-      "verdict": "NOT_RUN",
-      "summary": "W05–W08 断连/重连/耗尽/取消在 Windows 上要真跑一次",
-      "blockers": ["needs a windows-latest run of the current commit"]
+      "verdict": "PASS",
+      "summary": "run 46860125174：Windows 的 rc-task23 五个 case 全 PASS（macOS/Linux 同）",
+      "blockers": []
     },
     {
       "id": "NEW_PROCESS_BOOTSTRAPPED",
@@ -165,47 +306,55 @@
       "implementationStatus": "DONE",
       "evidenceLevel": "real binary",
       "evidenceRefs": [
-        "e2e/gui/fixtures/app-restart.mjs",
+        "e2e/gui/specs/rc-task04-restore-stage-a.e2e.mjs",
+        "e2e/gui/specs/rc-task04-restore-stage-b.e2e.mjs",
         "src-tauri/src/lib.rs"
       ],
       "verdict": "PASS",
-      "summary": "等的是恢复之后才写的那行日志，不是「进程还活着」",
+      "summary": "Stage A 正常退出由 runner 验证；Stage B 是新进程、新 WebDriver session，合同绑定 runId/profile/binary/source",
       "blockers": []
     },
     {
       "id": "POST_RESTORE_SSH",
       "priority": "P0",
       "requiredFor": ["CORE_DAILY_DRIVER"],
-      "implementationStatus": "MISSING",
-      "evidenceLevel": "none",
-      "evidenceRefs": [],
-      "verdict": "NOT_RUN",
-      "summary": "重启后没有新的 WebDriver session，所以「恢复后还能连」没有被 GUI 证明",
-      "blockers": ["needs two-phase runner: close session A, restart, open session B"]
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real GUI + real SSH",
+      "evidenceRefs": [
+        "e2e/gui/specs/rc-task04-restore-stage-b.e2e.mjs",
+        "e2e/gui/artifacts/rc-task04-restore/rc-task04-restore.json"
+      ],
+      "verdict": "PASS",
+      "summary": "run 46970828282：macOS/Windows/Linux 三平台 Stage A/B PASS，Stage B 新 session 显示恢复数据并连真实 SSH",
+      "blockers": []
     },
     {
       "id": "MID_LADDER_POLICY_UPDATE",
       "priority": "P1",
       "requiredFor": ["CORE_DAILY_DRIVER"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "unit + GUI case pending",
+      "evidenceLevel": "unit + real GUI",
       "evidenceRefs": [
         "e2e/gui/specs/rc-task23-reconnect-scenarios.e2e.mjs",
         "packages/frontend/src/features/terminal/services/terminal-session-reconnect-mid-ladder-policy.test.ts"
       ],
-      "verdict": "NOT_RUN",
-      "summary": "case E 已写；本机因停 daemon 后未进入 reconnecting 而没跑到，等 CI",
-      "blockers": ["needs a run where the ladder starts after the listener is gone"]
+      "verdict": "PASS",
+      "summary": "run 46860125174 三平台 case E PASS；exact next delay 与 fixed budget 由假时钟单测证明",
+      "blockers": []
     },
     {
       "id": "RUNTIME_PREFLIGHT_WIRED",
       "priority": "P1",
       "requiredFor": ["INTERNAL_RC", "SIGNED_PUBLIC_RELEASE"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "source-assertion",
-      "evidenceRefs": ["scripts/run-gui-e2e.mjs", "scripts/build-preflight.mjs"],
+      "evidenceLevel": "source-assertion + runtime manifest read",
+      "evidenceRefs": [
+        "scripts/run-gui-e2e.mjs",
+        "scripts/build-preflight.mjs",
+        "scripts/build-manifest.mjs"
+      ],
       "verdict": "PASS",
-      "summary": "preflightProfile 此前零调用方；现在在应用启动前执行，失败即退出",
+      "summary": "profile 路径、build manifest、binary SHA-256 与 source fingerprint 在启动前一致；证据写入 provenance",
       "blockers": []
     },
     {
@@ -215,33 +364,37 @@
       "implementationStatus": "DONE",
       "evidenceLevel": "gate",
       "evidenceRefs": ["scripts/check-verification-evidence.mjs"],
-      "verdict": "FAIL",
-      "summary": "qualification 模式报 7 项 STALE：六份证据来自 cf2a306a，当前源码是 ec4ef730",
-      "blockers": [
-        "re-collect the six evidence files on the frozen commit (TASK 41.4)"
-      ]
+      "verdict": "PASS",
+      "summary": "run 46965578393 按 fingerprint 044155f1… 重采六份证据与 raw logs；qualification 门禁 6/6 passed",
+      "blockers": []
     },
     {
       "id": "GUI_SOAK_30MIN",
       "priority": "P1",
       "requiredFor": ["CORE_DAILY_DRIVER"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "none",
-      "evidenceRefs": [".github/workflows/gui-soak.yml"],
-      "verdict": "NOT_RUN",
-      "summary": "workflow 存在但从未运行过；且里面有两个失效参数（已修）",
-      "blockers": ["dispatch the workflow for 30 min on macOS and Linux"]
+      "evidenceLevel": "real run",
+      "evidenceRefs": [
+        ".github/workflows/gui-soak.yml",
+        "e2e/gui/artifacts/soak-run.json"
+      ],
+      "verdict": "PASS",
+      "summary": "三平台 30m PASS：macOS 1800796ms/447 cycles，Linux 1800396ms/511，Windows 1800325ms/343；5 phases 全 RAN",
+      "blockers": []
     },
     {
       "id": "GUI_SOAK_2H",
       "priority": "P2",
       "requiredFor": ["CORE_DAILY_DRIVER"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "none",
-      "evidenceRefs": [".github/workflows/gui-soak.yml"],
-      "verdict": "NOT_RUN",
-      "summary": "同上，120 分钟档",
-      "blockers": ["dispatch after the 30 min run"]
+      "evidenceLevel": "real run",
+      "evidenceRefs": [
+        ".github/workflows/gui-soak.yml",
+        "e2e/gui/artifacts/soak-run.json"
+      ],
+      "verdict": "PASS",
+      "summary": "三平台 120m PASS：macOS 7200067ms/1798 cycles，Linux 7200489ms/1956，Windows 7200396ms/1538；5 phases 全 RAN",
+      "blockers": []
     },
     {
       "id": "GUI_SOAK_8H",
@@ -251,8 +404,123 @@
       "evidenceLevel": "none",
       "evidenceRefs": [".github/workflows/gui-soak.yml"],
       "verdict": "NOT_RUN",
-      "summary": "同上，480 分钟档",
-      "blockers": ["dispatch after the 2 h run"]
+      "summary": "8 小时超过 GitHub-hosted 6 小时上限，需要自托管长时 runner",
+      "blockers": ["self-hosted runner with an 8-hour job limit"]
+    },
+    {
+      "id": "REQUIRED_CHECKS_AND_GUI_VERDICTS",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real CI",
+      "evidenceRefs": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/native-gui-e2e.yml"
+      ],
+      "verdict": "PASS",
+      "summary": "PR #215 run 46970828209 / 46970828282：19/19 checks green；三平台 GUI 均 15 PASS / 7 PARTIAL / 0 FAIL",
+      "blockers": []
+    },
+    {
+      "id": "RESTORE_FROM_USER_BACKUP",
+      "priority": "P0",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real GUI + SQLite + SSH",
+      "evidenceRefs": [
+        "e2e/gui/specs/rc-task04-restore-stage-a.e2e.mjs",
+        "e2e/gui/specs/rc-task04-restore-stage-b.e2e.mjs",
+        "e2e/gui/fixtures/restore-scenario.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "run 46970828282 三平台 PASS：备份→删除 Host/snippet→改 reconnect→GUI 恢复→Stage B 显示 Host、Snippet、策略并连 SSH",
+      "blockers": []
+    },
+    {
+      "id": "SFTP_TWO_HOST_ISOLATION",
+      "priority": "P0",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real GUI + two real SFTP roots",
+      "evidenceRefs": [
+        "e2e/gui/specs/e2e-10-sftp-two-host-isolation.e2e.mjs",
+        "e2e/gui/artifacts/e2e-10-sftp-two-host-isolation/e2e-10-sftp-two-host-isolation.json"
+      ],
+      "verdict": "PASS",
+      "summary": "run 46970828282 三平台 PASS：A 上传、B 下载、A/B/A 切换、双侧 SHA-256、关闭 A 后 B 仍可用",
+      "blockers": []
+    },
+    {
+      "id": "DDQ12_INTERACTION_DURING_OUTPUT",
+      "priority": "P1",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "real GUI",
+      "evidenceRefs": [
+        "e2e/gui/specs/ddq12-interaction-during-output.e2e.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "run 46970828282 三平台 PASS：flood 期间 split、resize、键盘改变 split ratio；ratio gap 已关闭",
+      "blockers": []
+    },
+    {
+      "id": "GUI_GAP_CLASSIFICATION",
+      "priority": "P1",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "structured evidence",
+      "evidenceRefs": [
+        "e2e/gui/specs/e2e-03-sftp-dock.e2e.mjs",
+        "e2e/gui/specs/e2e-04-dock-occupants.e2e.mjs",
+        "e2e/gui/specs/e2e-06-sftp-real-bytes.e2e.mjs",
+        "e2e/gui/specs/r04-focus-hook-regression.e2e.mjs",
+        "e2e/gui/specs/t11-overlay-interaction.e2e.mjs",
+        "e2e/gui/specs/rc-task05-reconnect.e2e.mjs",
+        "e2e/gui/specs/rc-task22-ssh-output-diagnosis.e2e.mjs"
+      ],
+      "verdict": "PASS",
+      "summary": "剩余 PARTIAL gap 均带 HARNESS_UNSUPPORTED / EXTERNAL_ENVIRONMENT / COVERED_ELSEWHERE / DIAGNOSTIC_ONLY 分类；无无原因 PARTIAL",
+      "blockers": []
+    },
+    {
+      "id": "P0_P1_BLOCKER_POLICY",
+      "priority": "P0",
+      "requiredFor": ["INTERNAL_RC", "CORE_DAILY_DRIVER", "SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "gate",
+      "evidenceRefs": [
+        "scripts/render-readiness-matrix.mjs",
+        "docs/design/terminal-next/readiness-matrix.json"
+      ],
+      "verdict": "PASS",
+      "summary": "准入级由 requiredFor + verdict 计算；PASS 不能带 blocker，非 PASS 必须写 blocker，不能用改名降低要求",
+      "blockers": []
+    },
+    {
+      "id": "INSTALLER_IDENTITY_CONSISTENCY",
+      "priority": "P0",
+      "requiredFor": ["SIGNED_PUBLIC_RELEASE"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "static gate",
+      "evidenceRefs": [
+        "scripts/verify-install/version-consistency.test.mjs"
+      ],
+      "verdict": "NOT_RUN",
+      "summary": "版本/架构静态一致性已有门禁；真实 NSIS/DMG 身份与签名一致性未在正式产物上验证",
+      "blockers": ["real installer identity comparison requires signed artifacts"]
+    },
+    {
+      "id": "RESET_TO_DEFAULT",
+      "priority": "P1",
+      "requiredFor": ["CORE_DAILY_DRIVER"],
+      "implementationStatus": "DONE",
+      "evidenceLevel": "unit only",
+      "evidenceRefs": [
+        "packages/frontend/src/view/settings/reconnect-settings-wiring.test.tsx"
+      ],
+      "verdict": "NOT_RUN",
+      "summary": "重连策略的恢复默认控件有单测；旧矩阵记录的「真机未点」仍未在本轮补上",
+      "blockers": ["click reset-to-default in a real WebView"]
     },
     {
       "id": "PRODUCTION_ARTIFACT_PROBES_ABSENT",

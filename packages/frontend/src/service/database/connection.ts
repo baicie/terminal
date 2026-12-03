@@ -50,7 +50,10 @@ async function establishConnection(): Promise<Database> {
     // reach the webview log, which the macOS install-verification harness now
     // collects - that is what turns "the tables were never created" into an
     // actual reason.
-    console.error('[db] schema setup failed, the connection was not cached', error)
+    console.error(
+      '[db] schema setup failed, the connection was not cached',
+      error,
+    )
     if (opened) {
       try {
         await opened.close()
@@ -99,7 +102,8 @@ export function forgetCachedConnection(): void {
   initPromise = null
 }
 
-async function assertRuntimeInstanceLock(): Promise<void> {  const { invoke } = await import('@tauri-apps/api/core')
+async function assertRuntimeInstanceLock(): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
   let held = false
   try {
     held = await invoke<boolean>('runtime_instance_lock_held')

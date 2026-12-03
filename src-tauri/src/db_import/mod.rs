@@ -133,3 +133,20 @@ pub(crate) async fn close_application_pool<R: Runtime>(app: &AppHandle<R>) -> Re
         )),
     }
 }
+
+/// Whether the application pool is already closed.
+///
+/// A restore closes the pool before it copies or swaps anything. If a later step fails,
+/// the frontend's cached `Database` still points at that closed pool and every query
+/// through it will fail. The panel asks this command after an error and drops the cache
+/// only when the answer is true; a restore refused before the close leaves the live
+/// connection untouched.
+#[tauri::command]
+pub async fn database_pool_is_closed<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    let instances = app.state::<DbInstances>();
+    let guard = instances.0.read().await;
+    let Some(pool) = guard.get(DB_KEY).and_then(sqlite_pool_of) else {
+        return Ok(true);
+    };
+    Ok(pool.is_closed())
+}

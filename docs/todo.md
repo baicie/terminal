@@ -2350,3 +2350,23 @@ _最后更新：2026-10-11 - Phase 6.32 五种 SSH 认证路径初连与重连�
 - [ ] Windows NSIS/MSI 与 Linux AppImage/deb 运行时更新。
 - [x] 设置页/懒加载/404 文案接入 i18n（en/cn/fr），更新检查面板同步本地化。
 - [ ] 正式 notarization/Authenticode 与生产 updater 公钥（BLOCKED_EXTERNAL）。
+
+### 2026-12-03 Phase V - 最终资格收口 🟡 本机自动化完成，三平台/外部项待补
+
+- [x] PR #214 squash 合并到 main `2feec5f7`，19/19 required checks 全绿。
+- [x] 两阶段恢复：Runner Stage A/Stage B、同 profile、唯一 owner marker、
+      pid/startTime/executable 复核；本机 macOS GUI + 真实 SSH PASS。
+- [x] 删除 `EXPECTED_TEARDOWN`；任何非零退出一律 FAIL。
+- [x] Renderer `initializing / ready / context_lost / invalid / unsupported / disposed`
+      与有界等待；gl 缺失不再 READY。
+- [x] 两 Host SFTP 隔离：A 上传、B 下载、A/B/A、双侧 SHA-256、关闭 A 后 B 可用；本机 PASS。
+- [x] DDQ12 split ratio 改为真实 key resize；flood 期间 split/resize/ratio 全部 PASS。
+- [x] GUI gap 加入 HARNESS_UNSUPPORTED / EXTERNAL_ENVIRONMENT / COVERED_ELSEWHERE /
+      DIAGNOSTIC_ONLY 分类。
+- [x] GUI soak 改为 deadline-driven，支持 Windows；1 分钟本机冒烟 PASS（5 phases × 13 rounds）。
+- [x] 30 分钟 soak：macOS / Linux / Windows 三平台全部 PASS。
+- [x] 2 小时 soak：三平台全部 PASS（约 7200 秒有效 workload）。
+- [ ] 8 小时 soak：需要自托管长时 runner（BLOCKED_EXTERNAL）。
+- [ ] Windows NSIS A→B：需要一次性 profile/VM（BLOCKED_EXTERNAL）。
+- [x] 六份正式证据按当前源码重采（run `46965578393`，qualification PASS）。
+- [ ] 真实 Vault 主密码、物理键盘/IME、七天日用（人工/外部）。

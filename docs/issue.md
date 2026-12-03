@@ -5322,3 +5322,25 @@ Update checks need the desktop app." 等仍是英文；懒加载路由显示硬�
 命令面板、日志与串口同样接入区域键；
 vitest 增加全局 i18n 初始化；`update-check.test.tsx` 显式固定英文断言。翻译键一致性测试（`translation-keys.test.ts`）与前端全量
 156 文件/1416 项通过。
+
+### Issue #197: 恢复后 SSH 与两 Host SFTP 的产品级证据此前缺失 🟡 本机已补，三平台待跑（2026-12-03）
+
+**严重程度**: 🔴 P0
+**状态**: ✅ 三平台 PASS（run `46970828282`）
+
+旧 `rc-task04` 在用例内杀掉自己依赖的应用进程，之后只能读 SQLite，无法证明新进程
+GUI 显示恢复数据，也无法用恢复后的 Host 连接 SSH。旧 SFTP 用例只做单 Host 字节校验，
+没有证明 A 的上传不会落到 B。
+
+本阶段改为：
+
+- Runner 管理的 Stage A / Stage B；共享一次性 profile，Stage A 正常退出后由 runner
+  验证进程消失，再用全新 WebDriver session 启动 Stage B。
+- 应用进程使用 `--gui-e2e-owner=<runId/invocation>` 唯一标记；停止前复核 pid、
+  startTime、executable，拒绝按二进制路径误杀开发者实例。
+- Stage B 校验 Host A、Host B 消失、snippet、reconnect policy、fixture identity key，
+  连接真实 sshd 并断言远程命令的独立输出行。
+- 新增 `e2e-10-sftp-two-host-isolation`：A 上传、B 下载、A/B/A 切换、双侧 SHA-256，
+  关闭 A 后 B 仍连接可用。
+
+**剩余**: Windows NSIS A→B 仍需一次性 profile/VM；与恢复产品链路无关。

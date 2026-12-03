@@ -73,9 +73,18 @@ async function main() {
   const env = buildEnvironment(mode)
 
   if (flags.print === true) {
-    console.log(JSON.stringify({ argv, env: Object.fromEntries(
-      Object.entries(env).filter(([key]) => key.startsWith('VITE_')),
-    ) }, null, 2))
+    console.log(
+      JSON.stringify(
+        {
+          argv,
+          env: Object.fromEntries(
+            Object.entries(env).filter(([key]) => key.startsWith('VITE_')),
+          ),
+        },
+        null,
+        2,
+      ),
+    )
     return
   }
 
@@ -131,7 +140,18 @@ async function main() {
    * describe an intention.
    */
   if (process.exitCode === 0) {
-    const binaryFile = path.join(root, 'src-tauri', 'target', profile, 'terminal')
+    /*
+     * The product binary carries `.exe` on Windows. The manifest measures this file; a
+     * platform-blind `terminal` path would record `binarySha256: null` and the runtime
+     * preflight would then refuse the artifact before a single GUI case ran.
+     */
+    const binaryFile = path.join(
+      root,
+      'src-tauri',
+      'target',
+      profile,
+      process.platform === 'win32' ? 'terminal.exe' : 'terminal',
+    )
     const fingerprintAfter = await computeSourceFingerprint()
     const fingerprintStable = fingerprintBefore === fingerprintAfter
     if (!fingerprintStable) {
@@ -175,7 +195,8 @@ async function main() {
        * gate the outage needed: the three platform jobs would have stopped here with
        * "registers no smoke commands" instead of timing out 210 s later.
        */
-      for (const problem of problems) console.error(`[build-tauri] BUILD_CONTRACT_MISMATCH: ${problem}`)
+      for (const problem of problems)
+        console.error(`[build-tauri] BUILD_CONTRACT_MISMATCH: ${problem}`)
       process.exitCode = 1
     }
   }

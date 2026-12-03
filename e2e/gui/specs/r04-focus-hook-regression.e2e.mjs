@@ -284,6 +284,7 @@ describe('R04 — the focus hook no longer taxes every command', () => {
     const GAPS = [
       {
         id: 'MULTI_WINDOW_EVENT_TARGETING',
+        classification: 'COVERED_ELSEWHERE',
         covers: 1,
         reason:
           'the app is single-instance and single-window by construction ' +
@@ -293,6 +294,7 @@ describe('R04 — the focus hook no longer taxes every command', () => {
       },
       {
         id: 'SWITCH_TO_WINDOW_SELECTION',
+        classification: 'COVERED_ELSEWHERE',
         covers: 1,
         reason:
           'switchToWindow(handles[0]) only sets the user-chosen-window cache; whether it ' +

@@ -60,7 +60,9 @@ const HARD_PROCESS_FAILURES = new Set(['SIGNALLED', 'TIMED_OUT', 'SPAWN_ERROR'])
  */
 export function readSpecContract(source) {
   const expected = /export\s+const\s+EXPECTED_CASES\s*=\s*(\d+)/.exec(source)
-  const restart = /export\s+const\s+ALLOWS_PROCESS_RESTART\s*=\s*true\b/.exec(source)
+  const restart = /export\s+const\s+ALLOWS_PROCESS_RESTART\s*=\s*true\b/.exec(
+    source,
+  )
   return {
     expectedCases: expected === null ? null : Number(expected[1]),
     allowsProcessRestart: restart !== null,
@@ -108,7 +110,11 @@ export function ledgerCounts(ledger) {
   ) {
     return null
   }
-  return { passed: ledger.passed, failed: ledger.failed, skipped: ledger.skipped }
+  return {
+    passed: ledger.passed,
+    failed: ledger.failed,
+    skipped: ledger.skipped,
+  }
 }
 
 /**
@@ -178,7 +184,9 @@ export function classifySpecOutcome({
   let declaredPartial = false
   let declaredNotRun = false
   if (evidence === null || typeof evidence !== 'object') {
-    identityProblems.push('the spec wrote no evidence file, so nothing about it can be read')
+    identityProblems.push(
+      'the spec wrote no evidence file, so nothing about it can be read',
+    )
   } else if (evidence.runId !== invocation.runId) {
     /*
      * A fixed evidence path means the previous run's file is still there when this
@@ -205,7 +213,9 @@ export function classifySpecOutcome({
   } else {
     assertionVerdict = String(evidence.verdict ?? 'UNKNOWN')
     if (evidence.error !== null && evidence.error !== undefined) {
-      assertionProblems.push(`the spec recorded an error: ${String(evidence.error).slice(0, 400)}`)
+      assertionProblems.push(
+        `the spec recorded an error: ${String(evidence.error).slice(0, 400)}`,
+      )
     }
     /*
      * ## PARTIAL is a result, not a failure
@@ -358,9 +368,14 @@ export function classifySpecOutcome({
        * Mocha records it as neither passed nor failed, so a runner that only asks "did
        * anything fail" reads it as success.
        */
-      caseProblems.push(`${counts.skipped} case(s) were skipped, so the spec did not run whole`)
+      caseProblems.push(
+        `${counts.skipped} case(s) were skipped, so the spec did not run whole`,
+      )
     }
-    if (contract?.expectedCases !== null && contract?.expectedCases !== undefined) {
+    if (
+      contract?.expectedCases !== null &&
+      contract?.expectedCases !== undefined
+    ) {
       const total = counts.passed + counts.failed + counts.skipped
       caseVerdict = total === contract.expectedCases ? 'MATCH' : 'MISMATCH'
       if (caseVerdict === 'MISMATCH') {
@@ -372,22 +387,15 @@ export function classifySpecOutcome({
     }
   }
 
-  // --- lifecycleVerdict: a declared, observed, confined replacement ----------
+  // --- lifecycleVerdict: a process replacement is never expected here --------
   const lifecycle = evidence?.lifecycle ?? null
   let lifecycleVerdict = 'NONE'
   if (contract?.allowsProcessRestart === true) {
-    const observed =
-      lifecycle !== null &&
-      lifecycle.restartRequested === true &&
-      lifecycle.oldProcessExited === true &&
-      lifecycle.newProcessStarted === true
-    lifecycleVerdict = observed ? 'OBSERVED' : 'UNPROVEN'
-    if (!observed) {
-      lifecycleProblems.push(
-        'the spec declares that it replaces the app process, but its evidence does not ' +
-          'record the old process exiting and a new one starting',
-      )
-    }
+    lifecycleVerdict = 'UNDECLARED'
+    lifecycleProblems.push(
+      'this suite no longer has a process-restart teardown exception; a restore that needs ' +
+        'a second process must be split into runner-managed stages',
+    )
   } else if (lifecycle !== null) {
     /*
      * Replacing the process without declaring it is not trusted to have been clean:
@@ -403,7 +411,11 @@ export function classifySpecOutcome({
    * `assertionOk` is "the spec's own claim holds", which a declared PARTIAL does as much as
    * a PASS — both mean "what ran, passed, and here is the rest".
    */
-  const assertionOk = identityProblems.length === 0 && assertionProblems.length === 0
+  const assertionOk =
+    identityProblems.length === 0 && assertionProblems.length === 0
+  /* A clean exit is not allowed to hide an undeclared process replacement. */
+  const lifecycleOk =
+    lifecycleVerdict === 'NONE' && lifecycleProblems.length === 0
 
   // --- finalVerdict ---------------------------------------------------------
   const problems = [
@@ -448,7 +460,8 @@ export function classifySpecOutcome({
       counts.skipped === 0 &&
       counts.passed > 0 &&
       caseVerdict !== 'MISMATCH' &&
-      caseVerdict !== 'NO_REPORT'
+      caseVerdict !== 'NO_REPORT' &&
+      lifecycleOk
     /*
      * ## PARTIAL keeps its own name
      *
@@ -464,7 +477,9 @@ export function classifySpecOutcome({
     if (!accounted) {
       finalVerdict = 'FAIL'
       if (problems.length === 0) {
-        reasons.push('the process exited cleanly but the run cannot be shown to have passed')
+        reasons.push(
+          'the process exited cleanly but the run cannot be shown to have passed',
+        )
       }
     } else if (!assertionOk) {
       finalVerdict = 'FAIL'
@@ -478,33 +493,14 @@ export function classifySpecOutcome({
     }
   } else {
     /*
-     * Non-zero. There is exactly one reading under which this is not a failure: a spec
-     * that declared the process replacement, was observed making it, executed every case
-     * it declares, failed none of them, and still took the app out from under wdio's
-     * teardown. Anything else keeps the run red.
+     * Non-zero is a failure. The old exception existed because a spec killed the process
+     * it was driving; the restore is now two runner-managed stages, each of which exits
+     * normally, so there is no legitimate teardown error left to forgive.
      */
-    const teardownOnly =
-      contract?.allowsProcessRestart === true &&
-      lifecycleVerdict === 'OBSERVED' &&
-      assertionOk &&
-      counts !== null &&
-      counts.failed === 0 &&
-      counts.skipped === 0 &&
-      caseVerdict !== 'MISMATCH' &&
-      caseVerdict !== 'NO_REPORT'
-    if (teardownOnly) {
-      finalVerdict = 'EXPECTED_TEARDOWN'
-      reasons.push(
-        "the case passed and only wdio's teardown failed: the app it was attached to was " +
-          'replaced by the case itself, which it declared and this run observed',
-      )
-    } else {
-      finalVerdict = 'FAIL'
-      reasons.push(
-        'wdio exited non-zero and the teardown exception does not apply' +
-          (problems.length > 0 ? ` — ${problems[0]}` : ''),
-      )
-    }
+    finalVerdict = 'FAIL'
+    reasons.push(
+      'wdio exited non-zero' + (problems.length > 0 ? ` — ${problems[0]}` : ''),
+    )
   }
 
   return {

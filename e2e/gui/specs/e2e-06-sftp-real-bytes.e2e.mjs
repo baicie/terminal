@@ -843,6 +843,7 @@ describe('SFTP — real bytes through the product UI', () => {
            */
           {
             id: 'native-file-dialog-not-driven',
+            classification: 'HARNESS_UNSUPPORTED',
             reason:
               'the OS open/save dialog cannot be driven by WebDriver; the path source ' +
               'is substituted in an E2E-only build, and everything after the path is ' +
@@ -851,6 +852,7 @@ describe('SFTP — real bytes through the product UI', () => {
           },
           {
             id: 'high-latency-link-not-simulated',
+            classification: 'DIAGNOSTIC_ONLY',
             reason:
               'the fixture sshd is loopback, so a flaky or high-RTT link is not ' +
               'represented; the transfer queue has backpressure tests, the bytes here ' +
@@ -859,6 +861,7 @@ describe('SFTP — real bytes through the product UI', () => {
           },
           {
             id: 'concurrent-ui-uploads-not-driven',
+            classification: 'COVERED_ELSEWHERE',
             reason:
               'exceeding MAX_CONCURRENT through the UI needs several files picked at ' +
               'once; the limit itself is covered by sftp-transfer-queue.test.ts, not ' +

@@ -41,7 +41,11 @@ const INVOCATION = 'run-1/spec'
 function baseline(overrides = {}) {
   return {
     specId: './specs/x.e2e.mjs',
-    invocation: { runId: RUN, invocationId: INVOCATION, startedAt: '2026-01-01T00:00:00.000Z' },
+    invocation: {
+      runId: RUN,
+      invocationId: INVOCATION,
+      startedAt: '2026-01-01T00:00:00.000Z',
+    },
     contract: { expectedCases: 1, allowsProcessRestart: false },
     process: { status: 0, signal: null },
     evidence: {
@@ -51,14 +55,18 @@ function baseline(overrides = {}) {
       verdict: 'PASS',
       error: null,
     },
-    report: { end: '2026-01-01T00:01:00.000Z', state: { passed: 1, failed: 0, skipped: 0 } },
+    report: {
+      end: '2026-01-01T00:01:00.000Z',
+      state: { passed: 1, failed: 0, skipped: 0 },
+    },
     ledger: null,
     ...overrides,
   }
 }
 
 /** The verdict a caller would act on. */
-const verdictOf = overrides => classifySpecOutcome(baseline(overrides)).finalVerdict
+const verdictOf = overrides =>
+  classifySpecOutcome(baseline(overrides)).finalVerdict
 
 /** A spec that declares a process replacement, with the restart observed. */
 function restarter(overrides = {}) {
@@ -66,7 +74,11 @@ function restarter(overrides = {}) {
     contract: { expectedCases: 1, allowsProcessRestart: true },
     evidence: {
       ...baseline().evidence,
-      lifecycle: { restartRequested: true, oldProcessExited: true, newProcessStarted: true },
+      lifecycle: {
+        restartRequested: true,
+        oldProcessExited: true,
+        newProcessStarted: true,
+      },
     },
     ...overrides,
   }
@@ -84,7 +96,10 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
       error: 'the host card never appeared',
     }
     assert.equal(verdictOf({ evidence: failed }), 'FAIL')
-    assert.equal(verdictOf({ evidence: failed, process: { status: 1, signal: null } }), 'FAIL')
+    assert.equal(
+      verdictOf({ evidence: failed, process: { status: 1, signal: null } }),
+      'FAIL',
+    )
     // Mutation: dropping the `assertionProblems` check from `assertionOk` makes the
     // first assertion PASS, because a clean exit alone would then decide it.
   })
@@ -113,15 +128,27 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
      * about *this* invocation.
      */
     const previousRun = { ...baseline().evidence, runId: 'run-0' }
-    assert.equal(verdictOf({ evidence: previousRun, process: { status: 1, signal: null } }), 'FAIL')
+    assert.equal(
+      verdictOf({
+        evidence: previousRun,
+        process: { status: 1, signal: null },
+      }),
+      'FAIL',
+    )
     assert.equal(verdictOf({ evidence: previousRun }), 'FAIL')
 
-    const previousInvocation = { ...baseline().evidence, invocationId: 'run-1/other' }
+    const previousInvocation = {
+      ...baseline().evidence,
+      invocationId: 'run-1/other',
+    }
     assert.equal(verdictOf({ evidence: previousInvocation }), 'FAIL')
     // Mutation: removing the `runId` comparison makes the first assertion PASS on a
     // run that wrote nothing.
 
-    const recordedBeforeStart = { ...baseline().evidence, recordedAt: '2025-12-31T23:59:00.000Z' }
+    const recordedBeforeStart = {
+      ...baseline().evidence,
+      recordedAt: '2025-12-31T23:59:00.000Z',
+    }
     assert.equal(verdictOf({ evidence: recordedBeforeStart }), 'FAIL')
   })
 
@@ -132,7 +159,10 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
      * passed; the case never left a record of what it observed.
      */
     assert.equal(verdictOf({ evidence: null }), 'FAIL')
-    assert.equal(verdictOf({ evidence: null, process: { status: 1, signal: null } }), 'FAIL')
+    assert.equal(
+      verdictOf({ evidence: null, process: { status: 1, signal: null } }),
+      'FAIL',
+    )
     // Mutation: defaulting a missing file to `{ verdict: 'PASS' }` makes both PASS.
   })
 
@@ -205,7 +235,11 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
     assert.deepEqual(outcome.cases, { passed: 1, failed: 0, skipped: 1 })
-    assert.equal(outcome.caseVerdict, 'MATCH', 'skipped still counts toward the declared total')
+    assert.equal(
+      outcome.caseVerdict,
+      'MATCH',
+      'skipped still counts toward the declared total',
+    )
     assert.ok(
       outcome.problems.some(p => p.includes('skipped')),
       'the recorded reason must name the skip, so a reader is not left to guess',
@@ -244,9 +278,21 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
      * ran, and the run must not be green.
      */
     for (const lifecycle of [
-      { restartRequested: true, oldProcessExited: true, newProcessStarted: false },
-      { restartRequested: true, oldProcessExited: false, newProcessStarted: true },
-      { restartRequested: false, oldProcessExited: true, newProcessStarted: true },
+      {
+        restartRequested: true,
+        oldProcessExited: true,
+        newProcessStarted: false,
+      },
+      {
+        restartRequested: true,
+        oldProcessExited: false,
+        newProcessStarted: true,
+      },
+      {
+        restartRequested: false,
+        oldProcessExited: true,
+        newProcessStarted: true,
+      },
     ]) {
       const outcome = classifySpecOutcome(
         baseline({
@@ -256,27 +302,31 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
         }),
       )
       assert.equal(outcome.finalVerdict, 'FAIL', JSON.stringify(lifecycle))
-      assert.equal(outcome.lifecycleVerdict, 'UNPROVEN', JSON.stringify(lifecycle))
+      assert.equal(
+        outcome.lifecycleVerdict,
+        'UNDECLARED',
+        JSON.stringify(lifecycle),
+      )
     }
-    // Mutation: removing `oldProcessExited` or `newProcessStarted` from `observed`
-    // turns the matching case into EXPECTED_TEARDOWN.
+    // Mutation: allowing a declared restart again turns these into a teardown exception.
   })
 
-  it('H — a real restart whose every contract holds is EXPECTED_TEARDOWN, not FAIL', () => {
+  it('H — even a complete restart remains FAIL now that stages are runner-managed', () => {
     /*
-     * The case the exception exists for. Without this, the fix for A–G would just turn
-     * `rc-task04-restore` permanently red and the next person would widen the rule back.
+     * The restore no longer kills the session it is driving: Stage A exits normally and
+     * Stage B opens a new WebDriver session. There is therefore no legitimate non-zero
+     * teardown left to excuse.
      */
     const outcome = classifySpecOutcome(
       baseline(restarter({ process: { status: 1, signal: null } })),
     )
-    assert.equal(outcome.finalVerdict, 'EXPECTED_TEARDOWN')
-    assert.equal(outcome.lifecycleVerdict, 'OBSERVED')
+    assert.equal(outcome.finalVerdict, 'FAIL')
+    assert.equal(outcome.lifecycleVerdict, 'UNDECLARED')
     assert.equal(outcome.processVerdict, 'NONZERO')
-    assert.ok(outcome.reasons.length > 0, 'the exception must say why it applied')
+    assert.ok(outcome.reasons.length > 0, 'the failure must say why it applied')
   })
 
-  it('I — a restart whose case also failed is FAIL, not teardown', () => {
+  it('I — a restart-shaped evidence record cannot rescue a failed case', () => {
     /*
      * The teardown exception must be confined to the teardown. A restart spec that got
      * the restart right and then failed an assertion is a failing spec.
@@ -285,11 +335,18 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
       ...baseline().evidence,
       verdict: 'FAIL',
       error: 'the restored host was not in the database',
-      lifecycle: { restartRequested: true, oldProcessExited: true, newProcessStarted: true },
+      lifecycle: {
+        restartRequested: true,
+        oldProcessExited: true,
+        newProcessStarted: true,
+      },
     }
     assert.equal(
       verdictOf(
-        restarter({ evidence: failingEvidence, process: { status: 1, signal: null } }),
+        restarter({
+          evidence: failingEvidence,
+          process: { status: 1, signal: null },
+        }),
       ),
       'FAIL',
     )
@@ -304,6 +361,78 @@ describe('a GUI spec invocation is judged on three dimensions, not one', () => {
       'FAIL',
     )
   })
+
+  it('J — a PARTIAL cannot be promoted by restart-shaped evidence', () => {
+    /*
+     * `PARTIAL` means a required part of the case did not run. The restart allowance is
+     * about *how* wdio lost the session, not about whether the case was complete, so a
+     * partial result must keep its name and the non-zero exit remains red.
+     */
+    const partial = {
+      ...baseline().evidence,
+      verdict: 'PARTIAL',
+      lifecycle: {
+        restartRequested: true,
+        oldProcessExited: true,
+        newProcessStarted: true,
+      },
+      extra: {
+        gaps: [
+          { id: 'not-run', reason: 'the post-restore SSH case did not run' },
+        ],
+      },
+    }
+    assert.equal(
+      verdictOf(
+        restarter({ evidence: partial, process: { status: 1, signal: null } }),
+      ),
+      'FAIL',
+    )
+  })
+
+  it('K — a restart without EXPECTED_CASES is still FAIL', () => {
+    /*
+     * Without a declared total, a spec that ran one of six cases and then killed the
+     * session is indistinguishable from one that ran all six.
+     */
+    assert.equal(
+      verdictOf(
+        restarter({
+          contract: { expectedCases: null, allowsProcessRestart: true },
+          process: { status: 1, signal: null },
+        }),
+      ),
+      'FAIL',
+    )
+  })
+
+  it('L — a clean exit cannot hide an undeclared process replacement', () => {
+    /*
+     * A clean exit used to bypass the lifecycle checks entirely: `UNPROVEN` and
+     * `UNDECLARED` were collected as problems but never consulted on that branch.
+     */
+    assert.equal(
+      verdictOf(
+        restarter({
+          evidence: { ...baseline().evidence },
+        }),
+      ),
+      'FAIL',
+    )
+    assert.equal(
+      verdictOf({
+        evidence: {
+          ...baseline().evidence,
+          lifecycle: {
+            restartRequested: true,
+            oldProcessExited: true,
+            newProcessStarted: true,
+          },
+        },
+      }),
+      'FAIL',
+    )
+  })
 })
 
 describe('the process dimension distinguishes how a run ended', () => {
@@ -314,21 +443,30 @@ describe('the process dimension distinguishes how a run ended', () => {
      * and nothing about the case can be concluded from it.
      */
     for (const signal of ['SIGKILL', 'SIGTERM', 'SIGSEGV']) {
-      const outcome = classifySpecOutcome(baseline({ process: { status: null, signal } }))
+      const outcome = classifySpecOutcome(
+        baseline({ process: { status: null, signal } }),
+      )
       assert.equal(outcome.finalVerdict, 'FAIL', signal)
       assert.equal(outcome.processVerdict, 'SIGNALLED', signal)
     }
   })
 
   it('a timeout is never a passing case', () => {
-    const outcome = classifySpecOutcome(baseline({ process: { status: null, timedOut: true } }))
+    const outcome = classifySpecOutcome(
+      baseline({ process: { status: null, timedOut: true } }),
+    )
     assert.equal(outcome.finalVerdict, 'FAIL')
     assert.equal(outcome.processVerdict, 'TIMED_OUT')
   })
 
   it('a spawn error is reported as such, not as a test result', () => {
     const outcome = classifySpecOutcome(
-      baseline({ process: { status: null, error: { message: 'not found', code: 'ENOENT' } } }),
+      baseline({
+        process: {
+          status: null,
+          error: { message: 'not found', code: 'ENOENT' },
+        },
+      }),
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
     assert.equal(outcome.processVerdict, 'SPAWN_ERROR')
@@ -379,40 +517,39 @@ describe('the spec contract is read from source, not executed', () => {
     // A template, a variable or a function is not a declaration this can check; treating
     // it as one would let a spec grant itself the teardown exception with an expression.
     assert.equal(
-      readSpecContract('export const ALLOWS_PROCESS_RESTART = someFlag').allowsProcessRestart,
+      readSpecContract('export const ALLOWS_PROCESS_RESTART = someFlag')
+        .allowsProcessRestart,
       false,
     )
     assert.equal(
-      readSpecContract('export const ALLOWS_PROCESS_RESTART = false').allowsProcessRestart,
+      readSpecContract('export const ALLOWS_PROCESS_RESTART = false')
+        .allowsProcessRestart,
       false,
     )
   })
 })
 
 describe('the case ledger survives the session death the report does not', () => {
-  it('a restart spec with no report but a complete ledger is EXPECTED_TEARDOWN', () => {
+  it('a clean spec with no report but a complete ledger is PASS', () => {
     /*
      * ## The measured shape this pins
      *
-     * `rc-task04-restore` on a real run: every assertion passed, the evidence recorded the
-     * old process exiting and the new one starting — and the wdio JSON report was **0
-     * bytes**, because `onRunnerEnd` never ran after the teardown killed the session.
+     * A worker can die after its last case but before `onRunnerEnd`, leaving the JSON
+     * report absent while `afterTest` recorded every case. The ledger remains evidence of
+     * the cases without turning a non-zero exit green.
      *
      * Before the ledger, that case was `NO_REPORT` and therefore red. The report is not
      * the only place the counts exist: `afterTest` appends to the ledger once per case, so
      * the same facts survive.
      */
     const outcome = classifySpecOutcome(
-      baseline(
-        restarter({
-          process: { status: 1, signal: null },
-          report: null,
-          ledger: { passed: 1, failed: 0, skipped: 0 },
-        }),
-      ),
+      baseline({
+        report: null,
+        ledger: { passed: 1, failed: 0, skipped: 0 },
+      }),
     )
     assert.equal(outcome.caseVerdict, 'MATCH')
-    assert.equal(outcome.finalVerdict, 'EXPECTED_TEARDOWN')
+    assert.equal(outcome.finalVerdict, 'PASS')
   })
 
   it('a report that disagrees with the ledger is FAIL', () => {
@@ -434,7 +571,9 @@ describe('the case ledger survives the session death the report does not', () =>
   })
 
   it('neither source present is NO_REPORT, not a pass', () => {
-    const outcome = classifySpecOutcome(baseline({ report: null, ledger: null }))
+    const outcome = classifySpecOutcome(
+      baseline({ report: null, ledger: null }),
+    )
     assert.equal(outcome.caseVerdict, 'NO_REPORT')
     assert.equal(outcome.finalVerdict, 'FAIL')
   })
@@ -491,7 +630,9 @@ describe('PARTIAL is a result, and the label cannot be abused', () => {
      * declaration rather than keep it.
      */
     const outcome = classifySpecOutcome(
-      baseline({ evidence: partialEvidence([{ id: 'picker', reason: 'no file dialog' }]) }),
+      baseline({
+        evidence: partialEvidence([{ id: 'picker', reason: 'no file dialog' }]),
+      }),
     )
     assert.equal(outcome.assertionVerdict, 'PARTIAL')
     assert.equal(outcome.finalVerdict, 'PARTIAL')
@@ -505,9 +646,13 @@ describe('PARTIAL is a result, and the label cannot be abused', () => {
      * prevent at the file level.
      */
     for (const gaps of [undefined, [], null]) {
-      const outcome = classifySpecOutcome(baseline({ evidence: partialEvidence(gaps) }))
+      const outcome = classifySpecOutcome(
+        baseline({ evidence: partialEvidence(gaps) }),
+      )
       assert.equal(outcome.finalVerdict, 'FAIL', JSON.stringify(gaps))
-      assert.ok(outcome.problems.some(p => p.includes('without declaring a gap')))
+      assert.ok(
+        outcome.problems.some(p => p.includes('without declaring a gap')),
+      )
     }
   })
 
@@ -565,14 +710,17 @@ describe('the runner wires the guards it has', () => {
     const { readFileSync } = await import('node:fs')
     const path = await import('node:path')
     const root = path.resolve(import.meta.dirname, '..')
-    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    const source = readFileSync(
+      path.join(root, 'scripts/run-gui-e2e.mjs'),
+      'utf8',
+    )
     assert.match(
       source,
       /import \{[^}]*preflightProfile[^}]*\} from '\.\/build-preflight\.mjs'/,
       'run-gui-e2e.mjs must import preflightProfile from build-preflight.mjs',
     )
     const callAt = source.indexOf('preflightProfile({')
-    const startAt = source.indexOf('const run = runSpecs(')
+    const startAt = source.search(/const run = await runSpecs\(/)
     assert.ok(callAt > 0, 'the runner must call preflightProfile')
     assert.ok(startAt > 0, 'the runner must still run the specs')
     assert.ok(
@@ -590,9 +738,15 @@ describe('the runner wires the guards it has', () => {
     const { readFileSync } = await import('node:fs')
     const path = await import('node:path')
     const root = path.resolve(import.meta.dirname, '..')
-    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    const source = readFileSync(
+      path.join(root, 'scripts/run-gui-e2e.mjs'),
+      'utf8',
+    )
     const guard = /if \(!profilePreflight\.ok\) \{\s*fail\(/.test(source)
-    assert.ok(guard, 'a failed profile preflight must call fail(), which exits non-zero')
+    assert.ok(
+      guard,
+      'a failed profile preflight must call fail(), which exits non-zero',
+    )
   })
 })
 
@@ -618,7 +772,10 @@ describe('the seeding loop and the spec launch agree on one profile', () => {
     const { readFileSync } = await import('node:fs')
     const path = await import('node:path')
     const root = path.resolve(import.meta.dirname, '..')
-    const source = readFileSync(path.join(root, 'scripts/run-gui-e2e.mjs'), 'utf8')
+    const source = readFileSync(
+      path.join(root, 'scripts/run-gui-e2e.mjs'),
+      'utf8',
+    )
     /*
      * Prose is stripped before matching. The comment above `profileHomeFor` quotes both old
      * expressions to explain the split, and a rule that reads comments finds its own
@@ -630,7 +787,9 @@ describe('the seeding loop and the spec launch agree on one profile', () => {
       .join('\n')
     const inline = [
       ...code.matchAll(/\$\{home\}-\$\{path\.basename\(spec/g),
-      ...code.matchAll(/\$\{environment\.GUI_E2E_HOME\}-\$\{(?:caseId|path\.basename)/g),
+      ...code.matchAll(
+        /\$\{environment\.GUI_E2E_HOME\}-\$\{(?:caseId|path\.basename)/g,
+      ),
     ]
     assert.deepEqual(
       inline.map(match => match[0]),
@@ -668,7 +827,10 @@ describe('a PARTIAL may declare its gap in either shape the repository uses', ()
     const outcome = classifySpecOutcome(
       baseline({
         evidence: partialWith({
-          notes: ['step: measure', 'NOT_RUN: the refresh button never rendered at 300 px'],
+          notes: [
+            'step: measure',
+            'NOT_RUN: the refresh button never rendered at 300 px',
+          ],
           notRunCount: 1,
         }),
       }),
@@ -685,15 +847,23 @@ describe('a PARTIAL may declare its gap in either shape the repository uses', ()
      * becoming "any extra field at all will do".
      */
     const outcome = classifySpecOutcome(
-      baseline({ evidence: partialWith({ notRunCount: 2, measurements: { a: 1 } }) }),
+      baseline({
+        evidence: partialWith({ notRunCount: 2, measurements: { a: 1 } }),
+      }),
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
     assert.ok(outcome.problems.some(p => p.includes('without declaring a gap')))
   })
 
   it('rejects an empty notes list and an empty gaps list alike', () => {
-    for (const extra of [{ notes: [] }, { gaps: [] }, { notes: [], gaps: [] }]) {
-      const outcome = classifySpecOutcome(baseline({ evidence: partialWith(extra) }))
+    for (const extra of [
+      { notes: [] },
+      { gaps: [] },
+      { notes: [], gaps: [] },
+    ]) {
+      const outcome = classifySpecOutcome(
+        baseline({ evidence: partialWith(extra) }),
+      )
       assert.equal(outcome.finalVerdict, 'FAIL', JSON.stringify(extra))
     }
   })
@@ -701,7 +871,11 @@ describe('a PARTIAL may declare its gap in either shape the repository uses', ()
   it('a notes list with no NOT_RUN line is not a declaration', () => {
     // Ordinary narration ("step: open the dock") says what ran, not what could not run.
     const outcome = classifySpecOutcome(
-      baseline({ evidence: partialWith({ notes: ['step: open the dock', 'dock is open'] }) }),
+      baseline({
+        evidence: partialWith({
+          notes: ['step: open the dock', 'dock is open'],
+        }),
+      }),
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
   })
@@ -724,7 +898,8 @@ describe('a PARTIAL may declare its gap in either shape the repository uses', ()
         evidence: {
           ...baseline().evidence,
           verdict: 'PARTIAL',
-          notes: 'seeded host card never appeared\nNOT_RUN: the refresh button never rendered at 300 px',
+          notes:
+            'seeded host card never appeared\nNOT_RUN: the refresh button never rendered at 300 px',
           extra: { measurements: { median: 6 }, notRunCount: 2 },
         },
       }),
@@ -780,7 +955,9 @@ describe('NOT_RUN is an honest result when the environment lacks the subject', (
   it('a NOT_RUN that says nothing about why is FAIL', () => {
     // The label must carry the reason, or it is a way to leave a case red without saying so.
     const outcome = classifySpecOutcome(
-      baseline({ evidence: { ...baseline().evidence, verdict: 'NOT_RUN', extra: {} } }),
+      baseline({
+        evidence: { ...baseline().evidence, verdict: 'NOT_RUN', extra: {} },
+      }),
     )
     assert.equal(outcome.finalVerdict, 'FAIL')
     assert.ok(outcome.problems.some(p => p.includes('without saying what')))
@@ -802,7 +979,13 @@ describe('NOT_RUN is an honest result when the environment lacks the subject', (
   it('MISSING and UNKNOWN still fail — absent evidence is not an honest gap', () => {
     for (const verdict of ['MISSING', 'UNKNOWN']) {
       const outcome = classifySpecOutcome(
-        baseline({ evidence: { ...baseline().evidence, verdict, extra: { note: 'something' } } }),
+        baseline({
+          evidence: {
+            ...baseline().evidence,
+            verdict,
+            extra: { note: 'something' },
+          },
+        }),
       )
       assert.equal(outcome.finalVerdict, 'FAIL', verdict)
     }

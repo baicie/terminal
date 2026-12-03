@@ -80,3 +80,10 @@ e2e/gui/artifacts/**/screens/*.png
 # upload steps and by `aggregate-test-report.mjs`; they are per-run artifacts, never
 # source. An earlier commit accidentally included a 763 KB vitest JSON.
 test-results/
+
+# Real-machine matrix output written before/while the build runs. These are
+# per-run logs and bundles, not source; leaving them untracked made the build
+# provenance check call the tree dirty before it could reuse its own artifact.
+evidence-logs/
+evidence-artifact/
+security-scan/

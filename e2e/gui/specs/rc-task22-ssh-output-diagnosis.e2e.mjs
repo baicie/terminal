@@ -254,6 +254,17 @@ describe('TASK 22 — one SSH connection, every layer recorded', () => {
           },
         ],
         notRunCount: 1,
+        coverage: {
+          classification: 'DIAGNOSTIC_ONLY',
+          originalRequirement:
+            'record each layer of a real SSH connection whose terminal appears blank',
+          replacementSpec: 'rc-task23-reconnect-scenarios',
+          samePlatform: true,
+          equivalentOrStrongerAssertion: false,
+          sourceFingerprint: process.env.GUI_E2E_SOURCE_FINGERPRINT ?? null,
+          evidenceRef:
+            'e2e/gui/artifacts/rc-task23-reconnect-scenarios/rc-task23-reconnect-scenarios.json',
+        },
       },
     })
   })

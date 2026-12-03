@@ -12,10 +12,23 @@
  *     reason spelled out rather than a bare timeout;
  *   • never turn a failed spawn into a silent exit 1 (see `gui-e2e-platform.mjs`).
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import {
+  stopOwnedAppProcesses,
+  waitForOwnedProcessesGone,
+} from '../e2e/gui/fixtures/app-process.mjs'
 import { readLedger } from '../e2e/gui/fixtures/case-ledger.mjs'
 import { describePreflight, preflightProfile } from './build-preflight.mjs'
+import { computeSourceFingerprint } from './check-verification-evidence.mjs'
 import { sqliteProblem } from './gui-e2e-preconditions.mjs'
 import os from 'node:os'
 import path from 'node:path'
@@ -84,23 +97,18 @@ for (const spec of explicitSpecsForGuard) {
 const skipBuild = flags.has('--no-build')
 
 if (!skipBuild) {
-  log('building frontend with the GUI E2E probe')
-  // The probe is compiled in only when this is set, so a production `dist/` never
-  // contains it. `tauri build` rebuilds the frontend, so the variable has to be
-  // in the environment for that step too.
-  const frontend = runCommand('pnpm', ['--filter=@terminal/frontend', 'build'], {
-    cwd: ROOT,
-    env: { ...process.env, VITE_TERMINAL_GUI_E2E: '1' },
-  })
-  if (!frontend.ok) fail(describeFailure('frontend build', frontend))
-
-  log('building the app with --features gui-e2e (via tauri build)')
+  /*
+   * One build wrapper, not ad-hoc Tauri arguments. `build-tauri.mjs` records the measured
+   * binary hash, source fingerprint and requested/observed feature set; the runtime
+   * preflight below reads that manifest back rather than trusting the command that made it.
+   */
+  log('building the app through the build contract (gui-e2e)')
   const build = runCommand(
-    'pnpm',
-    ['tauri', 'build', '--no-bundle', '--', '--features', 'gui-e2e'],
-    { cwd: ROOT, env: { ...process.env, VITE_TERMINAL_GUI_E2E: '1' } },
+    process.execPath,
+    ['scripts/build-tauri.mjs', '--mode', 'gui-e2e', '--profile', 'release'],
+    { cwd: ROOT, env: process.env },
   )
-  if (!build.ok) fail(describeFailure('tauri build', build))
+  if (!build.ok) fail(describeFailure('build-tauri', build))
 
   // ## Verify the probe actually landed in the bundle
   //
@@ -115,7 +123,9 @@ if (!skipBuild) {
   const probePath = path.join(ROOT, 'dist', 'js')
   let probeFound = false
   try {
-    probeFound = readdirSync(probePath).some(name => name.startsWith('gui-e2e-probe'))
+    probeFound = readdirSync(probePath).some(name =>
+      name.startsWith('gui-e2e-probe'),
+    )
   } catch {
     probeFound = false
   }
@@ -167,13 +177,77 @@ if (!marker.present) {
       `  reason: ${marker.reason}\n` +
       (marker.reason === 'binary missing'
         ? '  It was not built. Re-run without --no-build.'
-        : '  Rebuild: pnpm tauri build --no-bundle -- --features gui-e2e'),
+        : '  Rebuild: node scripts/build-tauri.mjs --mode gui-e2e --profile release'),
   )
 }
 
-const home = path.join(os.tmpdir(), `terminal-gui-e2e-${process.pid}-${Date.now()}`)
+const sourceFingerprint =
+  process.env.GUI_E2E_SOURCE_FINGERPRINT ?? (await computeSourceFingerprint())
+const binarySha256 = createHash('sha256')
+  .update(readFileSync(binary))
+  .digest('hex')
+/*
+ * Runtime preflight reads the build's own manifest. The path and feature checks above are
+ * static; this is the part that binds the executable that will run to the source and
+ * feature set the build actually recorded.
+ */
+const manifestPath = path.join(
+  ROOT,
+  'src-tauri',
+  'target',
+  'release',
+  'build-manifest.json',
+)
+if (!existsSync(manifestPath)) {
+  fail(
+    `the GUI E2E build has no manifest at ${path.relative(ROOT, manifestPath)}.\n` +
+      '  Build it through `node scripts/build-tauri.mjs --mode gui-e2e --profile release`; ' +
+      'a binary without provenance is not a runnable acceptance artifact.',
+  )
+}
+const manifestBytes = readFileSync(manifestPath)
+let buildManifest
+try {
+  buildManifest = JSON.parse(manifestBytes.toString('utf8'))
+} catch (error) {
+  fail(`the build manifest is not valid JSON: ${error.message}`)
+}
+const buildManifestSha256 = createHash('sha256')
+  .update(manifestBytes)
+  .digest('hex')
+if (
+  buildManifest.mode !== 'gui-e2e' ||
+  buildManifest.observed?.hasGuiE2E !== true
+) {
+  fail(
+    `the manifest does not describe a GUI E2E build: mode=${buildManifest.mode}, ` +
+      `hasGuiE2E=${buildManifest.observed?.hasGuiE2E}`,
+  )
+}
+if (buildManifest.artifacts?.binarySha256 !== binarySha256) {
+  fail(
+    `the binary does not match its manifest: manifest ${buildManifest.artifacts?.binarySha256}, ` +
+      `on disk ${binarySha256}`,
+  )
+}
+if (buildManifest.source?.fingerprint !== sourceFingerprint) {
+  fail(
+    `the build was made from different sources: manifest ${buildManifest.source?.fingerprint}, ` +
+      `current tree ${sourceFingerprint}`,
+  )
+}
+
+const home = path.join(
+  os.tmpdir(),
+  `terminal-gui-e2e-${process.pid}-${Date.now()}`,
+)
 const profile = isolatedProfileEnv(home)
-for (const dir of [home, profile.APPDATA, profile.LOCALAPPDATA, profile.XDG_CONFIG_HOME]) {
+for (const dir of [
+  home,
+  profile.APPDATA,
+  profile.LOCALAPPDATA,
+  profile.XDG_CONFIG_HOME,
+]) {
   mkdirSync(dir, { recursive: true })
 }
 
@@ -259,10 +333,13 @@ requireSqliteForFixture()
 
 if (sshFixtureRequested) {
   try {
-    const { startSeededSshd } = await import('../e2e/gui/fixtures/seed-sftp-host.mjs')
+    const { startSeededSshd } =
+      await import('../e2e/gui/fixtures/seed-sftp-host.mjs')
     log('starting a throwaway sshd and seeding a host into the profile')
     fixture = await startSeededSshd({ home })
-    log(`sshd on 127.0.0.1:${fixture.port}; host row written to ${fixture.databaseFile}`)
+    log(
+      `sshd on 127.0.0.1:${fixture.port}; host row written to ${fixture.databaseFile}`,
+    )
     /*
      * A second server, for the cases that need two *different* hosts.
      *
@@ -360,7 +437,6 @@ if (sshFixtureRequested) {
     } catch (error) {
       log(`no pausable proxy: ${error.message}`)
     }
-
   } catch (error) {
     // A missing daemon is not a failed suite. It is a missing precondition, and it
     // is reported as one — the specs then record NOT_RUN for the cases that need it
@@ -403,7 +479,7 @@ if (sshFixtureRequested) {
  * teardown" — and it could not tell a clean restart apart from a spec that wrote PASS
  * and then called `process.exit(1)`.
  */
-function runSpecs(specFiles, environment) {
+async function runSpecs(specFiles, environment) {
   if (process.env.GUI_E2E_ONE_RUN || specFiles.length === 0) {
     return runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', ...specArgs], {
       cwd: path.join(ROOT, 'e2e/gui'),
@@ -441,6 +517,7 @@ function runSpecs(specFiles, environment) {
      */
     const caseId = readSpecCaseId(spec)
     const invocationId = `${runId}/${caseId}`
+    const ownerId = invocationId
     /*
      * ## The evidence file is removed before the spec runs
      *
@@ -450,7 +527,12 @@ function runSpecs(specFiles, environment) {
      * against a file that was never this run's. The check still exists — a spec could
      * restore an old file — but the common case is closed here.
      */
-    const evidenceFile = path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`)
+    const evidenceFile = path.join(
+      ROOT,
+      'e2e/gui/artifacts',
+      caseId,
+      `${caseId}.json`,
+    )
     rmSync(evidenceFile, { force: true })
     /*
      * The ledger is removed for the same reason: a run that records no case must not be
@@ -466,55 +548,77 @@ function runSpecs(specFiles, environment) {
     const startedAt = new Date().toISOString()
     log(`running ${spec} in its own app process (invocation ${invocationId})`)
     const specHome = profileHomeFor(spec)
-    const run = runCommand('npx', ['wdio', 'run', 'wdio.conf.mjs', '--spec', spec], {
-      cwd: path.join(ROOT, 'e2e/gui'),
-      env: {
-        ...environment,
-        // A distinct profile per spec: the app is new, so its state must be too.
-        GUI_E2E_HOME: specHome,
-        // ## Recomputed from the spec's own home
-        //
-        // `TERMINAL_GUI_E2E_CONFIG_DIR` is an absolute path the app reads directly.
-        // Copying the parent's value here would point every spec at the *first*
-        // spec's profile — the app would open one database while the harness
-        // inspected another, which is the same class of mismatch that made Windows
-        // fail. Derive it from the home this spec will use.
-        TERMINAL_GUI_E2E_CONFIG_DIR: isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR,
-        GUI_E2E_RUN_ID: runId,
-        GUI_E2E_INVOCATION_ID: invocationId,
-        GUI_E2E_CASE_LEDGER: ledgerFile,
+    const run = runCommand(
+      'npx',
+      ['wdio', 'run', 'wdio.conf.mjs', '--spec', spec],
+      {
+        cwd: path.join(ROOT, 'e2e/gui'),
+        env: {
+          ...environment,
+          // A distinct profile per spec: the app is new, so its state must be too.
+          GUI_E2E_HOME: specHome,
+          // ## Recomputed from the spec's own home
+          //
+          // `TERMINAL_GUI_E2E_CONFIG_DIR` is an absolute path the app reads directly.
+          // Copying the parent's value here would point every spec at the *first*
+          // spec's profile — the app would open one database while the harness
+          // inspected another, which is the same class of mismatch that made Windows
+          // fail. Derive it from the home this spec will use.
+          TERMINAL_GUI_E2E_CONFIG_DIR:
+            isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR,
+          GUI_E2E_RUN_ID: runId,
+          GUI_E2E_INVOCATION_ID: invocationId,
+          GUI_E2E_OWNER_ID: ownerId,
+          GUI_E2E_CASE_LEDGER: ledgerFile,
+        },
       },
-    })
-
-    outcomes.push(
-      judgeInvocation({
-        spec,
-        caseId,
-        runId,
-        invocationId,
-        startedAt,
-        run,
-      }),
     )
+
+    const judged = judgeInvocation({
+      spec,
+      caseId,
+      runId,
+      invocationId,
+      startedAt,
+      run,
+    })
+    /*
+     * The app a spec drove must be gone before the next spec starts. This is both
+     * isolation and the lifecycle boundary the two-stage restore relies on: Stage B is
+     * only allowed to start after Stage A's process exited normally.
+     */
+    const cleanup = await waitForOwnedProcessesGone({
+      binaryPath: environment.GUI_E2E_BINARY,
+      ownerId,
+      profileId: specHome,
+    })
+    if (!cleanup.gone) {
+      const stopped = await stopOwnedAppProcesses({
+        binaryPath: environment.GUI_E2E_BINARY,
+        ownerId,
+        profileId: specHome,
+      })
+      judged.finalVerdict = 'FAIL'
+      judged.problems.push(
+        `the application process did not exit after wdio finished` +
+          (cleanup.reason ? ` (${cleanup.reason})` : '') +
+          `; fallback cleanup: ${JSON.stringify(stopped.stopped)}`,
+      )
+      judged.processCleanup = { cleanup, stopped }
+    }
+    outcomes.push(judged)
   }
 
-  /*
-   * `FAIL` is the only verdict that reddens the run. `PARTIAL` and `EXPECTED_TEARDOWN` are
-   * results the suite already knows how to report: the first says which part of a case
-   * could not be exercised and why, the second says the case passed and its own restart
-   * took the session away afterwards.
-   */
+  /* `FAIL` is the only verdict that reddens the run; `PARTIAL` keeps its declared gap. */
   const hardFailures = outcomes.filter(o => o.finalVerdict === 'FAIL')
-  const teardownOnly = outcomes.filter(o => o.finalVerdict === 'EXPECTED_TEARDOWN')
   const partials = outcomes.filter(o => o.finalVerdict === 'PARTIAL')
-  for (const outcome of teardownOnly) {
-    log(`${outcome.specId}: ${outcome.reasons.join('; ')} — counted as passed`)
-  }
   for (const outcome of partials) {
     log(`${outcome.specId}: PARTIAL — ${outcome.problems[0] ?? 'declared gap'}`)
   }
   for (const outcome of hardFailures) {
-    log(`${outcome.specId}: ${outcome.finalVerdict} — ${outcome.problems[0] ?? 'no reason recorded'}`)
+    log(
+      `${outcome.specId}: ${outcome.finalVerdict} — ${outcome.problems[0] ?? 'no reason recorded'}`,
+    )
   }
 
   /*
@@ -531,7 +635,8 @@ function runSpecs(specFiles, environment) {
     ok: hardFailures.length === 0,
     // The first failure's status is what the process exit code should be, and its
     // spawn error (if any) is the one worth printing.
-    status: hardFailures.length === 0 ? 0 : (hardFailures[0].process.status ?? 1),
+    status:
+      hardFailures.length === 0 ? 0 : (hardFailures[0].process.status ?? 1),
     error: hardFailures[0]?.process.error,
   }
 }
@@ -556,7 +661,21 @@ function runSpecs(specFiles, environment) {
  * deriving it from the filename is what created the split in the first place.
  */
 function profileHomeFor(spec) {
-  return `${home}-${readSpecCaseId(spec)}`
+  return `${home}-${profileGroupFor(spec)}`
+}
+
+/**
+ * The profile a spec shares with its stages, or its own case id.
+ *
+ * A two-stage scenario must run Stage B against the exact profile Stage A restored. The
+ * case ids remain distinct because each stage writes its own evidence and wdio report, but
+ * the directory they open is one.
+ */
+function profileGroupFor(spec) {
+  if (path.basename(spec).startsWith('rc-task04-restore-stage-')) {
+    return 'rc-task04-restore'
+  }
+  return readSpecCaseId(spec)
 }
 
 /**
@@ -587,7 +706,14 @@ function readSpecCaseId(spec) {
  * Kept separate from `runSpecs` so the gathering is readable next to the rule it
  * feeds: everything here is an observation, and the decision lives in one place.
  */
-function judgeInvocation({ spec, caseId, runId, invocationId, startedAt, run }) {
+function judgeInvocation({
+  spec,
+  caseId,
+  runId,
+  invocationId,
+  startedAt,
+  run,
+}) {
   const { classifySpecOutcome, readSpecContract } = verdictModule
   const specFile = path.resolve(path.join(ROOT, 'e2e/gui'), spec)
   let contract = { expectedCases: null, allowsProcessRestart: false }
@@ -600,7 +726,10 @@ function judgeInvocation({ spec, caseId, runId, invocationId, startedAt, run }) 
   let evidence = null
   try {
     evidence = JSON.parse(
-      readFileSync(path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`), 'utf8'),
+      readFileSync(
+        path.join(ROOT, 'e2e/gui/artifacts', caseId, `${caseId}.json`),
+        'utf8',
+      ),
     )
   } catch {
     evidence = null
@@ -635,7 +764,9 @@ function judgeInvocation({ spec, caseId, runId, invocationId, startedAt, run }) 
 function readInvocationCases(invocationId) {
   const safe = invocationId.replace(/[^A-Za-z0-9._-]/g, '_')
   return {
-    ledger: readLedger(path.join(ROOT, 'e2e/gui/artifacts/json', `ledger-${safe}.jsonl`)),
+    ledger: readLedger(
+      path.join(ROOT, 'e2e/gui/artifacts/json', `ledger-${safe}.jsonl`),
+    ),
     report: readInvocationReport(invocationId),
   }
 }
@@ -643,7 +774,11 @@ function readInvocationCases(invocationId) {
 /** The wdio JSON report, when the session reached `onRunnerEnd`. */
 function readInvocationReport(invocationId) {
   const safe = invocationId.replace(/[^A-Za-z0-9._-]/g, '_')
-  const file = path.join(ROOT, 'e2e/gui/artifacts/json', `invocation-${safe}.json`)
+  const file = path.join(
+    ROOT,
+    'e2e/gui/artifacts/json',
+    `invocation-${safe}.json`,
+  )
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch {
@@ -673,12 +808,19 @@ const specFiles = flags.has('--one-run')
 // and on Windows the startup gate refused to mount the UI at all, because the database
 // it looked for did not exist in the profile it was actually using.
 if (fixture !== null && specFiles.length > 0) {
-  const { seedSftpHost, trustHostKey, mintRejectedKey } = await import(
-    '../e2e/gui/fixtures/seed-sftp-host.mjs'
-  )
+  const { seedSftpHost, trustHostKey, mintRejectedKey } =
+    await import('../e2e/gui/fixtures/seed-sftp-host.mjs')
   fixture.seededProfiles = []
+  const seededHomes = new Set()
   for (const spec of specFiles) {
     const specHome = profileHomeFor(spec)
+    /*
+     * Two staged specs share one profile. Seeding it twice would duplicate the fixture
+     * rows and make the second pass depend on `INSERT OR REPLACE` ordering rather than on
+     * the restore.
+     */
+    if (seededHomes.has(specHome)) continue
+    seededHomes.add(specHome)
     const configDir = isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR
     fixture.seededProfiles.push(
       await seedSftpHost({
@@ -843,16 +985,22 @@ if (fixture !== null && specFiles.length > 0) {
     fixture.rejectingLabels ??= []
     fixture.rejectingLabels.push(rejectingLabel)
   }
-  fixture.rejectingLabel = fixture.rejectingLabels?.every(label => label !== null)
+  fixture.rejectingLabel = fixture.rejectingLabels?.every(
+    label => label !== null,
+  )
     ? 'E2E Rejecting'
     : null
   log(`seeded ${fixture.seededProfiles.length} per-spec profile(s)`)
 }
 
-const run = runSpecs(specFiles, {
+const run = await runSpecs(specFiles, {
   ...process.env,
   GUI_E2E_BINARY: binary,
   GUI_E2E_HOME: home,
+  GUI_E2E_SOURCE_FINGERPRINT: sourceFingerprint,
+  GUI_E2E_BINARY_SHA256: binarySha256,
+  GUI_E2E_BUILD_MANIFEST_SHA256: buildManifestSha256,
+  GUI_E2E_RUNTIME_PREFLIGHT: 'PASS',
   GUI_E2E_SSH_PORT: fixture ? String(fixture.port) : '',
   /*
    * DDQ11 — the first host's port *through a pausable proxy*.
@@ -863,7 +1011,9 @@ const run = runSpecs(specFiles, {
    */
   GUI_E2E_SSH_GATED_PORT: fixture?.gated ? String(fixture.gated.port) : '',
   /** DDQ11 — loopback control for the pausable proxy. Empty when it did not start. */
-  GUI_E2E_PROXY_CONTROL: fixture?.controlPort ? `http://127.0.0.1:${fixture.controlPort}` : '',
+  GUI_E2E_PROXY_CONTROL: fixture?.controlPort
+    ? `http://127.0.0.1:${fixture.controlPort}`
+    : '',
   /*
    * The only directory a spec may write to over SFTP.
    *
@@ -913,7 +1063,9 @@ if (!run.ok && run.error) {
   // A failed spawn is not a failed test. Say so, keep the profile for inspection,
   // and do not claim any case ran.
   console.error(describeFailure('wdio', run))
-  console.error(`[gui-e2e] the isolated profile was left at ${home} for inspection`)
+  console.error(
+    `[gui-e2e] the isolated profile was left at ${home} for inspection`,
+  )
   process.exit(1)
 }
 
@@ -926,6 +1078,14 @@ const summary = {
     release: os.release(),
   },
   binary: { path: path.relative(ROOT, binary) },
+  runtimePreflight: {
+    result: 'PASS',
+    sourceFingerprint,
+    binarySha256,
+    buildManifestSha256,
+    buildManifestPath: path.relative(ROOT, manifestPath),
+    buildManifestBuiltAt: buildManifest.builtAt ?? null,
+  },
   isolatedProfile: { path: home, variables: Object.keys(profile) },
   // Recorded explicitly: a run with no SSH host cannot make the claims that need
   // one, and the summary has to say which run this was.
@@ -941,7 +1101,10 @@ const summary = {
          */
         capabilities: fixture.capabilities ?? null,
       }
-    : { started: false, reason: fixtureSkipReason ?? 'disabled by --no-ssh-fixture' },
+    : {
+        started: false,
+        reason: fixtureSkipReason ?? 'disabled by --no-ssh-fixture',
+      },
   exitCode: run.status,
   verdict: run.ok ? 'PASS' : 'FAIL',
 }

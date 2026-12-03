@@ -274,6 +274,14 @@ export async function writeEvidence(
     recordedAt: new Date().toISOString(),
     runId,
     invocationId,
+    provenance: {
+      sourceFingerprint: process.env.GUI_E2E_SOURCE_FINGERPRINT ?? null,
+      binarySha256: binaryInfo().sha256 ?? null,
+      buildManifestSha256: process.env.GUI_E2E_BUILD_MANIFEST_SHA256 ?? null,
+      runtimePreflightResult: process.env.GUI_E2E_RUNTIME_PREFLIGHT ?? null,
+      workflowRunId: process.env.GITHUB_RUN_ID ?? null,
+      jobId: process.env.GITHUB_JOB ?? null,
+    },
     /*
      * `lifecycle` is only written by a spec that replaces the app process, and only
      * with what it actually observed. The runner treats its absence on such a spec as

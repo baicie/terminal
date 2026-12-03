@@ -31,34 +31,63 @@ import process from 'node:process'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const DATA = path.join(ROOT, 'docs/design/terminal-next/readiness-matrix.json')
-const MARKDOWN = path.join(ROOT, 'docs/design/terminal-next/55-rc-readiness-matrix.md')
+const MARKDOWN = path.join(
+  ROOT,
+  'docs/design/terminal-next/55-rc-readiness-matrix.md',
+)
 
 /** The markers the generated block lives between. */
-const BEGIN = '<!-- BEGIN GENERATED READINESS TABLE (scripts/render-readiness-matrix.mjs) -->'
+const BEGIN =
+  '<!-- BEGIN GENERATED READINESS TABLE (scripts/render-readiness-matrix.mjs) -->'
 const END = '<!-- END GENERATED READINESS TABLE -->'
 
 /** The admission levels, weakest first. A requirement lists the levels it is required for. */
-export const LEVELS = ['INTERNAL_QA', 'INTERNAL_RC', 'CORE_DAILY_DRIVER', 'SIGNED_PUBLIC_RELEASE']
+export const LEVELS = [
+  'INTERNAL_QA',
+  'INTERNAL_RC',
+  'CORE_DAILY_DRIVER',
+  'SIGNED_PUBLIC_RELEASE',
+]
+
+/**
+ * The public names of the admission levels.
+ *
+ * The JSON used the shorter names in the first version of this matrix. Keeping the short
+ * keys would silently rename `INTERNAL_RC_READY` to `INTERNAL_RC` in the delivered report,
+ * which is exactly the "rename the level until it sounds greener" move the task forbids.
+ * The keys stay for data compatibility; every rendered label is the original public name.
+ */
+export const LEVEL_LABELS = {
+  INTERNAL_QA: 'INTERNAL_QA_READY',
+  INTERNAL_RC: 'INTERNAL_RC_READY',
+  CORE_DAILY_DRIVER: 'CORE_DAILY_DRIVER_READY',
+  SIGNED_PUBLIC_RELEASE: 'SIGNED_PUBLIC_RELEASE_READY',
+}
 
 /** Validate the shape, so a typo in the JSON is a failed gate rather than a blank cell. */
 export function validate(matrix) {
   const problems = []
-  if (matrix === null || typeof matrix !== 'object') return ['the matrix is not an object']
-  if (!Number.isInteger(matrix.schemaVersion)) problems.push('schemaVersion must be an integer')
+  if (matrix === null || typeof matrix !== 'object')
+    return ['the matrix is not an object']
+  if (!Number.isInteger(matrix.schemaVersion))
+    problems.push('schemaVersion must be an integer')
   if (!Array.isArray(matrix.requirements) || matrix.requirements.length === 0) {
     return [...problems, 'requirements must be a non-empty array']
   }
   const seen = new Set()
   for (const [index, req] of matrix.requirements.entries()) {
     const where = `requirements[${index}]`
-    if (typeof req.id !== 'string' || req.id === '') problems.push(`${where}.id is missing`)
-    else if (seen.has(req.id)) problems.push(`${where}.id ${req.id} appears twice`)
+    if (typeof req.id !== 'string' || req.id === '')
+      problems.push(`${where}.id is missing`)
+    else if (seen.has(req.id))
+      problems.push(`${where}.id ${req.id} appears twice`)
     else seen.add(req.id)
     if (!Array.isArray(req.requiredFor) || req.requiredFor.length === 0) {
       problems.push(`${where}.requiredFor must name at least one level`)
     } else {
       for (const level of req.requiredFor) {
-        if (!LEVELS.includes(level)) problems.push(`${where}.requiredFor has unknown level ${level}`)
+        if (!LEVELS.includes(level))
+          problems.push(`${where}.requiredFor has unknown level ${level}`)
       }
     }
     /*
@@ -69,11 +98,15 @@ export function validate(matrix) {
      * single row instead of asking which document is current.
      */
     for (const field of ['implementationStatus', 'verdict', 'evidenceLevel']) {
-      if (typeof req[field] !== 'string' || req[field] === '') problems.push(`${where}.${field} is missing`)
+      if (typeof req[field] !== 'string' || req[field] === '')
+        problems.push(`${where}.${field} is missing`)
     }
-    if (!Array.isArray(req.blockers)) problems.push(`${where}.blockers must be an array`)
+    if (!Array.isArray(req.blockers))
+      problems.push(`${where}.blockers must be an array`)
     if (req.verdict !== 'PASS' && req.blockers.length === 0) {
-      problems.push(`${where} is ${req.verdict} with no blocker, which does not say why`)
+      problems.push(
+        `${where} is ${req.verdict} with no blocker, which does not say why`,
+      )
     }
     if (req.verdict === 'PASS' && req.blockers.length > 0) {
       problems.push(`${where} is PASS but still lists blockers`)
@@ -98,11 +131,17 @@ export function admissionLevel(matrix) {
 export function render(matrix) {
   const levels = admissionLevel(matrix)
   const lines = [BEGIN, '']
-  lines.push('> 本表由 `docs/design/terminal-next/readiness-matrix.json` 生成，不要手改。')
-  lines.push('> `实现` 说的是源码里有什么，`判定` 说的是真机上观察到什么 —— 两列分开，')
+  lines.push(
+    '> 本表由 `docs/design/terminal-next/readiness-matrix.json` 生成，不要手改。',
+  )
+  lines.push(
+    '> `实现` 说的是源码里有什么，`判定` 说的是真机上观察到什么 —— 两列分开，',
+  )
   lines.push('> 因为把前者读成后者正是 IMPLEMENTED 被当成 ACCEPTED 的方式。')
   lines.push('')
-  lines.push('| 编号 | 优先级 | 需要它的准入级 | 实现 | 证据等级 | 判定 | 说明 |')
+  lines.push(
+    '| 编号 | 优先级 | 需要它的准入级 | 实现 | 证据等级 | 判定 | 说明 |',
+  )
   lines.push('| --- | --- | --- | --- | --- | --- | --- |')
   for (const req of matrix.requirements) {
     const cell = value => String(value).replace(/\|/g, '\\|')
@@ -119,7 +158,7 @@ export function render(matrix) {
   for (const level of LEVELS) {
     const blockers = levels[`${level}_blockers`]
     lines.push(
-      `| ${level} | **${levels[level]}** | ${blockers.length === 0 ? '—' : blockers.map(b => `\`${b}\``).join(', ')} |`,
+      `| ${LEVEL_LABELS[level] ?? level} | **${levels[level]}** | ${blockers.length === 0 ? '—' : blockers.map(b => `\`${b}\``).join(', ')} |`,
     )
   }
   lines.push('')
