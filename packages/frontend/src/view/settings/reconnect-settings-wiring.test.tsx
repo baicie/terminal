@@ -236,6 +236,43 @@ describe('RC TASK 15 — the explicit reset goes through the same write pipeline
     expect(button.disabled).toBe(true)
   })
 
+  it('is enabled when only one of the two keys is stored, and removes both', async () => {
+    mocks.getAppSettings.mockResolvedValue({
+      ...baseSettings,
+      reconnectMaxAttempts: 3,
+    })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    const button = (await screen.findByTestId('reconnect-reset-default')) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('button', { name: en['common.save'] }))
+
+    await waitFor(() => expect(mocks.saveAppSettings).toHaveBeenCalledTimes(1))
+    const [saved, options] = mocks.saveAppSettings.mock.calls[0]
+    expect('reconnectMaxAttempts' in saved).toBe(false)
+    expect('reconnectBaseDelayMs' in saved).toBe(false)
+    expect([...(options?.removeKeys ?? [])].sort()).toEqual([
+      'reconnectBaseDelayMs',
+      'reconnectMaxAttempts',
+    ])
+  })
+
+  it('does not write anything until the user clicks Save', async () => {
+    mocks.getAppSettings.mockResolvedValue({ ...stored })
+    render(<SettingsView />)
+    await openConnectionTab()
+
+    fireEvent.click(await screen.findByTestId('reconnect-reset-default'))
+    /*
+     * Reset is a draft edit. A reset that saved immediately would make the explicit
+     * Save button meaningless and would defeat the user's ability to abandon it.
+     */
+    expect(mocks.saveAppSettings).not.toHaveBeenCalled()
+    expect(mocks.applyReconnectSettings).not.toHaveBeenCalled()
+  })
+
   it('removes both keys through saveAppSettings and applies the default policy', async () => {
     /*
      * The whole point of routing this through the existing pipeline: the keys are

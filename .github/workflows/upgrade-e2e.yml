@@ -581,6 +581,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test the isolation state machine
         run: node --test scripts/verify-install/windows-isolation-classify.test.mjs
+      - name: Test the environment preflight decision
+        run: node --test scripts/verify-install/windows-environment-preflight.test.mjs
       - name: Test the native process-tree probe
         run: node --test scripts/verify-install/quiescence-windows.test.mjs
       - name: Prove the shared runner profile fails closed
@@ -617,6 +619,28 @@ jobs:
           # above prove that the failure was the expected isolation refusal, so
           # this wrapper step itself is green.
           exit 0
+      - name: Assemble the Phase VI environment preflight
+        shell: pwsh
+        run: |
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          $out = Join-Path $env:RUNNER_TEMP 'windows-environment-preflight.json'
+          & pwsh -NoProfile -File ./scripts/verify-install/windows-environment-preflight.ps1 `
+            -ExpectedSid $sid -RunnerSid $sid `
+            -TestRoot ([Environment]::GetFolderPath('UserProfile')) `
+            -SourceCommit $env:GITHUB_SHA `
+            -OutFile $out
+          $code = $LASTEXITCODE
+          if ($code -ne 1) {
+            throw "A shared runner must be blocked with exit 1, got $code"
+          }
+          if (-not (Test-Path $out)) { throw 'the environment preflight wrote no report' }
+          $report = Get-Content $out -Raw | ConvertFrom-Json
+          if ($report.safeToInstall -ne $false) { throw 'safeToInstall must be false' }
+          if ($report.blockers -notcontains 'REFUSED_SHARED_RUNNER_PROFILE') {
+            throw "the report did not preserve the isolation refusal: $($report.blockers -join ',')"
+          }
+          Write-Host 'Environment preflight correctly blocked the shared runner profile.'
+          exit 0
       - name: Upload Windows isolation evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -625,4 +649,5 @@ jobs:
           path: |
             ${{ runner.temp }}/windows-isolation.json
             ${{ runner.temp }}/windows-isolation-assertions.json
+            ${{ runner.temp }}/windows-environment-preflight.json
           if-no-files-found: error
