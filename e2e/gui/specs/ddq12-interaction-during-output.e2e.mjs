@@ -105,6 +105,52 @@ async function typeCommand(command) {
   return true
 }
 
+/**
+ * Wait for the startup fallback to mount a local terminal before measuring.
+ *
+ * The app opens its first local tab after `STARTUP_TERMINAL_FALLBACK_MS` (2 s) on a
+ * fresh profile, and the terminal probe is installed only when that terminal mounts.
+ * Reading once, immediately after the suite's baseline reset, observed `tabs: 0` and
+ * a missing probe on the Linux runner; the first case recorded NOT_RUN and the next
+ * two failed because there was nothing to type into. This is the same startup race
+ * `e2e-01` and `e2e-08` document, so wait for the product's own conditions instead
+ * of assuming the first frame is ready.
+ */
+async function ensureLocalTerminalReady() {
+  await browser.execute(() => {
+    if (window.location.pathname !== '/terminal') {
+      window.history.pushState({}, '', '/terminal')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }
+  })
+  await browser.waitUntil(
+    async () => (await browser.$$('[role="tab"]')).length > 0,
+    {
+      timeout: 20_000,
+      interval: 250,
+      timeoutMsg:
+        'no terminal tab appeared within 20 s; the startup fallback did not open the local terminal',
+    },
+  )
+  const localIndex = (await tabs()).find(tab => tab.type === 'local')?.index
+  if (localIndex === undefined) {
+    throw new Error('the tab strip has no local terminal tab')
+  }
+  await activateTab(localIndex)
+  await browser.waitUntil(async () => (await snapshot()) !== null, {
+    timeout: 20_000,
+    interval: 250,
+    timeoutMsg:
+      'the read-only GUI probe never installed; the frontend may have been built without VITE_TERMINAL_GUI_E2E=1',
+  })
+  await browser.waitUntil(async () => /[$#%>]\s*$/.test(await tail()), {
+    timeout: 60_000,
+    interval: 500,
+    timeoutMsg:
+      'the local shell never showed a prompt, so it cannot be given a command',
+  })
+}
+
 /** Dispatch one of the app's own shortcut events — the path a keystroke reaches. */
 async function dispatchShortcut(action) {
   return browser.execute(name => {
@@ -175,6 +221,12 @@ async function waitUntilQuiet(quietMs = 2_000, deadlineMs = 120_000) {
 describe('DDQ12 — working while output arrives', () => {
   const measured = {}
   const caseFailures = []
+
+  before(async function () {
+    this.timeout(120_000)
+    await ensureLocalTerminalReady()
+  })
+
   afterEach(function () {
     if (this.currentTest?.state === 'failed') {
       const test = this.currentTest
@@ -233,19 +285,10 @@ describe('DDQ12 — working while output arrives', () => {
 
     const probe = await snapshot()
     if (!probe) {
-      measured.notRun = 'NOT_RUN'
-      measured.note =
-        'the read-only GUI probe is absent (built without VITE_TERMINAL_GUI_E2E)'
-      return
+      throw new Error(
+        'the read-only GUI probe disappeared after the readiness check',
+      )
     }
-    const before = await tabs()
-    const localIndex = before.find(tab => tab.type === 'local')?.index
-    if (localIndex === undefined) {
-      measured.notRun = 'NOT_RUN'
-      measured.note = 'no local terminal tab in this run'
-      return
-    }
-    await activateTab(localIndex)
 
     /*
      * The flood is started and **not waited for**. Every assertion below happens while it

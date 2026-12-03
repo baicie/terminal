@@ -185,6 +185,7 @@ describe('E2E-08 large output through a real WebView', () => {
         scrollback: SCROLLBACK,
         inputAfterFlood: measured.inputAfterFlood ?? false,
         platform: process.platform,
+        note: measured.note ?? null,
       },
     })
   })
@@ -264,6 +265,23 @@ describe('E2E-08 large output through a real WebView', () => {
       await browser.pause(500)
     }
 
+    /*
+     * The tab strip appearing is not the same fact as the terminal mounting.
+     *
+     * Measured on the Linux runner: the local tab was there while the workspace was
+     * still empty, so the probe had not installed yet and this case recorded NOT_RUN.
+     * The probe is installed by a mounted terminal container; wait for that condition
+     * before concluding it is absent.
+     */
+    const probeReady = await browser
+      .waitUntil(async () => (await probeSnapshot()) !== null, {
+        timeout: 20_000,
+        interval: 250,
+        timeoutMsg:
+          'the terminal probe never mounted after the local tab was activated',
+      })
+      .then(() => true)
+      .catch(() => false)
     const ready = await probeSnapshot()
     if (!ready) {
       /*
@@ -271,8 +289,9 @@ describe('E2E-08 large output through a real WebView', () => {
        * not a product result — the same distinction `e2e-01` draws.
        */
       measured.notRun = 'NOT_RUN'
-      measured.note =
-        'read-only GUI E2E probe is absent; the frontend was built without VITE_TERMINAL_GUI_E2E=1'
+      measured.note = probeReady
+        ? 'read-only GUI E2E probe is absent; the frontend was built without VITE_TERMINAL_GUI_E2E=1'
+        : 'the read-only GUI E2E probe never mounted within 20 s after the local terminal tab was activated'
       return
     }
 
