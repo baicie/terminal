@@ -1,11 +1,18 @@
 # Terminal 项目待办事项
 
+## Terminal Next 实施交接（2026-12-03）
+
+- [x] 将完整蓝图对应到 `f0bdfb04` 的生产入口，完成 [详细实施设计](design/terminal-next/58-implementation-handoff.md)。
+- [ ] 按 [ds4.1-f 任务表](design/terminal-next/62-delivery-plan.md) 逐项实现与验证。首次领取 L1，系统存储和签名验收按平台分别取证。
+
+下列条目保留各日期的实施与验证状态。候选发布进度见 [Phase VI 报告](design/terminal-next/57-phase-vi-release-delivery.md)。
+
+### 2026-11-16 及更早的交接记录
+
 > 历史待办与实现记录；新的 Terminal Next 产品/工程设计以 [`docs/design/terminal-next/README.md`](design/terminal-next/README.md) 为准。
 > 更新时间：2026-11-16（当前事实基线 `main=5f248631e6fff10e824de34cd73b2291fc8ab416`；主线 CI `43814394847`、Upgrade E2E `43814394934` 成功；最近 Native GUI E2E SHA `71542f5`，不替代当前 HEAD 证据）
 
 > 最新一次落盘的 6 份证据来自 CI run `41077965521`（源码指纹 `99b0879d…`，debug 冷启动 7207/4105/3740 ms、release gate 3691/3309/3548 ms、debug 认证矩阵 11/11、release 8/8、shell 交互 14+7）。此后 `aba82ed..3c147e4` 的 7 个提交再次改动了 fingerprinted 路径（`packages/frontend/src`、`src-tauri/src`、`scripts/*`、工作流），**当前工作树指纹需要重新计算，证据需要按 Phase 6.107 的 runbook 重采**；在重采完成前不得声称证据有效。
-
----
 
 ## Terminal Next 当前复审待办（2026-11-16）
 

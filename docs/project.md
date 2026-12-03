@@ -16,6 +16,17 @@
 
 ## 当前进度与当前目标
 
+2026-12-03，基线 `main@f0bdfb04`。Phase VI 已交付内部 RC；正式资格以 [Phase VI 验收报告](design/terminal-next/57-phase-vi-release-delivery.md) 中绑定候选的记录为准。当前工作转入完整蓝图实施设计，交接范围覆盖终端工作台、日志、凭据、扩展和可选智能。
+
+| 项目 | 当前入口 |
+| --- | --- |
+| 产品与架构 | [Terminal Next 统一设计](design/terminal-next/README.md) |
+| 实施状态与设计基线 | [现有生产入口、待补行为与决策](design/terminal-next/58-implementation-handoff.md) |
+| 实现顺序 | [ds4.1-f 任务与验收](design/terminal-next/62-delivery-plan.md)，首个切片为连接历史稳定分页 |
+| 最近候选 | 正式矩阵 27/33；8 小时运行、Windows 安装升级、安装器身份、签名与两项人工验收仍需取证 |
+
+### 历史快照（以下记录按原日期解读）
+
 > 快照日期：2026-11-16；事实基线：`main=5f248631e6fff10e824de34cd73b2291fc8ab416`；远端：`https://github.com/baicie/terminal.git`。
 >
 > Terminal Next 唯一产品与工程设计入口是 [`docs/design/terminal-next/README.md`](design/terminal-next/README.md)。本文件继续记录项目结构、实现状态和历史验收，不复制新的 UX 规范。后文旧 Phase/Release 段落是带日期的历史快照；当前证据、权限和源码计数以 canonical 现状审计及对应 CI/evidence 文件为准。

@@ -1,25 +1,21 @@
 ---
 status: canonical-index
-updated: 2026-11-16
-fact_baseline: "main@5f248631e6fff10e824de34cd73b2291fc8ab416"
+updated: 2026-12-03
+fact_baseline: "main@f0bdfb04020b60abc29968f900c01c5268c319b1"
 scope: "Terminal Next product, architecture, UX, security, acceptance and document governance entry"
 ---
 
 # Terminal Next 统一设计规格
 
-> 版本：3.0 设计收口稿
-> 更新：2026-11-16
-> 事实基线：`main` / `5f248631e6fff10e824de34cd73b2291fc8ab416`
-> 输入：用户提供的 v2.0 合订版（2026-11-13，外部文件）与仓库真实代码、测试和发布记录
-> 状态：设计 Draft；本目录不代表 UX-2～UX-4 已实现，也不改变运行时代码
+本目录是 Terminal Next 的唯一设计入口。产品与交互目标保存在 00～12。2026-12-03 的实施交接基于 `main@f0bdfb04`，覆盖 Core、系统凭据、内置扩展、可选智能与发布。11 月规格中的“当前实现”均对应其文档头的历史 SHA。
 
-这是 Terminal Next 的唯一设计入口。编码 Agent 从本文件开始，先读现状和架构，再读对应 UX 规格与 PR 计划。旧版设计草稿已经移入 [`archive/legacy-drafts/`](archive/legacy-drafts/)，真实验收、发布、安全审计和迁移历史继续保留在原路径，不能用设计文档替代它们。
+**实现者从 [58 · Terminal Next 实施交接](58-implementation-handoff.md) 开始，在 [62 · 实施任务与交付验收](62-delivery-plan.md) 领取切片。** 59～61 给出与生产入口相接的交互、数据和失败处理。候选资格见 [57 · Phase VI](57-phase-vi-release-delivery.md)；旧设计在 [archive](archive/legacy-drafts/)。
 
 ## 先读什么
 
 | 角色 | 阅读顺序 |
 | --- | --- |
-| 任何实现者 | [`01-current-state-and-gap.md`](01-current-state-and-gap.md) → [`02-architecture-and-invariants.md`](02-architecture-and-invariants.md) → [`10-pr-implementation-plan.md`](10-pr-implementation-plan.md) |
+| 任何实现者 | [实施基线](58-implementation-handoff.md) → [资源契约](02-architecture-and-invariants.md) → [任务与验收](62-delivery-plan.md) |
 | UI/交互 | [`03-ui-ux-blueprint.md`](03-ui-ux-blueprint.md) → [`04-ux1-terminal-workspace.md`](04-ux1-terminal-workspace.md) |
 | 凭据/安全 | [`05-ux2-credentials.md`](05-ux2-credentials.md) → [`08-data-security-migration.md`](08-data-security-migration.md) |
 | 插件/AI | [`06-ux3-extension-platform.md`](06-ux3-extension-platform.md) → [`07-ux4-ai-inspector.md`](07-ux4-ai-inspector.md) |
@@ -31,7 +27,7 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 | 文件 | 内容 |
 | --- | --- |
 | `00-product-blueprint.md` | 定位、用户、范围、里程碑、版本边界、成功判据 |
-| `01-current-state-and-gap.md` | 当前 HEAD 的代码事实、证据等级、已有/部分/未验证/仅设计能力 |
+| `01-current-state-and-gap.md` | 2026-11-16 基线的代码事实、证据等级、已有/部分/未验证/仅设计能力 |
 | `02-architecture-and-invariants.md` | Shell、Session、SFTP、Credential、Extension、AI、Inspector 的统一架构与不变量 |
 | `03-ui-ux-blueprint.md` | 信息架构、页面地图、设计 Token、状态、键盘、IME、平台和参考图约束 |
 | `04-ux1-terminal-workspace.md` | Terminal Workspace 的现状复审、交互、布局算法、生命周期契约和剩余验收 |
@@ -43,6 +39,11 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 | `10-pr-implementation-plan.md` | 已合并能力、补齐任务、新能力和可独立 Draft PR 顺序 |
 | `11-document-governance.md` | 旧文档映射、保留/归档/删除、引用迁移和文档门禁 |
 | `12-final-review-and-open-decisions.md` | 独立架构复审、已解决冲突、风险与需要产品负责人确认的事项 |
+| [58 · 实施交接](58-implementation-handoff.md) | 已有能力、蓝图场景、十项决策及资源所有权 |
+| [59 · 工作台与日志](59-workbench-and-logs.md) | 十个页面、跨平台交互、四个日志来源、分页和导出 |
+| [60 · 凭据与迁移](60-credentials-and-migration.md) | 试连、系统 Provider、原子切换、导入与恢复 |
+| [61 · 扩展、AI 与 Inspector](61-extensions-ai-inspector.md) | 可信扩展、可编辑审批、模型传输及按需探测 |
+| [62 · 实施任务与验收](62-delivery-plan.md) | ds4.1-f 的切片、依赖、验证和六项交付门禁 |
 
 ## 事实等级
 
@@ -57,7 +58,7 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 
 `PASS` 只表示指定 SHA、指定环境和指定证据均通过；`NOT_RUN`、`PARTIAL`、`BLOCKED` 不属于 PASS 的同义词。
 
-## 输入资料与参考图
+## 2026-11-16 设计输入与参考图
 
 本轮已经完整读取用户提供的 v2.0 合订版：
 
@@ -65,7 +66,7 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 
 v2.0 的文档头部声称基线为 `1a24eed`，并声称 10 张桌面图与 4 张 Windows 图已经位于 `assets/reference/`。本轮重新核对后，以当前仓库 HEAD 为准：
 
-- 当前 `main` 是 `5f248631e6fff10e824de34cd73b2291fc8ab416`，不能继续使用 v2.0 旧 SHA 作为现状。
+- 当时的 `main` 是 `5f248631e6fff10e824de34cd73b2291fc8ab416`，不能继续使用 v2.0 旧 SHA 作为现状。
 - 找到并纳入本目录的 10 张 1586×992 桌面参考图：[`assets/reference/desktop/`](assets/reference/desktop/)。
 - 当前执行环境没有找到 v2.0 声称的 4 张 Windows 参考图；本规格把它们标记为缺失，不用其他图片代替。
 - 参考图是视觉输入，不是产品截图，不是功能或数据证据。对应关系见 [`03-ui-ux-blueprint.md`](03-ui-ux-blueprint.md) 和 [`12-final-review-and-open-decisions.md`](12-final-review-and-open-decisions.md)。
@@ -80,6 +81,6 @@ v2.0 的文档头部声称基线为 `1a24eed`，并声称 10 张桌面图与 4 �
 - AI 默认只生成解释、摘要和命令草稿；模型输出不能直接写入 Shell，也不能拥有 SSH Secret、raw PTY handle 或 Session owner 权限。
 - 指纹路径有改动时，按 [`docs/release/workflow-rules.md`](../../release/workflow-rules.md) 重新冻结和采集证据，不手工修改旧 manifest。
 
-## 实施停止线
+## 设计与实施交接
 
-本轮只提交设计、索引、治理文件和参考资产。不得借设计 PR 顺手实现 UX-2、UX-3、UX-4，也不得改产品 Identifier、启用正式 Updater、切换默认 Credential Provider 或合并任何代码 PR。实施顺序、依赖和每个 PR 的完成定义见 [`10-pr-implementation-plan.md`](10-pr-implementation-plan.md)。
+本次交付提供详细规格与后续实现任务。2026-11-16 的原始 PR 拆分保存在 [10](10-pr-implementation-plan.md)；实现者按 [62](62-delivery-plan.md) 上列的依赖和验证交付。更改品牌、默认存储、正式签名或分发渠道前，按 [58 的决策表](58-implementation-handoff.md) 核对适用的发布与迁移条件。
