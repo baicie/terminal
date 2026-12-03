@@ -672,9 +672,23 @@ function profileHomeFor(spec) {
  * the directory they open is one.
  */
 function profileGroupFor(spec) {
-  if (path.basename(spec).startsWith('rc-task04-restore-stage-')) {
-    return 'rc-task04-restore'
-  }
+  /*
+   * Staged scenarios share one profile across a process boundary.
+   *
+   * Kept as an explicit map rather than a `*-stage-*` pattern: matching the suffix
+   * would silently group any future spec that happens to use the word, and the whole
+   * point of the group is that Stage B opens the exact profile Stage A wrote. The
+   * reset pair gets its own group so the in-process reset spec does not share state
+   * with the process-restart scenario.
+   */
+  const staged = new Map([
+    ['rc-task04-restore-stage-a.e2e.mjs', 'rc-task04-restore'],
+    ['rc-task04-restore-stage-b.e2e.mjs', 'rc-task04-restore'],
+    ['ddq16-reconnect-reset-stage-a.e2e.mjs', 'ddq16-reconnect-reset-restart'],
+    ['ddq16-reconnect-reset-stage-b.e2e.mjs', 'ddq16-reconnect-reset-restart'],
+  ])
+  const scenario = staged.get(path.basename(spec))
+  if (scenario !== undefined) return scenario
   return readSpecCaseId(spec)
 }
 
