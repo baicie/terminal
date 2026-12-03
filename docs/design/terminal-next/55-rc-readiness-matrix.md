@@ -1215,17 +1215,17 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | `WINDOWS_SESSION_DISCOVERY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | unit + real run | **PASS** | Windows 用 Win32_Process 找会话进程；run 46860125174 的 Windows GUI job 已真实通过 |
 | `WINDOWS_GUI_SSH_MATRIX` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real run | **PASS** | run 46860125174：Windows 的 rc-task23 五个 case 全 PASS（macOS/Linux 同） |
 | `NEW_PROCESS_BOOTSTRAPPED` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real binary | **PASS** | Stage A 正常退出由 runner 验证；Stage B 是新进程、新 WebDriver session，合同绑定 runId/profile/binary/source |
-| `POST_RESTORE_SSH` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + real SSH | **PARTIAL** | 本机 macOS 真实通过：Stage B 新 session 显示恢复数据并连真实 SSH；Windows/Linux 尚未跑新分支 |
+| `POST_RESTORE_SSH` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + real SSH | **PASS** | run 46970828282：macOS/Windows/Linux 三平台 Stage A/B PASS，Stage B 新 session 显示恢复数据并连真实 SSH |
 | `MID_LADDER_POLICY_UPDATE` | P1 | CORE_DAILY_DRIVER | DONE | unit + real GUI | **PASS** | run 46860125174 三平台 case E PASS；exact next delay 与 fixed budget 由假时钟单测证明 |
 | `RUNTIME_PREFLIGHT_WIRED` | P1 | INTERNAL_RC<br>SIGNED_PUBLIC_RELEASE | DONE | source-assertion + runtime manifest read | **PASS** | profile 路径、build manifest、binary SHA-256 与 source fingerprint 在启动前一致；证据写入 provenance |
-| `EVIDENCE_CURRENT_SOURCE_GATE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **FAIL** | qualification 模式报 7 项 STALE：六份证据来自 cf2a306a，当前源码是 ec4ef730 |
-| `GUI_SOAK_30MIN` | P1 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | workflow 已改为 deadline-driven、支持 Windows、拒绝 hosted 8h；尚未 dispatch |
-| `GUI_SOAK_2H` | P2 | CORE_DAILY_DRIVER | DONE | none | **NOT_RUN** | 同上，120 分钟档 |
-| `GUI_SOAK_8H` | P2 | SIGNED_PUBLIC_RELEASE | DONE | none | **NOT_RUN** | 同上，480 分钟档 |
-| `REQUIRED_CHECKS_AND_GUI_VERDICTS` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real CI | **PASS** | run 46860125156 / 46860125174：19/19 required checks green；三平台 GUI 均 12 PASS / 8 PARTIAL / 0 FAIL |
-| `RESTORE_FROM_USER_BACKUP` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + SQLite + SSH | **PARTIAL** | macOS 本机 PASS：备份→删除 Host/snippet→改 reconnect→GUI 恢复→Stage B 显示 Host、Snippet、策略并连 SSH；Windows/Linux 未跑 |
-| `SFTP_TWO_HOST_ISOLATION` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + two real SFTP roots | **PARTIAL** | macOS 本机 PASS：A 上传、B 下载、A/B/A 切换、双侧 SHA-256、关闭 A 后 B 仍可用；Windows/Linux 未跑 |
-| `DDQ12_INTERACTION_DURING_OUTPUT` | P1 | CORE_DAILY_DRIVER | DONE | real GUI | **PARTIAL** | macOS 本机 PASS：flood 期间 split、resize、键盘改变 split ratio；此前 PARTIAL 的 ratio gap 已关闭，三平台待跑 |
+| `EVIDENCE_CURRENT_SOURCE_GATE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | run 46965578393 按 fingerprint 044155f1… 重采六份证据与 raw logs；qualification 门禁 6/6 passed |
+| `GUI_SOAK_30MIN` | P1 | CORE_DAILY_DRIVER | DONE | real run | **PASS** | 三平台 30m PASS：macOS 1800796ms/447 cycles，Linux 1800396ms/511，Windows 1800325ms/343；5 phases 全 RAN |
+| `GUI_SOAK_2H` | P2 | CORE_DAILY_DRIVER | DONE | real run | **PASS** | 三平台 120m PASS：macOS 7200067ms/1798 cycles，Linux 7200489ms/1956，Windows 7200396ms/1538；5 phases 全 RAN |
+| `GUI_SOAK_8H` | P2 | SIGNED_PUBLIC_RELEASE | DONE | none | **NOT_RUN** | 8 小时超过 GitHub-hosted 6 小时上限，需要自托管长时 runner |
+| `REQUIRED_CHECKS_AND_GUI_VERDICTS` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | real CI | **PASS** | PR #215 run 46970828209 / 46970828282：19/19 checks green；三平台 GUI 均 15 PASS / 7 PARTIAL / 0 FAIL |
+| `RESTORE_FROM_USER_BACKUP` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + SQLite + SSH | **PASS** | run 46970828282 三平台 PASS：备份→删除 Host/snippet→改 reconnect→GUI 恢复→Stage B 显示 Host、Snippet、策略并连 SSH |
+| `SFTP_TWO_HOST_ISOLATION` | P0 | CORE_DAILY_DRIVER | DONE | real GUI + two real SFTP roots | **PASS** | run 46970828282 三平台 PASS：A 上传、B 下载、A/B/A 切换、双侧 SHA-256、关闭 A 后 B 仍可用 |
+| `DDQ12_INTERACTION_DURING_OUTPUT` | P1 | CORE_DAILY_DRIVER | DONE | real GUI | **PASS** | run 46970828282 三平台 PASS：flood 期间 split、resize、键盘改变 split ratio；ratio gap 已关闭 |
 | `GUI_GAP_CLASSIFICATION` | P1 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | structured evidence | **PASS** | 剩余 PARTIAL gap 均带 HARNESS_UNSUPPORTED / EXTERNAL_ENVIRONMENT / COVERED_ELSEWHERE / DIAGNOSTIC_ONLY 分类；无无原因 PARTIAL |
 | `P0_P1_BLOCKER_POLICY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | 准入级由 requiredFor + verdict 计算；PASS 不能带 blocker，非 PASS 必须写 blocker，不能用改名降低要求 |
 | `INSTALLER_IDENTITY_CONSISTENCY` | P0 | SIGNED_PUBLIC_RELEASE | DONE | static gate | **NOT_RUN** | 版本/架构静态一致性已有门禁；真实 NSIS/DMG 身份与签名一致性未在正式产物上验证 |
@@ -1242,8 +1242,8 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | --- | --- | --- |
 | INTERNAL_QA_READY | **READY** | — |
 | INTERNAL_RC_READY | **READY** | — |
-| CORE_DAILY_DRIVER_READY | **NOT_READY** | `POST_RESTORE_SSH`, `GUI_SOAK_30MIN`, `GUI_SOAK_2H`, `RESTORE_FROM_USER_BACKUP`, `SFTP_TWO_HOST_ISOLATION`, `DDQ12_INTERACTION_DURING_OUTPUT`, `RESET_TO_DEFAULT`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
-| SIGNED_PUBLIC_RELEASE_READY | **NOT_READY** | `EVIDENCE_CURRENT_SOURCE_GATE`, `GUI_SOAK_8H`, `INSTALLER_IDENTITY_CONSISTENCY`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+| CORE_DAILY_DRIVER_READY | **NOT_READY** | `RESET_TO_DEFAULT`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+| SIGNED_PUBLIC_RELEASE_READY | **NOT_READY** | `GUI_SOAK_8H`, `INSTALLER_IDENTITY_CONSISTENCY`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
 
 <!-- END GENERATED READINESS TABLE -->
 

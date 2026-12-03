@@ -5326,7 +5326,7 @@ vitest 增加全局 i18n 初始化；`update-check.test.tsx` 显式固定英文�
 ### Issue #197: 恢复后 SSH 与两 Host SFTP 的产品级证据此前缺失 🟡 本机已补，三平台待跑（2026-12-03）
 
 **严重程度**: 🔴 P0
-**状态**: 🟡 macOS 本机 PASS；Windows/Linux pending
+**状态**: ✅ 三平台 PASS（run `46970828282`）
 
 旧 `rc-task04` 在用例内杀掉自己依赖的应用进程，之后只能读 SQLite，无法证明新进程
 GUI 显示恢复数据，也无法用恢复后的 Host 连接 SSH。旧 SFTP 用例只做单 Host 字节校验，
@@ -5343,4 +5343,4 @@ GUI 显示恢复数据，也无法用恢复后的 Host 连接 SSH。旧 SFTP 用
 - 新增 `e2e-10-sftp-two-host-isolation`：A 上传、B 下载、A/B/A 切换、双侧 SHA-256，
   关闭 A 后 B 仍连接可用。
 
-**剩余**: 在 Windows/Linux 跑同一 spec；Windows NSIS A→B 仍需一次性 profile/VM。
+**剩余**: Windows NSIS A→B 仍需一次性 profile/VM；与恢复产品链路无关。

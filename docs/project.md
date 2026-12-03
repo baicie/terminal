@@ -1881,9 +1881,11 @@ const response = await teamApi.listTeams()
 - 删除 `EXPECTED_TEARDOWN`；非零退出不再有宽恕路径。
 - Renderer 引入独立 health state 与有界初始化；两 Host SFTP 隔离和 DDQ12
   flood 期间 split/resize/ratio 均在本机真实 PASS。
-- GUI soak 改为 deadline-driven、Windows 可运行；1 分钟冒烟 PASS。
-- 剩余：三平台 30m/2h/8h soak、Windows NSIS A→B、六份正式证据重采、签名与人工验收。
+- GUI soak 改为 deadline-driven、Windows 可运行；30m 与 2h 三平台全部 PASS。
+- 六份正式证据已在 fingerprint `044155f1…` 上重采，qualification 门禁 6/6 PASS。
+- 剩余：8h soak（需自托管长时 runner）、Windows NSIS A→B、签名、reset-to-default
+  真机点击与两项人工验收。
 
 ---
 
-_文档更新时间: 2026-12-03 (Phase V 最终资格：两阶段恢复、Renderer、两 Host SFTP、DDQ12 与 deadline soak 已落盘；Windows 安装升级、正式证据重采、签名和人工验收仍为外部/未运行项)_
+_文档更新时间: 2026-12-03 (Phase V 最终资格：三平台两阶段恢复、Renderer、两 Host SFTP、DDQ12、30m/2h soak 与当前源码证据均 PASS；8h、Windows 安装升级、签名和人工验收仍为外部/未运行项)_

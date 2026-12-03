@@ -2364,9 +2364,9 @@ _最后更新：2026-10-11 - Phase 6.32 五种 SSH 认证路径初连与重连�
 - [x] GUI gap 加入 HARNESS_UNSUPPORTED / EXTERNAL_ENVIRONMENT / COVERED_ELSEWHERE /
       DIAGNOSTIC_ONLY 分类。
 - [x] GUI soak 改为 deadline-driven，支持 Windows；1 分钟本机冒烟 PASS（5 phases × 13 rounds）。
-- [ ] 30 分钟 soak：macOS / Linux / Windows 三平台。
-- [ ] 2 小时 soak：三平台。
+- [x] 30 分钟 soak：macOS / Linux / Windows 三平台全部 PASS。
+- [x] 2 小时 soak：三平台全部 PASS（约 7200 秒有效 workload）。
 - [ ] 8 小时 soak：需要自托管长时 runner（BLOCKED_EXTERNAL）。
 - [ ] Windows NSIS A→B：需要一次性 profile/VM（BLOCKED_EXTERNAL）。
-- [ ] 六份正式证据按当前源码重采；当前 qualification 仍会 STALE。
+- [x] 六份正式证据按当前源码重采（run `46965578393`，qualification PASS）。
 - [ ] 真实 Vault 主密码、物理键盘/IME、七天日用（人工/外部）。
