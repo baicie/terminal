@@ -1229,7 +1229,7 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | `GUI_GAP_CLASSIFICATION` | P1 | INTERNAL_RC<br>CORE_DAILY_DRIVER | DONE | structured evidence | **PASS** | 剩余 PARTIAL gap 均带 HARNESS_UNSUPPORTED / EXTERNAL_ENVIRONMENT / COVERED_ELSEWHERE / DIAGNOSTIC_ONLY 分类；无无原因 PARTIAL |
 | `P0_P1_BLOCKER_POLICY` | P0 | INTERNAL_RC<br>CORE_DAILY_DRIVER<br>SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | 准入级由 requiredFor + verdict 计算；PASS 不能带 blocker，非 PASS 必须写 blocker，不能用改名降低要求 |
 | `INSTALLER_IDENTITY_CONSISTENCY` | P0 | SIGNED_PUBLIC_RELEASE | DONE | static gate | **NOT_RUN** | 版本/架构静态一致性已有门禁；真实 NSIS/DMG 身份与签名一致性未在正式产物上验证 |
-| `RESET_TO_DEFAULT` | P1 | CORE_DAILY_DRIVER | DONE | unit only | **NOT_RUN** | 重连策略的恢复默认控件有单测；旧矩阵记录的「真机未点」仍未在本轮补上 |
+| `RESET_TO_DEFAULT` | P1 | CORE_DAILY_DRIVER | DONE | real GUI macOS/Linux/Windows + true process restart + unit | **PASS** | 三平台真实 WebView 点击 Reset：双字段、单字段、未保存取消与 Stage A/B 真进程重启均 PASS；SQLite JSON 中两个键被删除，而不是写入 5/500 |
 | `PRODUCTION_ARTIFACT_PROBES_ABSENT` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate | **PASS** | 生产 bundle 不含 gui-e2e probe 与 smoke 入口 |
 | `WINDOWS_INSTALL_UPGRADE` | P0 | SIGNED_PUBLIC_RELEASE | DONE | gate + isolated run | **NOT_RUN** | 共享 runner 上按设计拒绝；需要一次性 Windows 账户或 VM |
 | `SIGNED_RELEASE` | P0 | SIGNED_PUBLIC_RELEASE | BLOCKED_EXTERNAL | none | **NOT_RUN** | Apple notarization / Windows Authenticode / updater pubkey |
@@ -1242,7 +1242,7 @@ MID_LADDER_POLICY_UPDATE       = 见 18.3
 | --- | --- | --- |
 | INTERNAL_QA_READY | **READY** | — |
 | INTERNAL_RC_READY | **READY** | — |
-| CORE_DAILY_DRIVER_READY | **NOT_READY** | `RESET_TO_DEFAULT`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
+| CORE_DAILY_DRIVER_READY | **NOT_READY** | `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
 | SIGNED_PUBLIC_RELEASE_READY | **NOT_READY** | `GUI_SOAK_8H`, `INSTALLER_IDENTITY_CONSISTENCY`, `WINDOWS_INSTALL_UPGRADE`, `SIGNED_RELEASE`, `MANUAL_KEYBOARD_ACCEPTANCE`, `MANUAL_7DAY_ACCEPTANCE` |
 
 <!-- END GENERATED READINESS TABLE -->

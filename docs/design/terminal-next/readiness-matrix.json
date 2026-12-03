@@ -514,13 +514,17 @@
       "priority": "P1",
       "requiredFor": ["CORE_DAILY_DRIVER"],
       "implementationStatus": "DONE",
-      "evidenceLevel": "unit only",
+      "evidenceLevel": "real GUI macOS/Linux/Windows + true process restart + unit",
       "evidenceRefs": [
+        "e2e/gui/specs/ddq16-reconnect-reset.e2e.mjs",
+        "e2e/gui/specs/ddq16-reconnect-reset-stage-a.e2e.mjs",
+        "e2e/gui/specs/ddq16-reconnect-reset-stage-b.e2e.mjs",
+        "e2e/gui/fixtures/reconnect-settings.mjs",
         "packages/frontend/src/view/settings/reconnect-settings-wiring.test.tsx"
       ],
-      "verdict": "NOT_RUN",
-      "summary": "重连策略的恢复默认控件有单测；旧矩阵记录的「真机未点」仍未在本轮补上",
-      "blockers": ["click reset-to-default in a real WebView"]
+      "verdict": "PASS",
+      "summary": "三平台真实 WebView 点击 Reset：双字段、单字段、未保存取消与 Stage A/B 真进程重启均 PASS；SQLite JSON 中两个键被删除，而不是写入 5/500",
+      "blockers": []
     },
     {
       "id": "PRODUCTION_ARTIFACT_PROBES_ABSENT",

@@ -2370,3 +2370,18 @@ _最后更新：2026-10-11 - Phase 6.32 五种 SSH 认证路径初连与重连�
 - [ ] Windows NSIS A→B：需要一次性 profile/VM（BLOCKED_EXTERNAL）。
 - [x] 六份正式证据按当前源码重采（run `46965578393`，qualification PASS）。
 - [ ] 真实 Vault 主密码、物理键盘/IME、七天日用（人工/外部）。
+
+### 2026-12-03 Phase VI - Release Delivery & Operational Acceptance 🟡 自动化 27/27 完成
+
+- [x] PR #216 合并为 `83e4d4fa`；required checks 与三平台 GUI 全绿。
+- [x] `RESET_TO_DEFAULT` 三平台真机 PASS：双字段、单字段、未保存取消、
+      Stage A/B 真进程重启；84/84 用例通过。
+- [x] SQLite `json_type` + `Object.hasOwn` 区分 absent / null / 空串 / 0 / 默认值。
+- [x] Windows 环境 preflight（PowerShell 收集 + Node 判定）与 7 项负向测试；
+      共享 runner fail-closed。
+- [x] readiness matrix 更新为 27 PASS / 6 NOT_RUN；当前环境可执行 27/27。
+- [x] Phase VI 最终报告与 Windows/Soak/Signing/人工验收准备文档。
+- [ ] `WINDOWS_INSTALL_UPGRADE`（BLOCKED_EXTERNAL：一次性 Windows VM/专用 runner）。
+- [ ] `INSTALLER_IDENTITY_CONSISTENCY` / `SIGNED_RELEASE`（BLOCKED_EXTERNAL：签名身份）。
+- [ ] `GUI_SOAK_8H`（BLOCKED_EXTERNAL：自托管长时 runner）。
+- [ ] `MANUAL_KEYBOARD_ACCEPTANCE` / `MANUAL_7DAY_ACCEPTANCE`（真人执行）。

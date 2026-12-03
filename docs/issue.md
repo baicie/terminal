@@ -6,6 +6,16 @@
 
 ---
 
+## Phase VI 交付记录（2026-12-03）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已修复 | `RESET_TO_DEFAULT` 真机未点 | 三平台 GUI run `47046330171`：Reset 双字段、单字段、未保存取消、Stage A/B 真进程重启全部 PASS；矩阵 27/27 可执行项通过 |
+| 📋 已知非必需 flake | macOS current-version upgrade 在 hosted runner 的 single-instance database/schema 等待处超时 | Upgrade E2E run `47046250758` job `144055648850`；重跑同样失败；required checks 不受影响，不能把该 job 当作升级 PASS |
+| ⛔ BLOCKED_EXTERNAL | Windows 当前候选 NSIS A→B、安装器身份、8h soak、正式签名 | 分别缺一次性 Windows 环境、长时 Runner、Apple/Windows 签名身份；保持 NOT_RUN |
+
+---
+
 ## Terminal Next 当前复审待办（2026-11-16）
 
 以下条目来自当前 `main=5f248631…` 的设计复审，尚未在本设计 PR 中修改运行时代码；执行入口和验收口径见 [`docs/design/terminal-next/01-current-state-and-gap.md`](design/terminal-next/01-current-state-and-gap.md)、[`04-ux1-terminal-workspace.md`](design/terminal-next/04-ux1-terminal-workspace.md) 和 [`10-pr-implementation-plan.md`](design/terminal-next/10-pr-implementation-plan.md)。
