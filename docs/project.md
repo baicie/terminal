@@ -1888,4 +1888,20 @@ const response = await teamApi.listTeams()
 
 ---
 
-_文档更新时间: 2026-12-03 (Phase V 最终资格：三平台两阶段恢复、Renderer、两 Host SFTP、DDQ12、30m/2h soak 与当前源码证据均 PASS；8h、Windows 安装升级、签名和人工验收仍为外部/未运行项)_
+### Phase VI - Release Delivery & Operational Acceptance 🟡 自动化 27/27 完成，外部交付项待补
+
+- PR #216 合并为 `83e4d4fa`；required checks 与三平台 GUI 全绿。
+- `RESET_TO_DEFAULT` 真机完成：三平台 84/84 用例通过，18 PASS / 7 PARTIAL / 0 FAIL；
+  Reset 双字段、单字段、未保存取消与 Stage A/B 真进程重启全部 PASS。
+- SQLite 用 `json_type` + `Object.hasOwn` 区分 absent / null / 空串 / 0 / 默认数值。
+- 新增 Windows 环境 preflight；共享 runner 正确 fail-closed，真实安装升级仍缺
+  一次性 Windows 环境。
+- 8h soak、签名发布、Windows 安装升级与两项人工验收保持
+  `NOT_RUN / BLOCKED_EXTERNAL`。
+- readiness matrix：**27 PASS / 6 NOT_RUN**；当前环境可执行 **27/27 = 100%**，
+  全部正式验收 **27/33 = 81.8%**。
+- 最终报告：`docs/design/terminal-next/57-phase-vi-release-delivery.md`。
+
+---
+
+_文档更新时间: 2026-12-03 (Phase VI：RESET_TO_DEFAULT 三平台真实 GUI 与真进程重启 PASS；Windows 环境 preflight 完成；8h、Windows 安装升级、签名和人工验收仍为外部/未运行项)_
