@@ -28,9 +28,10 @@ Terminal 提交：`eb63c7fb60cb802b2f510a85c7577273e86a2cf6`（干净树，隔�
 
 ## Windows / Linux
 
-本机只有 macOS。`native-gui-e2e.yml` 的 Windows 与 Linux job 是信息性 job，
-本次未触发远端 CI，也未在本机运行 WebView2/WebKitGTK，因此无法提供这两个平台的
-真实读数或截图。阻断为“当前环境无 Windows/Linux 桌面宿主”，不是产品已通过。
+本机只有 macOS。`native-gui-e2e.yml` 的 Windows 与 Linux job 是信息性 job；
+本次未触发远端 CI，无法确认它们是否在货真价实地执行，也未在本机运行
+WebView2/WebKitGTK，因此无法提供这两个平台的真实读数或截图。
+阻断为“当前环境无 Windows/Linux 桌面宿主且未触发 CI”，不是产品已通过。
 
 ## 已知边界
 
