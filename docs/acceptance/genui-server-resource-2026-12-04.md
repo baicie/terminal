@@ -1,7 +1,10 @@
 # GenUI 服务器资源卡验收记录
 
 日期：2026-12-04　UI：`256cc515b6e3aeec0242699f8035a04906067092`
-Terminal 提交：`f2fb35c7d045a7396a25bffd2c30c1b2b9fcc47c`（干净树，隔离 worktree `terminal-genui-wc`）
+Terminal 验收运行提交：`f2fb35c7d045a7396a25bffd2c30c1b2b9fcc47c`（干净树，隔离 worktree `terminal-genui-wc`）
+
+该提交之后只移除了未使用的旧 UI `f41bc79` vendor 闭包和同步本节记录；
+实现提交与 `vendor/genui/ui-256cc51...` 的制品保持不变。最终交付 SHA 见本次回复。
 
 ## 合成回放
 
