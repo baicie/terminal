@@ -18,7 +18,7 @@ Terminal 验收运行提交：`f2fb35c7d045a7396a25bffd2c30c1b2b9fcc47c`（干�
 ## 真实 macOS 桌面
 
 - 平台：macOS 24.6.0 arm64，WKWebView 605.1.15。
-- 命令：`node scripts/run-gui-e2e.mjs --spec specs/e2e-04-dock-occupants.e2e.mjs`
+- 命令（`f2fb35c7` 上）：`node scripts/run-gui-e2e.mjs --spec specs/e2e-04-dock-occupants.e2e.mjs`
   （Node 24.16.0，`gui-e2e,custom-protocol`）。
 - 结果：6/6 case 通过；spec verdict `PARTIAL`，原因是该文件原有两条声明缺口
   （无模型端点、snippet 由 e2e-05 覆盖），`failures: []`。
