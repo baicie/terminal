@@ -22,8 +22,16 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { AiAction, AiRun } from '@/features/ai/ai-run-state'
-import { buildContext, type ApprovedContext, type ContextKind } from '@/features/ai/context-review'
-import { profileProblem, type ModelProfilePublic } from '@/features/ai/model-profile'
+import { ServerResourcePanel } from '@/features/genui/ServerResourcePanel'
+import {
+  buildContext,
+  type ApprovedContext,
+  type ContextKind,
+} from '@/features/ai/context-review'
+import {
+  profileProblem,
+  type ModelProfilePublic,
+} from '@/features/ai/model-profile'
 import type { AiRunner, StartResult } from '@/features/ai/ai-runner'
 import { AiDockResult } from './ai-dock-result'
 import { AiDockConfig } from './ai-dock-config'
@@ -37,7 +45,11 @@ interface AiDockProps {
   sessionId: string | null
   /** The backend session behind the selection; see `buildContext`. */
   backendSessionId?: string | null
+  /** The backend SSH session behind the active tab, for local read-only tools. */
+  sshSessionId?: string | null
   hostId: string | null
+  /** A human-readable host/tab label for the local tool result. */
+  hostLabel?: string | null
   onClose: () => void
   /** Called when the user asks to save a draft as a snippet. */
   onSaveSnippet?: (text: string) => void
@@ -57,7 +69,9 @@ export function AiDock({
   selectedText,
   sessionId,
   backendSessionId = null,
+  sshSessionId = null,
   hostId,
+  hostLabel = null,
   onClose,
   onSaveSnippet,
 }: AiDockProps) {
@@ -65,7 +79,9 @@ export function AiDock({
   const [run, setRun] = useState<AiRun>(() => runner.current())
   // The runner owns the state; this only mirrors it for rendering.
   useEffect(() => runner.subscribe(setRun), [runner])
-  const [profileId, setProfileId] = useState<string>(() => profiles[0]?.id ?? '')
+  const [profileId, setProfileId] = useState<string>(
+    () => profiles[0]?.id ?? '',
+  )
   const [action, setAction] = useState<AiAction>('explain-selection')
   const [approved, setApproved] = useState<ApprovedContext | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
@@ -102,7 +118,11 @@ export function AiDock({
     if (!profile || !candidate) return
     const approvedContext: ApprovedContext = { ...candidate, approved: true }
     setApproved(approvedContext)
-    const result: StartResult = await runner.start({ action, profile, context: approvedContext })
+    const result: StartResult = await runner.start({
+      action,
+      profile,
+      context: approvedContext,
+    })
     if (!result.ok) {
       setRefusal(result.message)
       return
@@ -133,8 +153,17 @@ export function AiDock({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-3">
+          <ServerResourcePanel
+            hostId={hostId}
+            sessionId={sshSessionId}
+            hostLabel={hostLabel}
+          />
+
           {!candidate && (
-            <p className="text-sm text-muted-foreground" data-testid="ai-no-selection">
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="ai-no-selection"
+            >
               {t('ai.selectSomething')}
             </p>
           )}
@@ -147,14 +176,22 @@ export function AiDock({
               <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
                 {candidate.preview}
               </pre>
-              <Button size="sm" onClick={() => void start()} disabled={Boolean(profileIssue)}>
+              <Button
+                size="sm"
+                onClick={() => void start()}
+                disabled={Boolean(profileIssue)}
+              >
                 {t('ai.approveAndSend')}
               </Button>
             </div>
           )}
 
           {refusal && (
-            <p className="text-sm text-destructive" role="alert" data-testid="ai-refusal">
+            <p
+              className="text-sm text-destructive"
+              role="alert"
+              data-testid="ai-refusal"
+            >
               {refusal}
             </p>
           )}

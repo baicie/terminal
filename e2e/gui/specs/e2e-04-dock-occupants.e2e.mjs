@@ -44,7 +44,7 @@ const CASE = 'e2e-04'
  * not counted by hand: a spec that drops a case has to drop this number in the
  * same commit, which is the point.
  */
-export const EXPECTED_CASES = 5
+export const EXPECTED_CASES = 6
 
 
 /** The occupants, in the order the cases drive them. */
@@ -565,6 +565,102 @@ describe('Context Dock occupants — real WebView', () => {
     }
     if (dock.contextPreview && dock.noSelection) {
       check(false, 'the AI dock showed both a context preview and a no-selection state')
+    }
+  })
+
+  it('the AI dock reads the active SSH host through the GenUI card, or says why not', async () => {
+    const opened = await runPaletteAction('Open the AI assistant')
+    const state = await readState()
+    if (!state.panelExists || state.occupant !== 'ai') {
+      check(
+        false,
+        `the AI dock is REQUIRED but did not open: ${JSON.stringify(opened)} ` +
+          `(panelExists=${state.panelExists}, occupant=${state.occupant})`,
+      )
+    }
+
+    const entry = await browser.execute(() => {
+      const root = document.querySelector('[data-testid="genui-resource-entry"]')
+      if (!root) return null
+      const button = root.querySelector('button')
+      return {
+        text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        enabled: button ? !button.disabled : false,
+        hasSession: Boolean(process.env.GUI_E2E_SSH_PORT),
+      }
+    })
+    if (!entry) {
+      // The card lives outside the model-approval gate, so it must be there in both
+      // configurations: with an SSH host and without one.
+      check(false, 'the AI dock rendered no GenUI resource entry')
+    }
+    measurements.genuiEntry = entry
+    notes.push(`genui resource entry: ${JSON.stringify(entry)}`)
+
+    if (process.env.GUI_E2E_SSH_PORT) {
+      if (!entry.enabled) {
+        check(false, 'the GenUI entry is disabled while an SSH tab is connected')
+      }
+      await browser.execute(() => {
+        const root = document.querySelector('[data-testid="genui-resource-entry"]')
+        root?.querySelector('button')?.click()
+      })
+      const card = await browser
+        .waitUntil(
+          async () =>
+            browser.execute(() => {
+              const root = document.querySelector('[data-testid="genui-resource-card"]')
+              if (!root) return null
+              const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim()
+              return {
+                text,
+                mounted: document.querySelector('[data-zw-genui-surface]') !== null,
+                busy: /collecting|collecte|采集中/i.test(text),
+                hasObserved: /observed|relevé|采集时间/i.test(text),
+                hasReading: /(?:^|\D)\d{1,3}(?:\D|$)/.test(text),
+                hasFailure: /failed|échec|失败/i.test(text),
+              }
+            }),
+          { timeout: 20_000, interval: 250, timeoutMsg: 'the GenUI card produced no settled state' },
+        )
+        .catch(() => null)
+      measurements.genuiCard = card
+      if (!card) {
+        check(false, 'the GenUI card did not settle into a visible state')
+      }
+      notes.push(`genui card: ${JSON.stringify(card.text)}`)
+      if (!card.mounted) {
+        check(false, 'the GenUI card rendered without its zw-genui-surface host')
+      }
+      if (card.hasFailure) {
+        check(
+          false,
+          `the GenUI card failed to read the live host: ${JSON.stringify(card.text)}`,
+        )
+      }
+      if (!card.hasObserved && !card.busy) {
+        check(false, `the GenUI card never showed an observation: ${JSON.stringify(card.text)}`)
+      }
+      if (!card.hasReading && !card.busy) {
+        check(false, `the GenUI card showed no reading: ${JSON.stringify(card.text)}`)
+      }
+    } else if (entry.enabled) {
+      check(false, 'the GenUI entry is enabled with no SSH session')
+    }
+
+    // Closing the card must not tear down the interactive terminal: the canvas is
+    // outside the AI dock and is checked by the existing close cases.
+    const closed = await browser.execute(() => {
+      const root = document.querySelector('[data-testid="genui-resource-card"]')
+      root?.querySelector('button')?.click()
+      return document.querySelector('[data-testid="genui-resource-card"]') === null
+    })
+    if (process.env.GUI_E2E_SSH_PORT && !closed) {
+      check(false, 'the GenUI card did not close')
+    }
+    const after = await readState()
+    if (!after.terminalCanvas) {
+      check(false, 'closing the GenUI card removed the terminal canvas')
     }
   })
 

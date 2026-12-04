@@ -58,7 +58,11 @@ export const DOCK_WIDTH = 300
  * transfers, same close semantics. What changes is only where its pixels come from
  * — and a close button, so the user is never trapped behind a panel.
  */
-export function RightPanel({ mode = 'column' }: { mode?: 'column' | 'overlay' }) {
+export function RightPanel({
+  mode = 'column',
+}: {
+  mode?: 'column' | 'overlay'
+}) {
   const { t } = useTranslation()
   const rightPanel = useRightPanelStore(state => state.rightPanel)
   const setRightPanel = useRightPanelStore(state => state.setRightPanel)
@@ -76,7 +80,10 @@ export function RightPanel({ mode = 'column' }: { mode?: 'column' | 'overlay' })
   // not the tab id. They are different values: the session manager keys its records by
   // tab id and the backend has never seen that value, so passing it meant an exec
   // against a session that does not exist.
-  const inspectorSessionId = useInspectorSessionId(rightPanel === 'inspector', activeTab?.id ?? null)
+  const inspectorSessionId = useInspectorSessionId(
+    rightPanel === 'inspector' || rightPanel === 'ai',
+    activeTab?.id ?? null,
+  )
   if (rightPanel === 'none') return null
   // A mode the union names but this build does not render — `snippets`, `inspector`
   // and `ai` are declared for the contract, not shipped. Rendering the dock empty
@@ -130,6 +137,8 @@ export function RightPanel({ mode = 'column' }: { mode?: 'column' | 'overlay' })
           sessionId={selection?.sessionId ?? null}
           backendSessionId={selection?.backendSessionId ?? null}
           hostId={activeTab?.hostId ?? null}
+          hostLabel={activeTab?.label ?? null}
+          sshSessionId={inspectorSessionId}
           onClose={() => setRightPanel('none')}
         />
       ) : rightPanel === 'snippets' ? (
