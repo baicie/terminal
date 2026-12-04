@@ -1,11 +1,11 @@
 {
-  "runId": "gui-1796381700996-68594",
-  "generatedAt": "2026-12-04T10:55:26.357Z",
+  "runId": "gui-1796383146174-78495",
+  "generatedAt": "2026-12-04T11:19:37.811Z",
   "outcomes": [
     {
       "specId": "specs/e2e-04-dock-occupants.e2e.mjs",
-      "runId": "gui-1796381700996-68594",
-      "invocationId": "gui-1796381700996-68594/e2e-04",
+      "runId": "gui-1796383146174-78495",
+      "invocationId": "gui-1796383146174-78495/e2e-04",
       "assertionVerdict": "PARTIAL",
       "processVerdict": "CLEAN",
       "lifecycleVerdict": "NONE",

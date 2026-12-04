@@ -1,7 +1,7 @@
 # GenUI 服务器资源卡验收记录
 
-日期：2026-12-04　UI：`f41bc79e76137d68efcaca4f5760cf7d5ed143d0`
-Terminal 提交：`95cf8ddbc0ec3d4457246421f431891ae5373b34`（干净树，隔离 worktree `terminal-genui-wc`）
+日期：2026-12-04　UI：`256cc515b6e3aeec0242699f8035a04906067092`
+Terminal 提交：`f2fb35c7d045a7396a25bffd2c30c1b2b9fcc47c`（干净树，隔离 worktree `terminal-genui-wc`）
 
 ## 合成回放
 
@@ -9,8 +9,8 @@ Terminal 提交：`95cf8ddbc0ec3d4457246421f431891ae5373b34`（干净树，隔�
 - 刷新：一次点击只产生一次 `refresh_inspector` action。
 - 目录：十二种组件可见；同父反向重排保留原 DOM；非法图整条拒绝并保留旧视图；
   未知组件只降级自身，补发有效定义后恢复。
-- 命令：`AI_E2E_BROWSERS=chromium pnpm vitest --project ai-browser-e2e --run e2e/ai-browser/genui-resource.spec.ts`
-  → 5/5 通过（Chromium）。Firefox 与 WebKit 的 Playwright 浏览器未安装，未运行。
+- 命令：`pnpm vitest --project ai-browser-e2e --run e2e/ai-browser/genui-resource.spec.ts`
+  → 15/15 通过（Chromium、Firefox、WebKit 各 5 项）。
 
 ## 真实 macOS 桌面
 
@@ -19,12 +19,12 @@ Terminal 提交：`95cf8ddbc0ec3d4457246421f431891ae5373b34`（干净树，隔�
   （Node 24.16.0，`gui-e2e,custom-protocol`）。
 - 结果：6/6 case 通过；spec verdict `PARTIAL`，原因是该文件原有两条声明缺口
   （无模型端点、snippet 由 e2e-05 覆盖），`failures: []`。
-- 本机临时 sshd 上，卡片状态 `Collected`，采集时间 `2026/12/4 18:55:25`，
-  1 分钟负载 `5.18`，磁盘 `/` 使用 `5%`；Inspector 同源读数同时存在。
+- 本机临时 sshd 上，卡片状态 `Collected`，采集时间 `2026/12/4 19:19:36`，
+  1 分钟负载 `11.37`，磁盘 `/` 使用 `5%`；Inspector 同源读数同时存在。
 - 关闭卡片后 `[data-terminal-canvas]` 与 `.xterm` 仍在，SSH tab 保持
   `Connected`。
 - 证据：`e2e/gui/artifacts/e2e-04/e2e-04.json` 与
-  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796381725132.png`；`source.dirty=false`。
+  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796383176663.png`；`source.dirty=false`。
 
 ## Windows / Linux
 
