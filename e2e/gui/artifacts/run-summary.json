@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-04T11:19:38.015Z",
+  "ranAt": "2026-12-04T13:12:02.463Z",
   "platform": {
     "platform": "darwin",
     "arch": "arm64",
@@ -10,14 +10,14 @@
   },
   "runtimePreflight": {
     "result": "PASS",
-    "sourceFingerprint": "0a857a0386b677362083320ca59a82fdd83a4e3dfabea74c868d84159d8a5157",
-    "binarySha256": "fc46a970f93da7c22cbf15a8e26addfad9d10c3289fb94d905443af57267ffcd",
-    "buildManifestSha256": "cfc0fe2091cc32ccffd256a466f6dd8706171b3f9c9f952934db0188a649cfbf",
+    "sourceFingerprint": "325ad374ab66f80a2bba43450b7eb05bf6aec759dfd80b01090208fd1290bc3e",
+    "binarySha256": "eeaa0b7611164f094d8023edc75aca5fe674b19b1580ee3ea1184cd62c5a002e",
+    "buildManifestSha256": "27adc4aab4c087e2d3d7082cbdb4e493b833cb09649f8f63595c20cba19af8aa",
     "buildManifestPath": "src-tauri/target/release/build-manifest.json",
-    "buildManifestBuiltAt": "2026-12-04T11:18:45.089Z"
+    "buildManifestBuiltAt": "2026-12-04T13:10:59.519Z"
   },
   "isolatedProfile": {
-    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-78495-1796383145550",
+    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-9640-1796389895506",
     "variables": [
       "HOME",
       "USERPROFILE",
@@ -31,7 +31,7 @@
   },
   "sshFixture": {
     "started": true,
-    "port": 51884,
+    "port": 49568,
     "capabilities": {
       "canAuthenticate": true,
       "canRunCommand": true,
