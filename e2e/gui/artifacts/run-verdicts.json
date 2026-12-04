@@ -1,0 +1,31 @@
+{
+  "runId": "gui-1796380902024-65045",
+  "generatedAt": "2026-12-04T10:42:09.405Z",
+  "outcomes": [
+    {
+      "specId": "specs/e2e-04-dock-occupants.e2e.mjs",
+      "runId": "gui-1796380902024-65045",
+      "invocationId": "gui-1796380902024-65045/e2e-04",
+      "assertionVerdict": "PARTIAL",
+      "processVerdict": "CLEAN",
+      "lifecycleVerdict": "NONE",
+      "caseVerdict": "MATCH",
+      "cases": {
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0
+      },
+      "expectedCases": 6,
+      "finalVerdict": "PARTIAL",
+      "reasons": [],
+      "problems": [],
+      "process": {
+        "ok": true,
+        "status": 0,
+        "signal": null,
+        "error": null,
+        "command": "npx wdio run wdio.conf.mjs --spec specs/e2e-04-dock-occupants.e2e.mjs"
+      }
+    }
+  ]
+}

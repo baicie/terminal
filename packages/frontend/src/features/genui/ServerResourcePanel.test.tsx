@@ -5,9 +5,10 @@ import type { ProbeResult } from '@/features/inspector/server-inspector'
 
 const probeMock = vi.fn()
 
+const execMock = vi.fn()
 vi.mock('@/features/inspector/tauri-inspector-exec', () => ({
   tauriInspectorExec: {
-    exec: vi.fn(),
+    exec: (...args: unknown[]) => execMock(...args),
     cancelLast: vi.fn(() => Promise.resolve()),
   },
 }))
@@ -43,8 +44,25 @@ function result(): ProbeResult {
 }
 
 beforeEach(async () => {
+  execMock.mockReset()
+  execMock.mockImplementation(async (_id: string, command: string) =>
+    command === 'uname -s'
+      ? { stdout: 'Linux\n', stderr: '', exitCode: 0 }
+      : {
+          stdout:
+            'os=Linux\nuptime=90000\nload=0.00 0.10 0.20\nmem=1024 512\ndisk=1024 768\n',
+          stderr: '',
+          exitCode: 0,
+        },
+  )
   probeMock.mockReset()
-  probeMock.mockResolvedValue({ ok: true, result: result() })
+  probeMock.mockImplementation(async (exec: { exec: Function }) => {
+    const detected = await exec.exec('session-a', 'uname -s', 4_000)
+    const probed = await exec.exec('session-a', 'probe', 8_000)
+    return detected.stdout === 'Linux\n' && probed.stdout.includes('mem=')
+      ? { ok: true, result: result() }
+      : { ok: false, reason: 'failed', message: 'stub probe failed' }
+  })
   await i18n.changeLanguage('en')
 })
 
@@ -72,6 +90,7 @@ describe('server resource GenUI panel', () => {
       )
     })
     expect(probeMock).toHaveBeenCalledTimes(1)
+    expect(execMock).toHaveBeenCalledTimes(2)
   })
 
   it('disables the entry when no backend SSH session exists', () => {

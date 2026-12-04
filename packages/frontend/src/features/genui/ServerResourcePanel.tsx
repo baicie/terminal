@@ -176,6 +176,14 @@ export function ServerResourcePanel({
   const [openTarget, setOpenTarget] = useState<string | null>(null)
   const currentTarget = hostId && sessionId ? hostId + ':' + sessionId : null
   const labels = useMemo(() => labelsFor(t), [t])
+  const target = useMemo<ResourceTarget | null>(() => {
+    if (hostId === null || sessionId === null) return null
+    return {
+      hostId,
+      sessionId,
+      hostLabel: hostLabel || hostId,
+    }
+  }, [hostId, hostLabel, sessionId])
   const canRead = Boolean(hostId && sessionId)
   const open = canRead && openTarget === currentTarget
   return (
@@ -201,15 +209,11 @@ export function ServerResourcePanel({
           {t('genui.resource.open')}
         </button>
       </div>
-      {open && hostId !== null && sessionId !== null ? (
+      {open && target !== null ? (
         <div className="mt-3">
           <ServerResourceCard
             key={currentTarget}
-            target={{
-              hostId,
-              sessionId,
-              hostLabel: hostLabel || hostId,
-            }}
+            target={target}
             labels={labels}
             onClose={() => setOpenTarget(null)}
           />

@@ -13,6 +13,16 @@ import { invoke } from '@tauri-apps/api/core'
 import type { InspectorExec } from './inspector-probe'
 
 let lastExecId: string | null = null
+/**
+ * Every exec this adapter started and has not yet finished.
+ *
+ * `cancelLast` alone is not enough once two consumers share the bridge: the SFTP/AI
+ * dock's GenUI card and the Inspector can be open in the same WebView, and a cancel
+ * aimed at one probe must not reach the other's last-started request. The owner asks
+ * for the id it created (`cancel(execId)`); `cancelLast` remains for the existing
+ * single-owner callers.
+ */
+const activeExecIds = new Set<string>()
 
 interface ExecResultDto {
   stdout: string
@@ -58,16 +68,29 @@ export const tauriInspectorExec: InspectorExec = {
     }
   },
 
-  async exec(sessionId, command, timeoutMs) {
+  async cancel(execId) {
+    if (!activeExecIds.delete(execId)) return
+    if (lastExecId === execId) lastExecId = null
+    try {
+      await invoke('session_exec_cancel', { execId })
+    } catch {
+      // Best-effort; the probe timeout still bounds it.
+    }
+  },
+
+  async exec(sessionId, command, timeoutMs, identity) {
     nextExecId += 1
-    const execId = `inspector-exec-${nextExecId}`
+    const execId = identity?.id ?? `inspector-exec-${nextExecId}`
     lastExecId = execId
+    activeExecIds.add(execId)
     const result = await invoke<ExecResultDto>('session_exec', {
       sessionId,
       command,
       timeoutMs,
       execId,
     })
+    activeExecIds.delete(execId)
+    if (lastExecId === execId) lastExecId = null
     return {
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? '',

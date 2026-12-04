@@ -579,16 +579,16 @@ describe('Context Dock occupants — real WebView', () => {
       )
     }
 
-    const entry = await browser.execute(() => {
+    const entry = await browser.execute(hasSshSession => {
       const root = document.querySelector('[data-testid="genui-resource-entry"]')
       if (!root) return null
       const button = root.querySelector('button')
       return {
         text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
         enabled: button ? !button.disabled : false,
-        hasSession: Boolean(process.env.GUI_E2E_SSH_PORT),
+        hasSession: hasSshSession,
       }
-    })
+    }, Boolean(process.env.GUI_E2E_SSH_PORT))
     if (!entry) {
       // The card lives outside the model-approval gate, so it must be there in both
       // configurations: with an SSH host and without one.
@@ -605,25 +605,57 @@ describe('Context Dock occupants — real WebView', () => {
         const root = document.querySelector('[data-testid="genui-resource-entry"]')
         root?.querySelector('button')?.click()
       })
-      const card = await browser
-        .waitUntil(
-          async () =>
-            browser.execute(() => {
+      let card = null
+      const deadline = Date.now() + 30_000
+      while (Date.now() < deadline) {
+        card = await browser.execute(() => {
               const root = document.querySelector('[data-testid="genui-resource-card"]')
               if (!root) return null
               const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim()
+              const observed = root
+                .querySelector('[data-zw-genui-id="observed"]')
+                ?.textContent?.trim()
+              const status = root
+                .querySelector('[data-zw-genui-id="status"]')
+                ?.textContent?.trim()
+              const load = root
+                .querySelector('[data-zw-genui-id="load"]')
+                ?.textContent?.trim()
+              const disk = root
+                .querySelector('[data-zw-genui-id="disk"]')
+                ?.textContent?.trim()
+              const settledStatus = /^(?:collected|collecté|采集完成)$/i.test(
+                status ?? '',
+              )
+              const busy = !settledStatus
+              const settled =
+                settledStatus &&
+                observed !== undefined &&
+                !observed.endsWith('—') &&
+                load !== undefined &&
+                !load.endsWith('N/A')
               return {
                 text,
                 mounted: document.querySelector('[data-zw-genui-surface]') !== null,
-                busy: /collecting|collecte|采集中/i.test(text),
+                busy,
+                settled,
+                observed,
+                status,
+                load,
+                disk,
                 hasObserved: /observed|relevé|采集时间/i.test(text),
                 hasReading: /(?:^|\D)\d{1,3}(?:\D|$)/.test(text),
                 hasFailure: /failed|échec|失败/i.test(text),
+                diagnostics: Array.from(
+                  root.querySelectorAll('[role="alert"], [data-zw-genui="fault"]'),
+                  node => (node.textContent ?? '').trim(),
+                ),
               }
-            }),
-          { timeout: 20_000, interval: 250, timeoutMsg: 'the GenUI card produced no settled state' },
-        )
-        .catch(() => null)
+            })
+        if (card?.settled) break
+        await browser.pause(250)
+      }
+      if (card && !card.settled) card = { ...card, settled: false }
       measurements.genuiCard = card
       if (!card) {
         check(false, 'the GenUI card did not settle into a visible state')
@@ -638,10 +670,10 @@ describe('Context Dock occupants — real WebView', () => {
           `the GenUI card failed to read the live host: ${JSON.stringify(card.text)}`,
         )
       }
-      if (!card.hasObserved && !card.busy) {
+      if (!card.hasObserved) {
         check(false, `the GenUI card never showed an observation: ${JSON.stringify(card.text)}`)
       }
-      if (!card.hasReading && !card.busy) {
+      if (!card.hasReading) {
         check(false, `the GenUI card showed no reading: ${JSON.stringify(card.text)}`)
       }
     } else if (entry.enabled) {
@@ -650,11 +682,20 @@ describe('Context Dock occupants — real WebView', () => {
 
     // Closing the card must not tear down the interactive terminal: the canvas is
     // outside the AI dock and is checked by the existing close cases.
-    const closed = await browser.execute(() => {
+    await browser.execute(() => {
       const root = document.querySelector('[data-testid="genui-resource-card"]')
       root?.querySelector('button')?.click()
-      return document.querySelector('[data-testid="genui-resource-card"]') === null
     })
+    const closed = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            () =>
+              document.querySelector('[data-testid="genui-resource-card"]') === null,
+          ),
+        { timeout: 5_000, interval: 100 },
+      )
+      .catch(() => false)
     if (process.env.GUI_E2E_SSH_PORT && !closed) {
       check(false, 'the GenUI card did not close')
     }

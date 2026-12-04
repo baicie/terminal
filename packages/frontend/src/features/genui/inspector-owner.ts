@@ -54,6 +54,7 @@ export function createInspectorOwner(
   let generation = 0
   let releaseCurrent: () => void = noop
   let drained: Promise<void> = Promise.resolve()
+  let nextExecId = 0
 
   return function bind(
     target: InspectorTarget,
@@ -64,6 +65,7 @@ export function createInspectorOwner(
     const mine = ++generation
     let pending: Promise<void> | undefined
     let executing = false
+    let currentExecId: string | null = null
     let last: ProbeResult | null = null
 
     const live = (): boolean => {
@@ -81,10 +83,15 @@ export function createInspectorOwner(
         if (!live() || id !== target.sessionId) {
           return Promise.reject(new Error('inspector binding expired'))
         }
+        const execId = `${surfaceId}-exec-${(nextExecId += 1)}`
+        currentExecId = execId
         executing = true
-        return bridge.exec(id, command, timeoutMs).finally(() => {
-          executing = false
-        })
+        return bridge
+          .exec(id, command, timeoutMs, { id: execId })
+          .finally(() => {
+            if (currentExecId === execId) currentExecId = null
+            executing = false
+          })
       },
     }
 
@@ -154,7 +161,12 @@ export function createInspectorOwner(
       ++generation
       releaseCurrent = noop
       last = null
-      if (executing && bridge.cancelLast) {
+      const execId = currentExecId
+      currentExecId = null
+      if (execId && bridge.cancel) {
+        const cancel = bridge.cancel(execId).catch(noop)
+        drained = Promise.all([drained, cancel]).then(noop)
+      } else if (executing && bridge.cancelLast) {
         const cancel = bridge.cancelLast().catch(noop)
         drained = Promise.all([drained, cancel]).then(noop)
       }

@@ -53,6 +53,7 @@ export interface InspectorExec {
     sessionId: string,
     command: string,
     timeoutMs: number,
+    identity?: ExecIdentity,
   ): Promise<{ stdout: string; stderr: string; exitCode: number | null }>
   /**
    * Stop the exec in flight, if there is one.
@@ -62,6 +63,20 @@ export interface InspectorExec {
    * cannot stop early, which is the behaviour this exists to improve on.
    */
   cancelLast?(): Promise<void>
+  /**
+   * Cancel exactly this exec, when the transport can address it.
+   *
+   * `cancelLast` is a module-level singleton: two cards mounted in one WebView share
+   * it, and whichever probe starts last is the only one a cancel can reach. A transport
+   * that can name the request exposes this instead; the GenUI owner uses it so a
+   * terminal switch cancels its own probe, not the Inspector panel's.
+   */
+  cancel?(execId: string): Promise<void>
+}
+
+/** Optional caller-owned id so a shared bridge can cancel one exec by name. */
+export interface ExecIdentity {
+  id: string
 }
 
 export interface ProbeOptions {

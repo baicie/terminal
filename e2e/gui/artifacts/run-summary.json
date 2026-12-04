@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-11-24T02:19:17.402Z",
+  "ranAt": "2026-12-04T10:42:09.609Z",
   "platform": {
     "platform": "darwin",
     "arch": "arm64",
@@ -8,8 +8,16 @@
   "binary": {
     "path": "src-tauri/target/release/terminal"
   },
+  "runtimePreflight": {
+    "result": "PASS",
+    "sourceFingerprint": "8840aced3f387f36f5028d2621961765fa546a1713c7ba6709c7a2e697a406d2",
+    "binarySha256": "fc46a970f93da7c22cbf15a8e26addfad9d10c3289fb94d905443af57267ffcd",
+    "buildManifestSha256": "82daeaa789f92e540f31fa2078bdf515934218649c4f20e2129d6313b6b8e473",
+    "buildManifestPath": "src-tauri/target/release/build-manifest.json",
+    "buildManifestBuiltAt": "2026-12-04T10:27:23.508Z"
+  },
   "isolatedProfile": {
-    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-49410-1795486601745",
+    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-65045-1796380900476",
     "variables": [
       "HOME",
       "USERPROFILE",
@@ -23,7 +31,16 @@
   },
   "sshFixture": {
     "started": true,
-    "port": 53221
+    "port": 57462,
+    "capabilities": {
+      "canAuthenticate": true,
+      "canRunCommand": true,
+      "canDropEstablishedSessions": true,
+      "canRejectNewConnections": false,
+      "canResume": false,
+      "supportsSftp": true,
+      "sessionDiscovery": "ps"
+    }
   },
   "exitCode": 0,
   "verdict": "PASS"
