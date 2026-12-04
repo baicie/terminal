@@ -42,4 +42,6 @@ export default {
   'genui.resource.stale': 'Périmé — actualisez',
   'genui.resource.notCollected': '—',
   'genui.resource.failure': 'Échec de l’actualisation',
+  'genui.resource.createFailed': 'Impossible de créer la vue des ressources.',
+  'genui.resource.mountFailed': 'Impossible de monter la vue des ressources.',
 }

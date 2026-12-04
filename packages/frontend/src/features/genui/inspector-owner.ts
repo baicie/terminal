@@ -27,12 +27,22 @@ export interface InspectorBinding {
   readonly dispose: () => void
 }
 
+export interface InspectorOwnerOptions {
+  /** A click older than this is a replay, not a user intent. */
+  actionMaxAgeMs?: number
+  /** Tolerated clock skew for a renderer-generated timestamp. */
+  actionFutureSkewMs?: number
+  now?: () => number
+}
+
 type Probe = (
   exec: InspectorExec,
   options: { hostId: string; sessionId: string },
 ) => Promise<InspectorOutcome>
 
 const noop = (): void => {}
+const DEFAULT_ACTION_MAX_AGE_MS = 30_000
+const DEFAULT_ACTION_FUTURE_SKEW_MS = 5_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
@@ -50,11 +60,15 @@ export function createInspectorOwner(
   bridge: InspectorExec,
   readActive: () => InspectorTarget | null,
   probe: Probe,
+  options: InspectorOwnerOptions = {},
 ) {
   let generation = 0
   let releaseCurrent: () => void = noop
   let drained: Promise<void> = Promise.resolve()
   let nextExecId = 0
+  const now = options.now ?? (() => Date.now())
+  const maxAge = options.actionMaxAgeMs ?? DEFAULT_ACTION_MAX_AGE_MS
+  const futureSkew = options.actionFutureSkewMs ?? DEFAULT_ACTION_FUTURE_SKEW_MS
 
   return function bind(
     target: InspectorTarget,
@@ -63,6 +77,7 @@ export function createInspectorOwner(
   ): InspectorBinding {
     releaseCurrent()
     const mine = ++generation
+    const bindingGeneration = mine
     let pending: Promise<void> | undefined
     let executing = false
     let currentExecId: string | null = null
@@ -147,10 +162,17 @@ export function createInspectorOwner(
         action.name !== 'refresh_inspector' ||
         action.surfaceId !== surfaceId ||
         action.sourceComponentId !== 'refresh' ||
-        typeof action.timestamp !== 'string' ||
         !isRecord(action.context) ||
         Object.keys(action.context).length !== 0
       ) {
+        return Promise.resolve()
+      }
+      if (
+        !isFreshActionTimestamp(action.timestamp, now(), maxAge, futureSkew)
+      ) {
+        return Promise.resolve()
+      }
+      if (!live() || bindingGeneration !== generation) {
         return Promise.resolve()
       }
       return refreshCurrentHost()
@@ -176,4 +198,17 @@ export function createInspectorOwner(
     if (last === null) publish('loading', null)
     return { refreshCurrentHost, onAction, dispose }
   }
+}
+
+function isFreshActionTimestamp(
+  value: unknown,
+  now: number,
+  maxAgeMs: number,
+  futureSkewMs: number,
+): boolean {
+  if (typeof value !== 'string') return false
+  const parsed = Date.parse(value)
+  if (!Number.isFinite(parsed)) return false
+  const age = now - parsed
+  return age <= maxAgeMs && age >= -futureSkewMs
 }

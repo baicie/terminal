@@ -50,6 +50,8 @@ interface AiDockProps {
   hostId: string | null
   /** A human-readable host/tab label for the local tool result. */
   hostLabel?: string | null
+  /** Reads the current active SSH target, not a stale tab snapshot. */
+  readActiveSshTarget?: () => { hostId: string; sessionId: string } | null
   onClose: () => void
   /** Called when the user asks to save a draft as a snippet. */
   onSaveSnippet?: (text: string) => void
@@ -72,6 +74,7 @@ export function AiDock({
   sshSessionId = null,
   hostId,
   hostLabel = null,
+  readActiveSshTarget,
   onClose,
   onSaveSnippet,
 }: AiDockProps) {
@@ -157,6 +160,7 @@ export function AiDock({
             hostId={hostId}
             sessionId={sshSessionId}
             hostLabel={hostLabel}
+            readActive={readActiveSshTarget}
           />
 
           {!candidate && (

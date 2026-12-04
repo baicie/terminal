@@ -26,12 +26,18 @@ interface ServerResourcePanelProps {
   hostId: string | null
   sessionId: string | null
   hostLabel: string | null
+  /**
+   * Reads the current active SSH target. Supplied by the host so a card does not
+   * keep trusting the tab it happened to mount under.
+   */
+  readActive?: () => { hostId: string; sessionId: string } | null
 }
 
 interface ServerResourceCardProps {
   target: ResourceTarget
   labels: ResourceLabels
   onClose: () => void
+  readActive?: () => { hostId: string; sessionId: string } | null
 }
 
 function labelsFor(t: (key: string) => string): ResourceLabels {
@@ -60,12 +66,16 @@ function ServerResourceCard({
   target,
   labels,
   onClose,
+  readActive,
 }: ServerResourceCardProps) {
   const { t } = useTranslation()
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const { hostId, sessionId } = target
 
   useEffect(() => {
+    setCreateError(null)
     defineGenUiElements()
     defineButtonElements()
     let active = true
@@ -74,7 +84,14 @@ function ServerResourceCard({
     let binding: InspectorBinding | undefined
     const owner = createInspectorOwner(
       tauriInspectorExec,
-      () => (active ? { hostId, sessionId } : null),
+      () => {
+        if (!active) return null
+        if (readActive) {
+          const current = readActive()
+          if (current) return current
+        }
+        return { hostId, sessionId }
+      },
       runInspectorProbe,
     )
     const surfaceId =
@@ -87,7 +104,13 @@ function ServerResourceCard({
     const created = controller.createSurface(
       createServerResourceSurface(target, labels, surfaceId),
     )
-    if (!created.ok || !hostRef.current) {
+    if (!created.ok) {
+      setCreateError(t('genui.resource.createFailed'))
+      controller.dispose()
+      return
+    }
+    if (!hostRef.current) {
+      setCreateError(t('genui.resource.mountFailed'))
       controller.dispose()
       return
     }
@@ -143,7 +166,7 @@ function ServerResourceCard({
       controller.dispose()
       element.remove()
     }
-  }, [target, labels])
+  }, [target, hostId, sessionId, labels, attempt, readActive, t])
 
   return (
     <section
@@ -162,7 +185,24 @@ function ServerResourceCard({
           {t('genui.resource.close')}
         </button>
       </div>
-      <div ref={hostRef} />
+      {createError ? (
+        <div
+          className="space-y-2 text-sm"
+          role="alert"
+          data-testid="genui-resource-create-error"
+        >
+          <p className="text-destructive">{createError}</p>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs"
+            onClick={() => setAttempt(value => value + 1)}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : (
+        <div ref={hostRef} />
+      )}
     </section>
   )
 }
@@ -171,6 +211,7 @@ export function ServerResourcePanel({
   hostId,
   sessionId,
   hostLabel,
+  readActive,
 }: ServerResourcePanelProps) {
   const { t } = useTranslation()
   const [openTarget, setOpenTarget] = useState<string | null>(null)
@@ -216,6 +257,7 @@ export function ServerResourcePanel({
             target={target}
             labels={labels}
             onClose={() => setOpenTarget(null)}
+            readActive={readActive}
           />
         </div>
       ) : null}

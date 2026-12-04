@@ -15,6 +15,7 @@ import {
 } from '@/features/terminal/services/terminal-selection'
 import { useAppStore } from '@/store/app'
 import { useInspectorSessionId } from './use-inspector-session-id'
+import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
 
 /**
  * The right column.
@@ -139,6 +140,16 @@ export function RightPanel({
           hostId={activeTab?.hostId ?? null}
           hostLabel={activeTab?.label ?? null}
           sshSessionId={inspectorSessionId}
+          readActiveSshTarget={() => {
+            const current = useAppStore.getState()
+            const tab = current.tabs.find(
+              item => item.id === current.activeTabId,
+            )
+            const backendSessionId = tab ? sessionIdForTab(tab.id) : null
+            return tab?.hostId && backendSessionId
+              ? { hostId: tab.hostId, sessionId: backendSessionId }
+              : null
+          }}
           onClose={() => setRightPanel('none')}
         />
       ) : rightPanel === 'snippets' ? (

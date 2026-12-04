@@ -25,9 +25,16 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import { isStale, type ProbeResult } from '@/features/inspector/server-inspector'
+import {
+  isStale,
+  type ProbeResult,
+} from '@/features/inspector/server-inspector'
 import { InspectorMetrics } from './server-inspector-metrics'
-import { runInspectorProbe, type InspectorExec, type InspectorOutcome } from '@/features/inspector/inspector-probe'
+import {
+  runInspectorProbe,
+  type InspectorExec,
+  type InspectorOutcome,
+} from '@/features/inspector/inspector-probe'
 
 interface ServerInspectorProps {
   hostId: string | null
@@ -42,7 +49,10 @@ interface ServerInspectorProps {
    * because the two answer different questions: `exec` is the transport, this is the
    * policy — which commands run, in what order, and what a partial result means.
    */
-  probe?: (exec: InspectorExec, options: { hostId: string, sessionId: string }) => Promise<InspectorOutcome>
+  probe?: (
+    exec: InspectorExec,
+    options: { hostId: string; sessionId: string },
+  ) => Promise<InspectorOutcome>
 }
 
 type PanelState =
@@ -51,7 +61,13 @@ type PanelState =
   | { kind: 'result'; result: ProbeResult }
   | { kind: 'error'; reason: string; message: string }
 
-export function ServerInspector({ hostId, sessionId, exec, onClose, probe = runInspectorProbe }: ServerInspectorProps) {
+export function ServerInspector({
+  hostId,
+  sessionId,
+  exec,
+  onClose,
+  probe = runInspectorProbe,
+}: ServerInspectorProps) {
   const { t } = useTranslation()
   const [state, setState] = useState<PanelState>({ kind: 'idle' })
   // Bumped on every refresh and on unmount, so a probe that finishes late can tell it
@@ -91,10 +107,24 @@ export function ServerInspector({ hostId, sessionId, exec, onClose, probe = runI
       // The reading names its host; a mismatch means the caller wired the wrong value,
       // which would show machine A's uptime under machine B's name.
 
-      if (outcome.result.hostId !== hostId) return
+      if (
+        outcome.result.hostId !== hostId ||
+        outcome.result.sessionId !== sessionId
+      ) {
+        setState({
+          kind: 'error',
+          reason: 'failed',
+          message: 'The reading belongs to another session.',
+        })
+        return
+      }
       setState({ kind: 'result', result: outcome.result })
     } else {
-      setState({ kind: 'error', reason: outcome.reason, message: outcome.message })
+      setState({
+        kind: 'error',
+        reason: outcome.reason,
+        message: outcome.message,
+      })
     }
   }, [exec, hostId, sessionId, probe])
 
@@ -138,13 +168,19 @@ export function ServerInspector({ hostId, sessionId, exec, onClose, probe = runI
           read `"Server inspectorRefreshClose"`.
         */}
         {(!sessionId || !hostId) && (
-          <p className="text-sm text-muted-foreground" data-testid="inspector-no-session">
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="inspector-no-session"
+          >
             {t('inspector.noSession')}
           </p>
         )}
 
         {state.kind === 'running' && (
-          <p className="text-sm text-muted-foreground" data-testid="inspector-running">
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="inspector-running"
+          >
             {t('inspector.running')}
           </p>
         )}
@@ -185,7 +221,9 @@ export function ServerInspector({ hostId, sessionId, exec, onClose, probe = runI
 
             <Separator />
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">{t('inspector.source')}</p>
+              <p className="text-xs text-muted-foreground">
+                {t('inspector.source')}
+              </p>
               <pre className="max-h-24 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap">
                 {result.source.join('\n')}
               </pre>

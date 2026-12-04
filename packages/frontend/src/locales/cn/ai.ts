@@ -37,4 +37,6 @@ export default {
   'genui.resource.stale': '已过期，请刷新',
   'genui.resource.notCollected': '—',
   'genui.resource.failure': '刷新失败',
+  'genui.resource.createFailed': '无法创建服务器资源视图。',
+  'genui.resource.mountFailed': '无法挂载服务器资源视图。',
 }

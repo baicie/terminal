@@ -121,4 +121,86 @@ describe('inspector owner', () => {
     expect(exec.cancelLast).toHaveBeenCalledTimes(1)
     pending.resolve({ stdout: 'Linux', stderr: '', exitCode: 0 })
   })
+
+  it('rejects a replayed DOM action outside the freshness window', async () => {
+    const probe = vi.fn().mockResolvedValue({
+      ok: true as const,
+      result: result('session-a'),
+    })
+    const owner = createInspectorOwner(
+      { exec: vi.fn() },
+      () => ({ hostId: 'host-a', sessionId: 'session-a' }),
+      probe,
+      { now: () => Date.parse('2026-12-04T00:01:00Z') },
+    )
+    const binding = owner(
+      { hostId: 'host-a', sessionId: 'session-a' },
+      'surface-a',
+      vi.fn(),
+    )
+    const action = {
+      version: '1.0',
+      action: {
+        name: 'refresh_inspector',
+        surfaceId: 'surface-a',
+        sourceComponentId: 'refresh',
+        timestamp: '2026-12-04T00:00:00Z',
+        context: {},
+      },
+    }
+    await binding.onAction(action)
+    expect(probe).not.toHaveBeenCalled()
+
+    await binding.onAction({
+      ...action,
+      action: {
+        ...action.action,
+        timestamp: '2026-12-04T00:00:59Z',
+      },
+    })
+    expect(probe).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let an old owner refresh after the active target changes', async () => {
+    let active = { hostId: 'host-a', sessionId: 'session-a' }
+    const probe = vi.fn().mockResolvedValue({
+      ok: true as const,
+      result: result('session-a'),
+    })
+    const owner = createInspectorOwner({ exec: vi.fn() }, () => active, probe, {
+      now: () => Date.now(),
+    })
+    const a = owner(active, 'surface-a', vi.fn())
+    active = { hostId: 'host-b', sessionId: 'session-b' }
+    const b = owner(active, 'surface-b', vi.fn())
+
+    await a.refreshCurrentHost()
+    expect(probe).not.toHaveBeenCalled()
+    await b.refreshCurrentHost()
+    expect(probe).toHaveBeenCalledTimes(1)
+    b.dispose()
+  })
+
+  it('does not publish a forged result from the same host on another session', async () => {
+    const publish = vi.fn()
+    const owner = createInspectorOwner(
+      { exec: vi.fn() },
+      () => ({ hostId: 'host-a', sessionId: 'session-a' }),
+      vi
+        .fn()
+        .mockResolvedValue({ ok: true as const, result: result('session-z') }),
+    )
+    const binding = owner(
+      { hostId: 'host-a', sessionId: 'session-a' },
+      'surface-a',
+      publish,
+    )
+    await binding.refreshCurrentHost()
+    expect(publish).not.toHaveBeenCalledWith(
+      'ready',
+      expect.anything(),
+      undefined,
+    )
+    expect(publish.mock.calls.at(-1)).toEqual(['error', null, 'failed'])
+  })
 })

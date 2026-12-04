@@ -60,6 +60,7 @@ export const tauriInspectorExec: InspectorExec = {
     const execId = lastExecId
     if (execId === null) return
     lastExecId = null
+    activeExecIds.delete(execId)
     try {
       await invoke('session_exec_cancel', { execId })
     } catch {
@@ -83,20 +84,32 @@ export const tauriInspectorExec: InspectorExec = {
     const execId = identity?.id ?? `inspector-exec-${nextExecId}`
     lastExecId = execId
     activeExecIds.add(execId)
-    const result = await invoke<ExecResultDto>('session_exec', {
-      sessionId,
-      command,
-      timeoutMs,
-      execId,
-    })
-    activeExecIds.delete(execId)
-    if (lastExecId === execId) lastExecId = null
-    return {
-      stdout: result.stdout ?? '',
-      stderr: result.stderr ?? '',
-      // The Rust DTO uses `exitCode`; tolerate `exit_code` so a rename on one side
-      // does not silently report every probe as a failure.
-      exitCode: result.exitCode ?? result.exit_code ?? null,
+    try {
+      const result = await invoke<ExecResultDto>('session_exec', {
+        sessionId,
+        command,
+        timeoutMs,
+        execId,
+      })
+      return {
+        stdout: result.stdout ?? '',
+        stderr: result.stderr ?? '',
+        // The Rust DTO uses `exitCode`; tolerate `exit_code` so a rename on one side
+        // does not silently report every probe as a failure.
+        exitCode: result.exitCode ?? result.exit_code ?? null,
+      }
+    } finally {
+      // A rejected invoke is the path that used to leak: the id stayed in the
+      // activity set and remained the module-level "last" exec. A later
+      // `cancelLast` then addressed a request that no longer existed while the
+      // set grew for the life of the WebView.
+      activeExecIds.delete(execId)
+      if (lastExecId === execId) lastExecId = null
     }
   },
+}
+
+/** Test-only: the exec ids this adapter still believes are in flight. */
+export function __activeInspectorExecIdsForTests(): string[] {
+  return [...activeExecIds]
 }

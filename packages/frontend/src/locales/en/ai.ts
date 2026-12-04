@@ -39,4 +39,6 @@ export default {
   'genui.resource.stale': 'Stale — refresh',
   'genui.resource.notCollected': '—',
   'genui.resource.failure': 'Refresh failed',
+  'genui.resource.createFailed': 'Could not create the resource surface.',
+  'genui.resource.mountFailed': 'Could not mount the resource surface.',
 }

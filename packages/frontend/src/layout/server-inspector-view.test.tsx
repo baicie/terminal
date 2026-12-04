@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/locales'
 import { ServerInspector } from './server-inspector-view'
 import type { InspectorExec } from '@/features/inspector/inspector-probe'
-import { PROBE_COMMANDS, PROBE_TTL_MS } from '@/features/inspector/server-inspector'
+import {
+  PROBE_COMMANDS,
+  PROBE_TTL_MS,
+} from '@/features/inspector/server-inspector'
 
 const LINUX_OUTPUT = [
   'os=Linux',
@@ -15,14 +18,20 @@ const LINUX_OUTPUT = [
   'disk=2000000000 500000000',
 ].join('\n')
 
-function exec(overrides: { detect?: string, probe?: string, reject?: boolean } = {}): InspectorExec {
+function exec(
+  overrides: { detect?: string; probe?: string; reject?: boolean } = {},
+): InspectorExec {
   return {
     exec: vi.fn(async (_sessionId: string, command: string) => {
       if (overrides.reject) throw new Error('session is closed')
       if (command === 'uname -s') {
         return { stdout: overrides.detect ?? 'Linux', stderr: '', exitCode: 0 }
       }
-      return { stdout: overrides.probe ?? LINUX_OUTPUT, stderr: '', exitCode: 0 }
+      return {
+        stdout: overrides.probe ?? LINUX_OUTPUT,
+        stderr: '',
+        exitCode: 0,
+      }
     }),
   }
 }
@@ -37,7 +46,12 @@ describe('the panel shows what it collected', () => {
     // until they ask.
     const bridge = exec()
     render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={bridge} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={bridge}
+        onClose={vi.fn()}
+      />,
     )
     expect(bridge.exec).not.toHaveBeenCalled()
     expect(screen.queryByText('Linux')).toBeNull()
@@ -50,23 +64,36 @@ describe('the panel shows what it collected', () => {
 
   it('records when the reading was taken', async () => {
     render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={exec()} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={vi.fn()}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    await waitFor(() => expect(screen.getByTestId('inspector-age')).toBeTruthy())
+    await waitFor(() =>
+      expect(screen.getByTestId('inspector-age')).toBeTruthy(),
+    )
     expect(screen.getByTestId('inspector-age').textContent).toMatch(/Observed/)
   })
 
   it('shows the commands that produced the numbers', async () => {
     render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={exec()} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={vi.fn()}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     // The source block lists both commands, so a number has a method behind it.
-    const sourceBlock = await screen.findByText((_content, element) =>
-      element?.tagName === 'PRE' &&
-      (element.textContent ?? '').includes('uname -s') &&
-      (element.textContent ?? '').includes('os='),
+    const sourceBlock = await screen.findByText(
+      (_content, element) =>
+        element?.tagName === 'PRE' &&
+        (element.textContent ?? '').includes('uname -s') &&
+        (element.textContent ?? '').includes('os='),
     )
     expect(sourceBlock.textContent).toContain(PROBE_COMMANDS.linux)
   })
@@ -91,7 +118,12 @@ describe('missing data is N/A, never zero', () => {
 
   it('never shows a CPU percentage it did not sample', async () => {
     render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={exec()} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={vi.fn()}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(screen.getByText('Linux')).toBeTruthy())
@@ -110,8 +142,12 @@ describe('failures are explained', () => {
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    await waitFor(() => expect(screen.getByTestId('inspector-error')).toBeTruthy())
-    expect(screen.getByTestId('inspector-error').textContent).toMatch(/disconnected/)
+    await waitFor(() =>
+      expect(screen.getByTestId('inspector-error')).toBeTruthy(),
+    )
+    expect(screen.getByTestId('inspector-error').textContent).toMatch(
+      /disconnected/,
+    )
   })
 
   it('reports an unsupported platform rather than empty metrics', async () => {
@@ -125,14 +161,25 @@ describe('failures are explained', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() =>
-      expect(screen.getByTestId('inspector-error').textContent).toMatch(/unsupported-platform/),
+      expect(screen.getByTestId('inspector-error').textContent).toMatch(
+        /unsupported-platform/,
+      ),
     )
   })
 
   it('says so when there is no session to inspect', () => {
-    render(<ServerInspector hostId={null} sessionId={null} exec={exec()} onClose={vi.fn()} />)
+    render(
+      <ServerInspector
+        hostId={null}
+        sessionId={null}
+        exec={exec()}
+        onClose={vi.fn()}
+      />,
+    )
     expect(screen.getByText(/Open a session/i)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Refresh' }).hasAttribute('disabled')).toBe(true)
+    expect(
+      screen.getByRole('button', { name: 'Refresh' }).hasAttribute('disabled'),
+    ).toBe(true)
   })
 })
 
@@ -144,7 +191,12 @@ describe('no timer, no resident collector', () => {
     try {
       const bridge = exec()
       render(
-        <ServerInspector hostId="h-1" sessionId="tab-1" exec={bridge} onClose={vi.fn()} />,
+        <ServerInspector
+          hostId="h-1"
+          sessionId="tab-1"
+          exec={bridge}
+          onClose={vi.fn()}
+        />,
       )
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
       await vi.waitFor(() => expect(bridge.exec).toHaveBeenCalledTimes(2))
@@ -160,13 +212,23 @@ describe('host changes', () => {
   it('clears a result when the host changes', async () => {
     const bridge = exec()
     const { rerender } = render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={bridge} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={bridge}
+        onClose={vi.fn()}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(screen.getByText('Linux')).toBeTruthy())
 
     rerender(
-      <ServerInspector hostId="h-2" sessionId="tab-2" exec={bridge} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-2"
+        sessionId="tab-2"
+        exec={bridge}
+        onClose={vi.fn()}
+      />,
     )
     // The old reading described another machine and must not be shown as this one's.
     await waitFor(() => expect(screen.queryByText('Linux')).toBeNull())
@@ -177,7 +239,12 @@ describe('closing', () => {
   it('calls the close handler', () => {
     const onClose = vi.fn()
     render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={exec()} onClose={onClose} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={onClose}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(onClose).toHaveBeenCalled()
@@ -198,11 +265,12 @@ describe('a probe that finishes after the host changed', () => {
    * `server-inspector-view.tsx` has a `generationRef` guard for this. Whether it works
    * is a different question from whether it exists, and until now nothing asked.
    */
-  it('does not show host A\'s reading under host B\'s name', async () => {
+  it("does not show host A's reading under host B's name", async () => {
     let release: (() => void) | null = null
     const slow: InspectorExec = {
       exec: vi.fn(async (_sessionId: string, command: string) => {
-        if (command === 'uname -s') return { stdout: 'Linux', stderr: '', exitCode: 0 }
+        if (command === 'uname -s')
+          return { stdout: 'Linux', stderr: '', exitCode: 0 }
         // Hold the probe open until the test says so.
         await new Promise<void>(resolve => {
           release = resolve
@@ -212,14 +280,24 @@ describe('a probe that finishes after the host changed', () => {
     }
 
     const { rerender } = render(
-      <ServerInspector hostId="h-1" sessionId="tab-1" exec={slow} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={slow}
+        onClose={vi.fn()}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
 
     // The probe for h-1 is now blocked. Switch to a different host while it is open.
     await waitFor(() => expect(release).not.toBeNull())
     rerender(
-      <ServerInspector hostId="h-2" sessionId="tab-2" exec={slow} onClose={vi.fn()} />,
+      <ServerInspector
+        hostId="h-2"
+        sessionId="tab-2"
+        exec={slow}
+        onClose={vi.fn()}
+      />,
     )
 
     // Let the old probe finish. Its answer belongs to h-1.
@@ -229,7 +307,7 @@ describe('a probe that finishes after the host changed', () => {
 
     expect(
       screen.queryByText('Linux'),
-      'host A\'s reading appeared while the panel was showing host B',
+      "host A's reading appeared while the panel was showing host B",
     ).toBeNull()
   })
 
@@ -258,10 +336,14 @@ describe('a probe that finishes after the host changed', () => {
         source: [],
         samplingWindowMs: null,
         metrics: {
-          load1: null, load5: null, load15: null,
+          load1: null,
+          load5: null,
+          load15: null,
           uptimeSeconds: null,
-          memoryUsedBytes: null, memoryTotalBytes: null,
-          diskUsedBytes: null, diskTotalBytes: null,
+          memoryUsedBytes: null,
+          memoryTotalBytes: null,
+          diskUsedBytes: null,
+          diskTotalBytes: null,
           cpuPercent: null,
           os: 'Linux',
         },
@@ -275,7 +357,9 @@ describe('a probe that finishes after the host changed', () => {
         sessionId="tab-1"
         exec={exec()}
         onClose={vi.fn()}
-        probe={lying as unknown as Parameters<typeof ServerInspector>[0]['probe']}
+        probe={
+          lying as unknown as Parameters<typeof ServerInspector>[0]['probe']
+        }
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -288,5 +372,49 @@ describe('a probe that finishes after the host changed', () => {
       screen.queryByText('Linux'),
       "a reading naming another host was rendered as this host's",
     ).toBeNull()
+  })
+
+  it('shows an error when a reading names another session on the same host', async () => {
+    const forged = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        hostId: 'h-1',
+        sessionId: 'forged-session',
+        observedAt: Date.now(),
+        ttlMs: PROBE_TTL_MS,
+        source: [],
+        samplingWindowMs: null,
+        metrics: {
+          load1: null,
+          load5: null,
+          load15: null,
+          uptimeSeconds: null,
+          memoryUsedBytes: null,
+          memoryTotalBytes: null,
+          diskUsedBytes: null,
+          diskTotalBytes: null,
+          cpuPercent: null,
+          os: 'Linux',
+        },
+        notes: [],
+      },
+    }))
+
+    render(
+      <ServerInspector
+        hostId="h-1"
+        sessionId="session-current"
+        exec={exec()}
+        onClose={vi.fn()}
+        probe={
+          forged as unknown as Parameters<typeof ServerInspector>[0]['probe']
+        }
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('inspector-error')).toBeTruthy(),
+    )
+    expect(screen.queryByText('Linux')).toBeNull()
   })
 })
