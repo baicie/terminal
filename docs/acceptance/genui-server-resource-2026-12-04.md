@@ -24,7 +24,7 @@ Terminal 基线：`f0bdfb04`（隔离 worktree `terminal-genui-wc`）
 - 关闭卡片后 `[data-terminal-canvas]` 与 `.xterm` 仍在，SSH tab 保持
   `Connected`。
 - 证据：`e2e/gui/artifacts/e2e-04/e2e-04.json` 与
-  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796380827719.png`。
+  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796380927937.png`。
 
 ## Windows / Linux
 
