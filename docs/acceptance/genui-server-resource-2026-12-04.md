@@ -1,7 +1,7 @@
 # GenUI 服务器资源卡验收记录
 
 日期：2026-12-04　UI：`f41bc79e76137d68efcaca4f5760cf7d5ed143d0`
-Terminal 提交：`eb63c7fb60cb802b2f510a85c7577273e86a2cf6`（干净树，隔离 worktree `terminal-genui-wc`）
+Terminal 提交：`95cf8ddbc0ec3d4457246421f431891ae5373b34`（干净树，隔离 worktree `terminal-genui-wc`）
 
 ## 合成回放
 
@@ -19,12 +19,12 @@ Terminal 提交：`eb63c7fb60cb802b2f510a85c7577273e86a2cf6`（干净树，隔�
   （Node 24.16.0，`gui-e2e,custom-protocol`）。
 - 结果：6/6 case 通过；spec verdict `PARTIAL`，原因是该文件原有两条声明缺口
   （无模型端点、snippet 由 e2e-05 覆盖），`failures: []`。
-- 本机临时 sshd 上，卡片状态 `Collected`，采集时间 `2026/12/4 18:52:05`，
-  1 分钟负载 `6.3`，磁盘 `/` 使用 `5%`；Inspector 同源读数同时存在。
+- 本机临时 sshd 上，卡片状态 `Collected`，采集时间 `2026/12/4 18:55:25`，
+  1 分钟负载 `5.18`，磁盘 `/` 使用 `5%`；Inspector 同源读数同时存在。
 - 关闭卡片后 `[data-terminal-canvas]` 与 `.xterm` 仍在，SSH tab 保持
   `Connected`。
 - 证据：`e2e/gui/artifacts/e2e-04/e2e-04.json` 与
-  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796381525895.png`；`source.dirty=false`。
+  `e2e/gui/artifacts/e2e-04/screens/e2e-04-1796381725132.png`；`source.dirty=false`。
 
 ## Windows / Linux
 

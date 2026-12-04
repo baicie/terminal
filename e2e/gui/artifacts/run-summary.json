@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-04T10:52:07.276Z",
+  "ranAt": "2026-12-04T10:55:26.561Z",
   "platform": {
     "platform": "darwin",
     "arch": "arm64",
@@ -17,7 +17,7 @@
     "buildManifestBuiltAt": "2026-12-04T10:51:13.620Z"
   },
   "isolatedProfile": {
-    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-67591-1796381500383",
+    "path": "/var/folders/5k/ryhv7yxj2blc55wk9g4jwl5r0000gn/T/terminal-gui-e2e-68594-1796381700286",
     "variables": [
       "HOME",
       "USERPROFILE",
@@ -31,7 +31,7 @@
   },
   "sshFixture": {
     "started": true,
-    "port": 58446,
+    "port": 59181,
     "capabilities": {
       "canAuthenticate": true,
       "canRunCommand": true,
