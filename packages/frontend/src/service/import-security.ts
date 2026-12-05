@@ -21,6 +21,7 @@
  */
 
 import { parseCredentialRef } from './credential-ref'
+import type { CredentialResourceType } from './credential-ref'
 import type { CredentialKind } from './credential-boundary'
 
 /** What to do with secrets found in an import file. */
@@ -96,11 +97,14 @@ export function sshKeySecretKinds(row: Resource): CredentialKind[] {
  * and what this build would *accept* cannot drift. The kinds are used to tell the
  * user what the source device had; the reference itself is never persisted.
  */
-function sourceRef(raw: unknown): ReturnType<typeof parseCredentialRef> {
+function sourceRef(
+  raw: unknown,
+  resource: CredentialResourceType,
+): ReturnType<typeof parseCredentialRef> {
   const text =
     typeof raw === 'string' ? raw : raw ? JSON.stringify(raw) : ''
   if (!text) return { ok: true, ref: null, problem: null }
-  return parseCredentialRef(text)
+  return parseCredentialRef(text, resource)
 }
 
 /**
@@ -111,7 +115,7 @@ function sourceRef(raw: unknown): ReturnType<typeof parseCredentialRef> {
  * the boundary forbids.
  */
 function declaresSourceCredential(row: Resource): boolean {
-  const parsed = sourceRef(row.credential_ref)
+  const parsed = sourceRef(row.credential_ref, 'host')
   if (parsed.ok) return parsed.ref !== null
   return true
 }
@@ -159,7 +163,7 @@ export function diagnoseImport(
       resource: 'host',
       id: text(row.id),
       name: text(row.name),
-      kinds: sourceRef(row.credential_ref).ref?.kinds ?? [],
+      kinds: sourceRef(row.credential_ref, 'host').ref?.kinds ?? [],
     })
   }
 

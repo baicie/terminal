@@ -28,11 +28,14 @@ import {
 function context(overrides: Partial<ApprovedContext> = {}): ApprovedContext {
   return {
     kind: 'selection',
+    action: 'explain-selection',
     hostId: 'h-1',
     sessionId: 'tab-1',
     text: 'kubectl get pods',
     bytes: 16,
     contentSha256: 'sha',
+    approvalVersion: 2,
+    destination: null,
     preview: 'kubectl get pods',
     approved: true,
     redactionEdits: [],
@@ -50,7 +53,10 @@ describe('a reconnect invalidates an approval', () => {
     // `backendSessionId` existed the approval still matched, and the text being sent
     // could belong to a different host.
     publishTerminalSessionId('tab-1', 'ssh-session-1')
-    const approved = context({ sessionId: 'tab-1', backendSessionId: 'ssh-session-1' })
+    const approved = context({
+      sessionId: 'tab-1',
+      backendSessionId: 'ssh-session-1',
+    })
 
     expect(contextMatchesSession(approved, 'tab-1', 'ssh-session-1')).toBe(true)
     expect(
@@ -60,7 +66,10 @@ describe('a reconnect invalidates an approval', () => {
   })
 
   it('rejects when the session is gone', () => {
-    const approved = context({ sessionId: 'tab-1', backendSessionId: 'ssh-session-1' })
+    const approved = context({
+      sessionId: 'tab-1',
+      backendSessionId: 'ssh-session-1',
+    })
     expect(contextMatchesSession(approved, 'tab-1', null)).toBe(false)
   })
 
@@ -81,7 +90,9 @@ describe('switching tabs invalidates the approval', () => {
   it('accepts a context with no session at all', () => {
     // A selection that names no session cannot be compared; refusing it would break
     // every local-terminal case, where there is no remote host to be wrong about.
-    expect(contextMatchesSession(context({ sessionId: null }), 'tab-9')).toBe(true)
+    expect(contextMatchesSession(context({ sessionId: null }), 'tab-9')).toBe(
+      true,
+    )
   })
 })
 
@@ -118,8 +129,12 @@ describe('the approval actually records the backend session', () => {
       approved: true,
     })
     if (!built.ok) throw new Error('unreachable')
-    expect(contextMatchesSession(built.context, 'tab-1', 'ssh-session-1')).toBe(true)
-    expect(contextMatchesSession(built.context, 'tab-1', 'ssh-session-2')).toBe(false)
+    expect(contextMatchesSession(built.context, 'tab-1', 'ssh-session-1')).toBe(
+      true,
+    )
+    expect(contextMatchesSession(built.context, 'tab-1', 'ssh-session-2')).toBe(
+      false,
+    )
   })
 
   it('a local terminal context still passes, with no backend session to compare', () => {

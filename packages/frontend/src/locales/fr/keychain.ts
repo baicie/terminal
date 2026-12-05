@@ -85,4 +85,6 @@ export default {
   'keychain.clearCredential.failed': 'La clé privée enregistrée n’a pas pu être effacée',
   'keychain.clearCredential.damaged':
     'La référence de clé enregistrée est illisible : cette clé est inutilisable. L’effacer retire la référence inutilisable et conserve l’entrée.',
+  'keychain.systemStored':
+    "Cette clé est stockée sur cet appareil. Remettez-la dans le coffre pour l'afficher ou la copier.",
 }

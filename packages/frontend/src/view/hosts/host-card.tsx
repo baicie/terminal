@@ -1,12 +1,11 @@
 import type { Host } from '@/types'
-import { Server, Star } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui/sonner'
-import { useStagger } from '@/hooks/use-stagger-animation'
-import { cn } from '@/lib/utils'
-import { HostCardActions, HostDeleteConfirm } from './hosts-card-actions'
+import { HostDeleteConfirm } from './hosts-card-actions'
+import { HostCardDesktop } from './host-card-desktop'
 import { MobileHostCard } from './mobile-host-card'
+import { activateHostCard, HostSelectionCheckbox } from './host-card-selection'
 
 export type HostCardVariant = 'grid' | 'list' | 'mobile'
 
@@ -20,16 +19,14 @@ interface HostCardProps {
   onShare?: (host: Host) => void
   /** Open the host dialog on this host. See `HostCardActions`. */
   onEdit: (host: Host) => void
+  /** Open the read-only detail sheet. Falls back to connect when not provided. */
+  onPreview?: (host: Host) => void
+  selectionMode?: boolean
+  selected?: boolean
+  onToggleSelected?: (host: Host) => void
 }
 
-/**
- * 统一的主机卡片组件，覆盖三种渲染场景：
- * - grid : 桌面端网格
- * - list : 桌面端列表
- * - mobile : 移动端列表（带底部 Sheet 操作菜单）
- *
- * 删除是破坏性操作，三条入口都先进入 HostDeleteConfirm 说明后果，绝不直接删除。
- */
+/** Host card for grid, list and mobile; deletion always goes through confirmation. */
 export const HostCard: React.FC<HostCardProps> = ({
   host,
   variant,
@@ -39,12 +36,14 @@ export const HostCard: React.FC<HostCardProps> = ({
   onConnect,
   onShare,
   onEdit,
+  onPreview,
+  selectionMode = false,
+  selected = false,
+  onToggleSelected,
 }) => {
   const { t } = useTranslation()
   const [sheetOpen, setSheetOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const staggerGrid = useStagger({ variant: 'fade-in-bottom' })
-  const staggerList = useStagger({ variant: 'fade-in-right' })
 
   const showTeamActions = isTeamEnabled && !!currentTeamId
   const iconColor = host.color || undefined
@@ -68,6 +67,22 @@ export const HostCard: React.FC<HostCardProps> = ({
     />
   )
 
+  const activate = () =>
+    activateHostCard(host, {
+      selectionMode,
+      onConnect,
+      onPreview,
+      onToggleSelected,
+    })
+
+  const selectionBox = selectionMode ? (
+    <HostSelectionCheckbox
+      host={host}
+      checked={selected}
+      onToggle={() => onToggleSelected?.(host)}
+    />
+  ) : null
+
   // ── Mobile 变体：长按 / 右键弹出 Sheet ──────────────────
   if (variant === 'mobile') {
     return (
@@ -86,6 +101,7 @@ export const HostCard: React.FC<HostCardProps> = ({
           }}
           onSheetOpenChange={setSheetOpen}
           onConnect={onConnect}
+          onPreview={onPreview}
           onShare={onShare}
           onCopySsh={handleCopySsh}
           onDelete={requestDelete}
@@ -96,98 +112,22 @@ export const HostCard: React.FC<HostCardProps> = ({
     )
   }
 
-  // ── Desktop List 变体 ───────────────────────────────────
-  if (variant === 'list') {
-    const anim = staggerList(index)
-    return (
-      // A `div` wrapper, not a single button: the actions menu has to sit beside
-      // the row rather than inside it. A button cannot contain another button
-      // without breaking the accessibility tree.
-      <div className={cn('relative group', anim.className)} style={anim.style}>
-        <button
-          type="button"
-          className={cn(
-            'card-interactive flex items-center gap-3 p-3 pr-10 rounded-lg w-full',
-            'border border-border/50 bg-card/80 text-left',
-          )}
-          onClick={() => onConnect(host)}
-        >
-          <Server
-            className="size-5 shrink-0"
-            style={iconColor ? { color: iconColor } : undefined}
-          />
-          <div className="flex-1 min-w-0">
-            <div className="font-medium truncate">{host.name}</div>
-            <div className="text-sm text-muted-foreground truncate">
-              {t('hosts.sshAuth', { username: host.username })} · {host.hostname}
-            </div>
-          </div>
-          {host.isFavorite && (
-            <Star className="size-4 fill-warning text-warning shrink-0" />
-          )}
-        </button>
-
-        <HostCardActions
-          host={host}
-          showTeamActions={showTeamActions}
-          onShare={onShare}
-          onCopySsh={handleCopySsh}
-          onRequestDelete={requestDelete}
-          onEdit={onEdit}
-        />
-        {deleteConfirm}
-      </div>
-    )
-  }
-
-  // ── Desktop Grid 变体 ───────────────────────────────────
-  const anim = staggerGrid(index)
   return (
-    <div className="relative group">
-      <button
-        type="button"
-        className={cn(
-          'card-interactive text-left w-full p-4 rounded-xl',
-          'border border-border/50 bg-card/80',
-          anim.className,
-        )}
-        style={anim.style}
-        onClick={() => onConnect(host)}
-      >
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-lg bg-secondary/80">
-            <Server
-              className="size-6"
-              style={iconColor ? { color: iconColor } : undefined}
-            />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h3 className="font-medium truncate">{host.name}</h3>
-              {host.isFavorite && (
-                <Star className="size-4 fill-warning text-warning shrink-0" />
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground truncate mt-0.5">
-              {t('hosts.sshAuth', { username: host.username })}
-            </p>
-            <p className="text-xs text-muted-foreground/80 truncate mt-1">
-              {host.username}@{host.hostname}:{host.port}
-            </p>
-          </div>
-        </div>
-      </button>
-
-      <HostCardActions
-        host={host}
-        showTeamActions={showTeamActions}
-        onShare={onShare}
-        onCopySsh={handleCopySsh}
-        onRequestDelete={requestDelete}
-        onEdit={onEdit}
-      />
-      {deleteConfirm}
-    </div>
+    <HostCardDesktop
+      host={host}
+      variant={variant}
+      index={index}
+      iconColor={iconColor}
+      showTeamActions={showTeamActions}
+      selectionBox={selectionBox}
+      deleteConfirm={deleteConfirm}
+      activate={activate}
+      onConnect={onConnect}
+      onShare={onShare}
+      onCopySsh={handleCopySsh}
+      onRequestDelete={requestDelete}
+      onEdit={onEdit}
+    />
   )
 }
 

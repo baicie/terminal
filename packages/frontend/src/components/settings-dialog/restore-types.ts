@@ -8,4 +8,9 @@ export interface RestorePreview {
   tables: number
   rows: number
   preRestoreSnapshot: string
+  externalCredentialRefs: number
+  missingExternalCredentialRefs: number
+  sourceLocalProfileId: string | null
+  currentLocalProfileId: string | null
+  credentialsNeedRebind: boolean
 }

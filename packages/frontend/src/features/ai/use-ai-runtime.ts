@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAppStore } from '@/store/app'
 import { AiRunner } from '@/features/ai/ai-runner'
-import { cancelRun, generate } from '@/features/ai/ai-ipc'
+import { cancelRun, generate, isAvailable } from '@/features/ai/ai-ipc'
 import type { ModelProfilePublic } from '@/features/ai/model-profile'
 import { listModelProfiles } from '@/service/database/ai-profiles'
 import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
@@ -34,6 +34,14 @@ import { sessionIdForTab } from '@/features/terminal/services/terminal-session-i
 export interface AiRuntime {
   runner: AiRunner
   profiles: ModelProfilePublic[]
+  /**
+   * Whether this build can generate at all.
+   *
+   * `null` means the availability probe failed or has not finished; it must not be
+   * rendered as "AI is disabled", because that would turn a transient backend error
+   * into a permanent-looking product state.
+   */
+  available: boolean | null
   /** True until the first profile load finishes. */
   loading: boolean
   reload(): Promise<void>
@@ -71,15 +79,22 @@ export function __resetAiRunnerForTests(): void {
 export function useAiRuntime(): AiRuntime {
   const runner = getRunner()
   const [profiles, setProfiles] = useState<ModelProfilePublic[]>([])
+  const [available, setAvailable] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(async () => {
     try {
-      setProfiles(await listModelProfiles())
+      const [nextProfiles, nextAvailable] = await Promise.all([
+        listModelProfiles(),
+        isAvailable().catch(() => null),
+      ])
+      setProfiles(nextProfiles)
+      setAvailable(nextAvailable)
     } catch {
       // An unreadable profile table must not break the dock: an empty list is a
       // truthful "nothing configured", and the Settings page reports the real error.
       setProfiles([])
+      setAvailable(null)
     } finally {
       setLoading(false)
     }
@@ -108,5 +123,5 @@ export function useAiRuntime(): AiRuntime {
     runner.sessionChanged(activeTabId ?? null)
   }, [runner, activeTabId])
 
-  return { runner, profiles, loading, reload }
+  return { runner, profiles, available, loading, reload }
 }

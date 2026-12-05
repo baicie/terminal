@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import type { Group } from '@/types'
+import { HostsFilterControls } from './hosts-filter-controls'
 
 interface HostsToolbarProps {
   searchQuery: string
@@ -38,6 +40,11 @@ interface HostsToolbarProps {
    * reload control existed.
    */
   onReload: () => void
+  groups: readonly Group[]
+  groupFilter: string
+  onGroupFilterChange: (value: string) => void
+  selectionMode: boolean
+  onToggleSelectionMode: () => void
 }
 
 /** 桌面端 Hosts 视图工具栏 */
@@ -52,6 +59,11 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
   gridView,
   onGridViewChange,
   onReload,
+  groups,
+  groupFilter,
+  onGroupFilterChange,
+  selectionMode,
+  onToggleSelectionMode,
 }) => {
   const { t } = useTranslation()
 
@@ -76,11 +88,26 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <HostsFilterControls
+          groups={groups}
+          groupFilter={groupFilter}
+          onGroupFilterChange={onGroupFilterChange}
+          selectionMode={selectionMode}
+          onToggleSelectionMode={onToggleSelectionMode}
+        />
+
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" size="sm" className="gap-1 rounded-md h-9">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1 rounded-md h-9"
+            >
               {t('hosts.newHost')}
-              <ChevronDown className="size-4 opacity-70" data-icon="inline-end" />
+              <ChevronDown
+                className="size-4 opacity-70"
+                data-icon="inline-end"
+              />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -124,7 +151,10 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
           <Button
             variant="ghost"
             size="icon"
-            className={cn('size-8 rounded', gridView && 'bg-background shadow-sm')}
+            className={cn(
+              'size-8 rounded',
+              gridView && 'bg-background shadow-sm',
+            )}
             title={t('hosts.grid')}
             onClick={() => onGridViewChange(true)}
           >
@@ -133,7 +163,10 @@ export const HostsToolbar: React.FC<HostsToolbarProps> = ({
           <Button
             variant="ghost"
             size="icon"
-            className={cn('size-8 rounded', !gridView && 'bg-background shadow-sm')}
+            className={cn(
+              'size-8 rounded',
+              !gridView && 'bg-background shadow-sm',
+            )}
             title={t('hosts.list')}
             onClick={() => onGridViewChange(false)}
           >

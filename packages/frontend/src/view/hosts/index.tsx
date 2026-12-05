@@ -6,15 +6,16 @@ import { HostsToolbar } from './hosts-toolbar'
 import { MobileToolbarSheet } from './mobile-toolbar-sheet'
 import { QuickConnectDialog } from './quick-connect-dialog'
 import { ConnectCredentialDialog } from './connect-credential-dialog'
-import { TeamSharedSection } from './team-shared-section'
 import { useHostsViewHandlers } from './use-hosts-view-handlers'
-import { RenderListBody } from './components/render-list-body'
+import { HostsTeamSection } from './hosts-team-section'
+import { HostBulkActions } from './host-bulk-actions'
+import { HostDetailsSheet } from './host-details-sheet'
+import { filterManagedHosts, useHostManagement } from './use-host-management'
+import { HostsListPane } from './hosts-list-pane'
 import { HostDialog } from '@/components/host-list/host-dialog'
 import { OpenSshImportDialog } from '@/features/import/open-ssh-import-dialog'
 import SerialDialog from '@/components/serial-dialog'
 import { ShareHostDialog } from '@/components/share-host-dialog'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import FAB from '@/components/ui/fab'
 import {
   ViewContainer,
@@ -43,6 +44,7 @@ const HostsView: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
+  const [groupFilter, setGroupFilter] = useState('all')
   const [gridView, setGridView] = useState(true)
 
   const handlers = useHostsViewHandlers()
@@ -76,6 +78,8 @@ const HostsView: React.FC = () => {
     handleOneTimeConnect,
   } = handlers
 
+  const management = useHostManagement(hosts)
+
   useEffect(() => {
     // Abort the previous load when the view unmounts or retries, so a late
     // failure cannot mark a view that is already gone as broken.
@@ -105,11 +109,7 @@ const HostsView: React.FC = () => {
     }
   }, [isTeamEnabled, currentTeam])
 
-  const filteredHosts = hosts.filter(
-    host =>
-      host.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      host.hostname.toLowerCase().includes(searchQuery.toLowerCase()),
-  )
+  const filteredHosts = filterManagedHosts(hosts, searchQuery, groupFilter)
 
   return (
     <ViewContainer>
@@ -134,6 +134,11 @@ const HostsView: React.FC = () => {
           gridView={gridView}
           onGridViewChange={setGridView}
           onReload={() => setReloadToken(token => token + 1)}
+          groups={hostStore.groups}
+          groupFilter={groupFilter}
+          onGroupFilterChange={setGroupFilter}
+          selectionMode={management.selectionMode}
+          onToggleSelectionMode={management.toggleSelectionMode}
         />
       )}
 
@@ -143,7 +148,7 @@ const HostsView: React.FC = () => {
           isMobile ? 'p-0 gap-2' : 'p-4 sm:p-6 gap-4',
         )}
       >
-        <TeamSharedSection
+        <HostsTeamSection
           isMobile={isMobile}
           sharedHosts={sharedHosts}
           sharedSnippets={sharedSnippets}
@@ -152,19 +157,6 @@ const HostsView: React.FC = () => {
           onImportSharedHost={handleImportSharedHost}
           onImportSharedSnippet={handleImportSharedSnippet}
         />
-
-        {!isTeamEnabled && (
-          <div className={cn(isMobile && 'px-3 pt-3')}>
-            <Alert className="border-border/60 bg-secondary/20 py-3">
-              <AlertTitle className="text-sm font-medium">
-                {t('hosts.inviteMembers')}
-              </AlertTitle>
-              <AlertDescription className="text-xs text-muted-foreground">
-                {t('hosts.inviteDesc')}
-              </AlertDescription>
-            </Alert>
-          </div>
-        )}
 
         {isMobile ? (
           <div className="px-3 pt-1 pb-2">
@@ -180,35 +172,42 @@ const HostsView: React.FC = () => {
           />
         )}
 
-        {loadError ? (
-          <Alert variant="destructive">
-            <AlertTitle>{t('hosts.loadFailed')}</AlertTitle>
-            <AlertDescription className="space-y-2">
-              <p className="font-mono text-xs break-all">{loadError}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setReloadToken(token => token + 1)}
-              >
-                {t('common.retry')}
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <RenderListBody
-            loading={loading}
-            filteredHosts={filteredHosts}
-            searchQuery={searchQuery}
-            isMobile={isMobile}
-            gridView={gridView}
-            isTeamEnabled={isTeamEnabled}
-            currentTeamId={currentTeam?.id}
-            onConnect={handleConnect}
-            onShareHostClick={handleShareHostClick}
-            onAddHost={() => setHostDialogOpen(true)}
-            onEditHost={handleEditHost}
+        {management.selectionMode && (
+          <HostBulkActions
+            selectedHosts={management.selectedHosts}
+            groups={hostStore.groups}
+            busy={management.busy}
+            onSelectAll={management.selectAll}
+            onClearSelection={management.clearSelection}
+            onAddTags={management.addTags}
+            onRemoveTags={management.removeTags}
+            onMoveToGroup={management.moveToGroup}
+            onDelete={management.deleteSelected}
           />
         )}
+
+        <HostsListPane
+          loadError={loadError}
+          onRetry={() => setReloadToken(token => token + 1)}
+          loading={loading}
+          filteredHosts={filteredHosts}
+          searchQuery={searchQuery}
+          isMobile={isMobile}
+          gridView={gridView}
+          isTeamEnabled={isTeamEnabled}
+          currentTeamId={currentTeam?.id}
+          onConnect={handleConnect}
+          onShareHostClick={handleShareHostClick}
+          onAddHost={() => setHostDialogOpen(true)}
+          onEditHost={handleEditHost}
+          onPreviewHost={management.setPreviewHost}
+          selectionMode={management.selectionMode}
+          selectedIds={management.selectedIds}
+          onToggleSelected={host => management.toggleSelected(host.id)}
+          previewHost={management.previewHost}
+          groups={hostStore.groups}
+          onClosePreview={() => management.setPreviewHost(null)}
+        />
       </ViewContent>
 
       {isMobile && (
@@ -244,6 +243,15 @@ const HostsView: React.FC = () => {
         open={importDialogOpen}
         onOpenChange={setImportDialogOpen}
       />
+      {isMobile && (
+        <HostDetailsSheet
+          host={management.previewHost}
+          groups={hostStore.groups}
+          onClose={() => management.setPreviewHost(null)}
+          onConnect={handleConnect}
+          onEdit={handleEditHost}
+        />
+      )}
       <QuickConnectDialog
         open={quickConnectTarget !== null}
         target={quickConnectTarget}
@@ -275,7 +283,8 @@ const HostsView: React.FC = () => {
         onOpenChange={setDecryptDialogOpen}
         hostName={
           decryptingHost
-            ? ((decryptingHost.hostData as Record<string, unknown>).name as string)
+            ? ((decryptingHost.hostData as Record<string, unknown>)
+                .name as string)
             : ''
         }
         password={decryptPassword}

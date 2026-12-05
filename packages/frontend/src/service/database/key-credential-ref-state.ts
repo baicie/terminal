@@ -34,7 +34,7 @@ export type KeyCredentialRefState =
 export function readKeyCredentialRefState(
   raw: string | null | undefined,
 ): KeyCredentialRefState {
-  const parsed = parseCredentialRef(raw)
+  const parsed = parseCredentialRef(raw, 'ssh-key')
   if (!parsed.ok) {
     return { state: 'CORRUPT_OR_UNSUPPORTED', ref: null, problem: parsed.problem }
   }
@@ -82,6 +82,10 @@ export function credentialRefUnreadable(
       ? problem.detail
       : `${problem.kind}${'provider' in problem ? `: ${problem.provider}` : ''}${
           'version' in problem ? `: v${problem.version}` : ''
+        }${'formatVersion' in problem ? `: v${problem.formatVersion}` : ''}${
+          'credentialKind' in problem
+            ? `: ${problem.credentialKind} for ${problem.resourceType}`
+            : ''
         }`
     : 'unknown'
   const error = new Error(

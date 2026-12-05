@@ -11,6 +11,10 @@ interface HostListViewProps {
   handleConnect: (host: Host) => void
   handleShareHostClick: (host: Host) => void
   onEditHost: (host: Host) => void
+  onPreviewHost?: (host: Host) => void
+  selectionMode?: boolean
+  selectedIds?: ReadonlySet<string>
+  onToggleSelected?: (host: Host) => void
   isTeamEnabled: boolean
   currentTeamId?: string
 }
@@ -26,6 +30,10 @@ export function HostListView({
   handleConnect,
   handleShareHostClick,
   onEditHost,
+  onPreviewHost,
+  selectionMode = false,
+  selectedIds,
+  onToggleSelected,
   isTeamEnabled,
   currentTeamId,
 }: HostListViewProps) {
@@ -72,6 +80,10 @@ export function HostListView({
             onConnect={handleConnect}
             onShare={handleShareHostClick}
             onEdit={onEditHost}
+            onPreview={onPreviewHost}
+            selectionMode={selectionMode}
+            selected={selectedIds?.has(host.id) ?? false}
+            onToggleSelected={onToggleSelected}
           />
         ))}
       </div>
@@ -90,7 +102,11 @@ export function HostListView({
           currentTeamId={currentTeamId}
           onConnect={handleConnect}
           onShare={handleShareHostClick}
-            onEdit={onEditHost}
+          onEdit={onEditHost}
+          onPreview={onPreviewHost}
+          selectionMode={selectionMode}
+          selected={selectedIds?.has(host.id) ?? false}
+          onToggleSelected={onToggleSelected}
         />
       ))}
     </div>

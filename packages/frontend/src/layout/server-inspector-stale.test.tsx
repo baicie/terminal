@@ -15,7 +15,7 @@
 // badge that only appears if the user happens to trigger a render is that failure with
 // extra steps.
 
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/locales'
 import { ServerInspector } from './server-inspector-view'
@@ -61,7 +61,12 @@ describe('a reading becomes stale without any user action', () => {
   it('shows the age badge, then the stale badge once the TTL passes', async () => {
     const observedAt = Date.now()
     const exec = {
-      exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
     }
     const view = render(
       <ServerInspector
@@ -101,7 +106,12 @@ describe('a reading becomes stale without any user action', () => {
     // calls out. `vi.getTimerCount()` is the observable form of "nothing is still
     // scheduled".
     const exec = {
-      exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
     }
     const view = render(
       <ServerInspector
@@ -133,11 +143,16 @@ describe('a reading becomes stale without any user action', () => {
 // ---------------------------------------------------------------------------
 
 describe('closing the panel stops the exec itself', () => {
-  it('calls cancelLast on unmount', async () => {
-    const cancelLast = vi.fn(async () => {})
+  it('calls cancel with the request id on unmount', async () => {
+    const cancel = vi.fn(async (_requestId: string) => {})
     const exec = {
-      exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
-      cancelLast,
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
+      cancel,
     }
     const view = render(
       <ServerInspector
@@ -145,24 +160,31 @@ describe('closing the panel stops the exec itself', () => {
         sessionId="ssh-1"
         exec={exec}
         onClose={() => undefined}
-        probe={async () => ({ ok: true as const, result: result(Date.now()) })}
+        probe={() => new Promise(() => {})}
       />,
     )
-    expect(cancelLast).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    expect(cancel).not.toHaveBeenCalled()
     view.unmount()
     expect(
-      cancelLast,
+      cancel,
       'unmounting must stop the in-flight exec, not only discard what it returns',
     ).toHaveBeenCalledTimes(1)
+    expect(cancel.mock.calls[0][0]).toMatch(/^inspector-/)
   })
 
-  it('calls cancelLast when the host changes', async () => {
+  it('calls cancel when the host changes', async () => {
     // The old probe targets the old host; letting it run keeps a channel open on a
     // machine the user has navigated away from.
-    const cancelLast = vi.fn(async () => {})
+    const cancel = vi.fn(async () => {})
     const exec = {
-      exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
-      cancelLast,
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
+      cancel,
     }
     const view = render(
       <ServerInspector
@@ -170,36 +192,45 @@ describe('closing the panel stops the exec itself', () => {
         sessionId="ssh-1"
         exec={exec}
         onClose={() => undefined}
-        probe={async () => ({ ok: true as const, result: result(Date.now()) })}
+        probe={() => new Promise(() => {})}
       />,
     )
-    cancelLast.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    cancel.mockClear()
     view.rerender(
       <ServerInspector
         hostId="h-2"
         sessionId="ssh-2"
         exec={exec}
         onClose={() => undefined}
-        probe={async () => ({ ok: true as const, result: result(Date.now()) })}
+        probe={() => new Promise(() => {})}
       />,
     )
-    expect(cancelLast).toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalled()
   })
 
-  it('works when the transport has no cancelLast at all', async () => {
+  it('works when the transport has no cancel at all', async () => {
     // The method is optional: a transport that cannot cancel still renders, it just
     // falls back to the probe's own timeout. Making this required would break every
     // existing test double for no gain.
-    const exec = { exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })) }
+    const exec = {
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
+    }
     const view = render(
       <ServerInspector
         hostId="h-1"
         sessionId="ssh-1"
         exec={exec}
         onClose={() => undefined}
-        probe={async () => ({ ok: true as const, result: result(Date.now()) })}
+        probe={() => new Promise(() => {})}
       />,
     )
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
     expect(() => view.unmount()).not.toThrow()
   })
 })
@@ -215,7 +246,14 @@ describe('closing the panel stops the exec itself', () => {
 
 describe('the stale tick never probes', () => {
   it('advances the clock many times without calling exec again', async () => {
-    const exec = { exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })) }
+    const exec = {
+      exec: vi.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        command: 'uname -s',
+      })),
+    }
     const view = render(
       <ServerInspector
         hostId="h-1"
@@ -226,8 +264,8 @@ describe('the stale tick never probes', () => {
         // canned result never calls it, and then "exec was not called again" is
         // true for the wrong reason.
         probe={async injected => {
-          await injected.exec('ssh-1', 'uname -s', 1_000)
-          await injected.exec('ssh-1', 'uptime', 1_000)
+          await injected.exec('ssh-1', 'req-1', 'detect', 1_000)
+          await injected.exec('ssh-1', 'req-1', 'linux', 1_000)
           return { ok: true as const, result: result(Date.now()) }
         }}
       />,

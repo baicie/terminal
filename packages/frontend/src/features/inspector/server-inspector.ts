@@ -54,16 +54,38 @@ export type InspectorStatus =
   | 'unavailable'
   | 'disconnected'
 
+/** The platforms the fixed Rust probe allowlist supports. */
+export type ProbePlatform = 'linux' | 'darwin' | 'windows'
+
+/** The only probe intents the renderer may ask the Rust gateway to run. */
+export type InspectorProbeKind = 'detect' | 'detect-windows' | ProbePlatform
+
+/** Stable keys for the metric rows and their provenance. */
+export type InspectorMetricKey =
+  | 'os'
+  | 'uptime'
+  | 'load'
+  | 'cpu'
+  | 'memory'
+  | 'disk'
+
 /** A completed observation, with everything needed to judge how much to trust it. */
 export interface ProbeResult {
   hostId: string
   sessionId: string
+  /** Which fixed probe produced this reading. */
+  platform?: ProbePlatform | null
   /** When the probe finished, ms since epoch. The UI shows this. */
   observedAt: number
   /** How long the numbers stay meaningful. After this the UI marks them stale. */
   ttlMs: number
   /** Which commands produced this, so the user can see the method. */
   source: string[]
+  /**
+   * Which command (or kernel interface) produced each metric. Display-only:
+   * execution is still owned by the fixed Rust allowlist.
+   */
+  metricSources?: Partial<Record<InspectorMetricKey, string | null>>
   /** The sampling window for `cpuPercent`, when it was measured rather than read. */
   samplingWindowMs: number | null
   metrics: InspectorMetrics
@@ -78,38 +100,36 @@ export const PROBE_TTL_MS = 60_000
 export const CPU_SAMPLE_MS = 1_000
 
 /**
- * The probe script per platform.
- *
- * One shell invocation, `2>/dev/null` so a missing tool is silence rather than an
- * error the parser has to absorb, and a marker per line so a partial result is
- * detectable. Every command is a literal; nothing is interpolated.
- *
- * The values are printed as `key=value` lines, which is the least fragile thing to
- * parse across the shells these hosts actually run.
+ * Display provenance per metric. These strings name the kernel interface or tool
+ * that supplied the value; they are not executed here. The fixed commands live in
+ * `src-tauri/src/inspector.rs`, so the renderer cannot add or interpolate one.
  */
-export const PROBE_COMMANDS = {
-  linux: [
-    'echo "os=$(uname -s)"',
-    'echo "uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)"',
-    'echo "load=$(cat /proc/loadavg 2>/dev/null | cut -d" " -f1-3)"',
-    'echo "mem=$(free -b 2>/dev/null | awk \'/^Mem:/ {print $2" "$3}\')"',
-    'echo "disk=$(df -B1 / 2>/dev/null | awk \'NR==2 {print $2" "$3}\')"',
-  ].join('; '),
-  darwin: [
-    'echo "os=$(uname -s)"',
-    'echo "load=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | xargs)"',
-    // The old expression began with `.*`, which is greedy and matched through to the
-    // *last* `= ` in `kern.boottime` — so it returned `usec` (761765) instead of `sec`.
-    // Measured on macOS: `{ sec = 1795089539, usec = 761765 }` became `761765`, the
-    // panel reported `now - 761765`, and the user saw `Uptime 20767d 18h`.
-    // `[^0-9]*` cannot cross a digit, so the match now stops at the first `sec = `.
-    'echo "uptime=$(sysctl -n kern.boottime 2>/dev/null | sed \'s/[^0-9]*sec = \\([0-9]*\\).*/\\1/\')"',
-    'echo "mem=$(vm_stat 2>/dev/null | head -3 | tr "\\n" " ")"',
-    'echo "disk=$(df -k / 2>/dev/null | awk \'NR==2 {print $2*1024" "$3*1024}\')"',
-  ].join('; '),
-} as const
-
-export type ProbePlatform = keyof typeof PROBE_COMMANDS
+export const METRIC_SOURCES: Record<
+  ProbePlatform,
+  Partial<Record<InspectorMetricKey, string>>
+> = {
+  linux: {
+    os: 'uname -s',
+    uptime: '/proc/uptime',
+    load: '/proc/loadavg',
+    memory: 'free -b',
+    disk: 'df -B1 /',
+  },
+  darwin: {
+    os: 'uname -s',
+    uptime: 'kern.boottime',
+    load: 'vm.loadavg',
+    memory: 'vm_stat (unsupported)',
+    disk: 'df -k /',
+  },
+  windows: {
+    os: 'Win32_OperatingSystem.Caption',
+    uptime: 'Win32_OperatingSystem.LastBootUpTime',
+    load: 'not provided by Windows',
+    memory: 'Win32_OperatingSystem free/total memory',
+    disk: 'Get-PSDrive C',
+  },
+}
 
 /**
  * Parse one `key=value` probe line.
@@ -263,5 +283,13 @@ export function platformFor(os: string | null): ProbePlatform | null {
   const normalized = os.toLowerCase()
   if (normalized.includes('linux')) return 'linux'
   if (normalized.includes('darwin')) return 'darwin'
+  if (
+    normalized.includes('windows') ||
+    normalized.includes('mingw') ||
+    normalized.includes('cygwin') ||
+    normalized.includes('msys')
+  ) {
+    return 'windows'
+  }
   return null
 }

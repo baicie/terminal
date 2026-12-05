@@ -18,6 +18,8 @@ export default {
 
   // Top toolbar
   'toolbar.toggleSidebar': 'Afficher/masquer la barre latérale',
+  'toolbar.back': 'Retour',
+  'toolbar.forward': 'Avancer',
   'toolbar.menu': 'Ouvrir le menu de navigation',
   'toolbar.mobileNavigationDescription':
     'Naviguer entre les vues et les espaces de travail',
@@ -28,6 +30,9 @@ export default {
   'toolbar.more': 'Plus',
   'toolbar.serial': 'Série',
   'toolbar.commandPalette': 'Palette de commandes',
+  'toolbar.commandPlaceholder': 'Rechercher ou exécuter une commande...',
+  'toolbar.split': 'Diviser',
+  'toolbar.settings': 'Paramètres',
   'toolbar.commandHistory': 'Historique des commandes',
   'toolbar.notifications': 'Notifications',
 

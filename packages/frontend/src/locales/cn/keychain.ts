@@ -79,4 +79,6 @@ export default {
   'keychain.clearCredential.failed': '无法清除已存储的私钥',
   'keychain.clearCredential.damaged':
     '已存储的密钥引用无法读取，这把密钥将无法使用。清除会移除这条不可用的引用，并保留密钥条目。',
+  'keychain.systemStored':
+    '此私钥存储在本机系统凭据中。移回 Vault 后才能查看或复制。',
 }

@@ -56,6 +56,13 @@ pub struct UserBackupReport {
     /// (nothing stored yet) and a profile whose vault copy failed are different states,
     /// and the second one must not read as the first.
     pub vault_copied: bool,
+    /// Local data-profile UUID that owned OS-backed credential references when the
+    /// backup was taken. Non-secret; used to tell a same-device restore from a
+    /// different-device one.
+    pub local_profile_id: Option<String>,
+    /// How many host/key/model rows reference an OS credential provider. Those
+    /// entries live outside the database and vault copy, so they are not restored.
+    pub external_credential_refs: u64,
 }
 
 /// Where the user's backups live: `…/backups/manual-<epoch-ms>.db`, beside the
@@ -135,6 +142,10 @@ pub async fn backup_database_now<R: Runtime>(
     }
 
     let pool = crate::db_import::sqlite_pool(&app).await?;
+    let external_credential_refs = count_external_credential_refs(&pool)
+        .await
+        .map_err(|error| format!("could not inspect external credentials: {error}"))?;
+    let local_profile_id = crate::credential_keychain::local_profile_id(&app).ok();
     let destination = manual_destination(&directory)?;
 
     let report = crate::db_import::snapshot_to(&pool, &destination)
@@ -172,6 +183,8 @@ pub async fn backup_database_now<R: Runtime>(
         vault_path,
         tables: report.tables,
         rows: report.rows,
+        local_profile_id,
+        external_credential_refs,
     };
     /*
      * The manifest is what makes the backup restorable, not just a copy.
@@ -190,6 +203,66 @@ pub async fn backup_database_now<R: Runtime>(
         &app.package_info().version.to_string(),
     )?;
     Ok(finished)
+}
+
+async fn count_external_credential_refs(pool: &sqlx::Pool<sqlx::Sqlite>) -> Result<u64, String> {
+    let mut count = 0;
+    for (table, column) in [
+        ("hosts", "credential_ref"),
+        ("ssh_keys", "credential_ref"),
+        ("ai_model_profiles", "secret_ref"),
+    ] {
+        if !table_has_column(pool, table, column).await? {
+            // An older profile may not have the table or the credential column yet.
+            // That is "no external reference in this schema", not a reason to fail
+            // the whole backup.
+            continue;
+        }
+        let sql = format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL");
+        let rows: Vec<(Option<String>,)> = sqlx::query_as(&sql)
+            .fetch_all(pool)
+            .await
+            .map_err(|error| error.to_string())?;
+        for (raw,) in rows {
+            let Some(raw) = raw else { continue };
+            let provider = serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("provider")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                });
+            // A damaged reference is still a credential pointer outside the vault.
+            // Silently skipping it would let a backup claim the profile is portable.
+            if provider.as_deref() != Some("vault") {
+                count += 1;
+            }
+        }
+    }
+    Ok(count)
+}
+
+async fn table_has_column(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    table: &str,
+    column: &str,
+) -> Result<bool, String> {
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .bind(table)
+            .fetch_optional(pool)
+            .await
+            .map_err(|error| error.to_string())?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    let columns: Vec<(String,)> = sqlx::query_as("SELECT name FROM pragma_table_info(?)")
+        .bind(table)
+        .fetch_all(pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(columns.iter().any(|(name,)| name == column))
 }
 
 #[cfg(test)]
@@ -224,5 +297,79 @@ mod tests {
             .to_string_lossy()
             .starts_with("manual-"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn the_backup_scope_counts_every_non_vault_reference_including_damage() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().in_memory(true))
+            .await
+            .expect("pool");
+        for sql in [
+            "CREATE TABLE hosts (id TEXT PRIMARY KEY, credential_ref TEXT)",
+            "CREATE TABLE ssh_keys (id TEXT PRIMARY KEY, credential_ref TEXT)",
+            "CREATE TABLE ai_model_profiles (id TEXT PRIMARY KEY, secret_ref TEXT)",
+        ] {
+            sqlx::query(sql).execute(&pool).await.expect("schema");
+        }
+        for (table, column, id, reference) in [
+            (
+                "hosts",
+                "credential_ref",
+                "h-vault",
+                r#"{"kinds":["password"],"provider":"vault","version":1}"#,
+            ),
+            (
+                "hosts",
+                "credential_ref",
+                "h-system",
+                r#"{"formatVersion":2,"kinds":["password"],"profileId":"p","provider":"system-keychain","version":1}"#,
+            ),
+            ("ssh_keys", "credential_ref", "k-damaged", "{\"kinds\":"),
+            (
+                "ai_model_profiles",
+                "secret_ref",
+                "m-system",
+                r#"{"formatVersion":2,"kinds":["password"],"profileId":"p","provider":"secret-service","version":2}"#,
+            ),
+        ] {
+            let sql = format!("INSERT INTO {table} (id, {column}) VALUES (?, ?)");
+            sqlx::query(&sql)
+                .bind(id)
+                .bind(reference)
+                .execute(&pool)
+                .await
+                .expect("ref");
+        }
+        assert_eq!(
+            count_external_credential_refs(&pool).await.expect("count"),
+            3,
+            "vault-only refs are portable; system and damaged refs are not"
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn the_backup_scope_tolerates_an_older_schema_without_credential_tables() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().in_memory(true))
+            .await
+            .expect("pool");
+        sqlx::query("CREATE TABLE hosts (id TEXT PRIMARY KEY, name TEXT)")
+            .execute(&pool)
+            .await
+            .expect("old hosts");
+        assert_eq!(
+            count_external_credential_refs(&pool).await.expect("count"),
+            0,
+            "a schema that predates credential_ref has no external references to count"
+        );
+        pool.close().await;
     }
 }

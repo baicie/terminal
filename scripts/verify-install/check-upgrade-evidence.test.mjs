@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {
+  CONTRACT_VERSION,
+  SCENARIO_CONTRACTS,
+} from './upgrade-evidence-contract.mjs'
 import { checkUpgradeReport } from './check-upgrade-evidence.mjs'
 
 function report(overrides = {}) {
@@ -28,9 +32,14 @@ function report(overrides = {}) {
       addedHostColumns: ['agent_forwarding'],
     },
     checks: [
-      { name: 'B migration', status: 'PASS' },
-      { name: 'data integrity after B', status: 'PASS' },
-      { name: 'pre-migration backup', status: 'PASS' },
+      ...new Map(
+        [
+          ...SCENARIO_CONTRACTS.normal.requiredChecks,
+          'B migration',
+          'data integrity after B',
+          'pre-migration backup',
+        ].map(name => [name, { name, status: 'PASS' }]),
+      ).values(),
     ],
     ...overrides,
   }
@@ -38,6 +47,119 @@ function report(overrides = {}) {
 
 test('accepts a complete normal upgrade report', () => {
   assert.equal(checkUpgradeReport(report()).status, 'PASS')
+})
+
+function contractReport(overrides = {}) {
+  const sourceSha = 'd'.repeat(40)
+  const manifestSha256 = 'e'.repeat(64)
+  const artifactBinarySha256 = 'b'.repeat(64)
+  return report({
+    contractVersion: CONTRACT_VERSION,
+    sourceSha,
+    runId: 'local-contract-test',
+    bBuild: {
+      buildMode: 'smoke-evidence',
+      manifestSha256,
+      sourceCommit: sourceSha,
+      sourceFingerprint: 'f'.repeat(64),
+      artifactBinarySha256,
+    },
+    a: {
+      ...report().a,
+      installer: '/tmp/A.dmg',
+      status: 'PASS',
+      problems: [],
+      expected: { sha256: 'a'.repeat(64) },
+    },
+    b: {
+      ...report().b,
+      installer: '/tmp/B.dmg',
+      status: 'PASS',
+      problems: [],
+      expected: { sha256: 'b'.repeat(64) },
+      executableSha256: artifactBinarySha256,
+      manifestSha256,
+    },
+    checks: [
+      ...new Map(
+        [
+          ...SCENARIO_CONTRACTS.normal.requiredChecks,
+          'B migration',
+          'data integrity after B',
+          'pre-migration backup',
+        ].map(name => [name, { name, status: 'PASS' }]),
+      ).values(),
+    ],
+    ...overrides,
+  })
+}
+
+test('a contract report must carry the B build manifest identity', () => {
+  assert.equal(
+    checkUpgradeReport(contractReport(), 'contract.json', {
+      requireContract: true,
+    }).status,
+    'PASS',
+  )
+  assert.throws(
+    () =>
+      checkUpgradeReport(
+        contractReport({ bBuild: undefined }),
+        'contract.json',
+        { requireContract: true },
+      ),
+    /has no B build identity/,
+  )
+  assert.throws(
+    () =>
+      checkUpgradeReport(
+        contractReport({
+          bBuild: {
+            buildMode: 'production',
+            manifestSha256: 'e'.repeat(64),
+            sourceCommit: 'd'.repeat(40),
+            sourceFingerprint: 'f'.repeat(64),
+          },
+        }),
+        'contract.json',
+        { requireContract: true },
+      ),
+    /smoke-evidence build mode/,
+  )
+  assert.throws(
+    () =>
+      checkUpgradeReport(
+        contractReport({
+          bBuild: {
+            buildMode: 'smoke-evidence',
+            manifestSha256: 'e'.repeat(64),
+            sourceCommit: 'd'.repeat(40),
+            sourceFingerprint: 'f'.repeat(64),
+          },
+          b: { ...report().b, manifestSha256: 'a'.repeat(64) },
+        }),
+        'contract.json',
+        { requireContract: true },
+      ),
+    /manifest hash differs/,
+  )
+  assert.throws(
+    () =>
+      checkUpgradeReport(
+        contractReport({
+          bBuild: {
+            buildMode: 'smoke-evidence',
+            manifestSha256: 'e'.repeat(64),
+            sourceCommit: 'd'.repeat(40),
+            sourceFingerprint: 'f'.repeat(64),
+            artifactBinarySha256: 'a'.repeat(64),
+          },
+        }),
+        'contract.json',
+        { requireContract: true },
+      ),
+    /payload executable does not match/,
+  )
 })
 
 test('rejects missing or malformed artifact identity', () => {

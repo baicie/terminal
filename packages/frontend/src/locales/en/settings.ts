@@ -30,6 +30,10 @@ export default {
     'Select a previously exported JSON file to import data.',
   'settings.selectImportFile': 'Select Import File',
   'settings.importPreview': 'Import Preview:',
+  'settings.importConflicts':
+    '{{count}} item(s) use an existing ID with a different target. Replacing will drop the local credential reference and require rebinding.',
+  'settings.importConflictAcknowledge':
+    'I understand these local credentials will no longer be used by the imported rows.',
   'settings.hosts': '{{count}} host(s)',
   'settings.groups': '{{count}} group(s)',
   'settings.snippets': '{{count}} snippet(s)',
@@ -42,6 +46,12 @@ export default {
     'Existing items with the same ID will be overwritten.',
   'settings.importing': 'Importing...',
   'settings.importSuccess': 'Import successful!',
+  'settings.importPreservedReferences':
+    '{{count}} local credential reference(s) were kept because the host target did not change.',
+  'settings.importClearedReferences':
+    '{{count}} local credential reference(s) were explicitly unbound because the target changed; those hosts must be rebound.',
+  'settings.importReboundCredentials':
+    '{{count}} credential(s) were explicitly bound to this device.',
   'settings.securityWarning':
     'The exported file contains no passwords or private keys. Each host keeps only a description of which credentials it had, so a restore on another device asks you to set them again.',
   'settings.importSecretsTitle': 'This backup contains plaintext credentials',
@@ -272,6 +282,10 @@ export default {
   'settings.ai.keyHint': 'Stored encrypted in the vault. It is never written to the database, logs or errors.',
   'settings.ai.keyStored': 'Key stored',
   'settings.ai.noKey': 'No key stored',
+  'settings.ai.keyUnreadable':
+    'This build cannot read the stored key reference. Enter the key again or re-bind it on a build that supports its provider.',
+  'settings.ai.keyUnreadableHint':
+    'Enter a key to replace the unreadable reference',
   'settings.ai.maxTokens': 'Max output tokens',
   'settings.ai.timeout': 'Timeout (ms)',
   'settings.ai.streaming': 'Stream the response',

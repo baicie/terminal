@@ -148,6 +148,49 @@ test('a committed evidence file never claims PASS with recorded failures', () =>
   assert.ok(checked >= 0)
 })
 
+test('W4 writes complete invocation identity on every screenshot', () => {
+  /*
+   * The review found matrices that could prove a viewport but not which candidate
+   * invocation produced the image. Identity is injected by the runner; a spec that
+   * omits one field must mark that screenshot NOT_RUN instead of filling it with an
+   * empty string.
+   */
+  const source = readFileSync(path.join(SPECS, 'w4-visual.e2e.mjs'), 'utf8')
+  for (const field of [
+    'caseId',
+    'platform',
+    'sourceCommit',
+    'sourceFingerprint',
+    'runId',
+    'invocationId',
+    'capturedAt',
+    'viewport',
+    'devicePixelRatio',
+    'semanticAssertions',
+    'verdict',
+  ]) {
+    assert.match(
+      source,
+      new RegExp(`\\b${field}\\b`),
+      `W4 screenshot metadata must carry ${field}`,
+    )
+  }
+  assert.match(
+    source,
+    /missingInvocationIdentity/,
+    'W4 must degrade to NOT_RUN when the runner identity is incomplete',
+  )
+  const runner = readFileSync(
+    path.join(ROOT, 'scripts/run-gui-e2e.mjs'),
+    'utf8',
+  )
+  assert.match(
+    runner,
+    /GUI_E2E_SOURCE_COMMIT/,
+    'the runner must inject the candidate commit, not let the spec guess it',
+  )
+})
+
 /*
  * ## A run whose specs span more than the window must not shrink into a pass
  *

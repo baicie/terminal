@@ -14,6 +14,11 @@ name: Native GUI E2E
 #     observed to pass on a Windows runner.
 #   • Linux GUI E2E — same.
 #
+# A separate `GUI candidate qualification gate` job is blocking. It downloads
+# the Windows/Linux qualification artifacts and fails unless every required
+# case is a pure PASS on both platforms. The platform jobs staying informational
+# therefore cannot turn a PARTIAL or NOT_RUN report into a candidate pass.
+#
 # `continue-on-error` there is NOT a way to hide a failure: the job names say
 # "(informational)", and a failure stays visible in the PR's checks list. When
 # either platform has a stable pass record, remove the flag and the suffix —
@@ -23,6 +28,12 @@ name: Native GUI E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_qualification:
+        description: 'Fail the run unless Windows and Linux GUI qualification are pure PASS'
+        required: false
+        default: false
+        type: boolean
   pull_request:
     paths:
       # ## The workflow and its harness
@@ -205,12 +216,23 @@ jobs:
       - name: Summarise the GUI layer
         if: always()
         run: node scripts/gui-e2e-report.mjs --artifacts e2e/gui/artifacts --out test-results/gui-e2e.json --platform windows
+      - name: Qualify the Windows GUI cases
+        if: always()
+        run: node scripts/gui-e2e-qualification.mjs --artifacts e2e/gui/artifacts --platform windows --out test-results/gui-qualification.json
       - name: Upload GUI layer results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results-gui-windows-${{ github.run_id }}
           path: test-results/gui-e2e.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload GUI qualification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-qualification-windows-${{ github.run_id }}
+          path: test-results/gui-qualification.json
           if-no-files-found: warn
           retention-days: 7
       - name: Upload GUI evidence
@@ -260,12 +282,28 @@ jobs:
             --artifacts e2e/gui/artifacts \
             --out test-results/gui-e2e.json \
             --platform "$RUNNER_OS"
+      - name: Qualify the Linux GUI cases
+        if: always()
+        run: |
+          mkdir -p test-results
+          node scripts/gui-e2e-qualification.mjs \
+            --artifacts e2e/gui/artifacts \
+            --platform linux \
+            --out test-results/gui-qualification.json
       - name: Upload GUI layer results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results-gui-linux-${{ github.run_id }}
           path: test-results/gui-e2e.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload GUI qualification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-qualification-linux-${{ github.run_id }}
+          path: test-results/gui-qualification.json
           if-no-files-found: warn
           retention-days: 7
       - name: Upload GUI evidence
@@ -275,3 +313,41 @@ jobs:
           name: gui-e2e-evidence-linux-${{ github.run_id }}
           path: e2e/gui/artifacts
           if-no-files-found: warn
+
+  qualification-gate:
+    name: GUI candidate qualification gate
+    needs: [windows, linux]
+    # A candidate run is an explicit qualification action, not every PR. The
+    # platform jobs stay informational until their native case sets are green;
+    # this gate turns their *reports* into a blocking decision only when a
+    # maintainer dispatches the workflow with candidate_qualification=true.
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.candidate_qualification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The platform jobs intentionally continue on error while their native
+      # coverage is being built out. This job is the only place that turns their
+      # qualification artifacts into a candidate admission decision.
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-qualification-windows-${{ github.run_id }}
+          path: qualification/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-qualification-linux-${{ github.run_id }}
+          path: qualification/linux
+      - name: Require a pure PASS on every platform
+        run: |
+          mkdir -p test-results
+          node scripts/gui-e2e-qualification-gate.mjs \
+            --windows qualification/windows/gui-qualification.json \
+            --linux qualification/linux/gui-qualification.json \
+            --out test-results/gui-qualification-final.json
+      - name: Upload the candidate qualification decision
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-qualification-final-${{ github.run_id }}
+          path: test-results/gui-qualification-final.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,79 +1,85 @@
 /**
- * The Inspector's exec bridge.
+ * The Inspector's typed exec bridge.
  *
- * A thin adapter over `session_exec`, which opens a **separate exec channel** — that
- * is what keeps probe bytes out of the interactive shell and off the OUTPUT ACK path.
+ * The renderer sends a `probeKind` from a fixed union; Rust resolves it to a
+ * compile-time command allowlist. There is no arbitrary command parameter and no
+ * renderer-chosen exec id on this path.
  *
- * It exists as its own module so `ServerInspector` takes an `InspectorExec` and has no
- * Tauri dependency: the panel is then testable without an app host, and swapping the
- * transport later is one file.
+ * Cancellation is keyed by the request that started the probe, not by a global
+ * "last exec". That matters when the user switches hosts while a probe is in
+ * flight: the old request is cancelled, and the new request cannot be cancelled
+ * by the old panel's cleanup.
  */
 
 import { invoke } from '@tauri-apps/api/core'
-import type { InspectorExec } from './inspector-probe'
 
-let lastExecId: string | null = null
+import type { InspectorExec, InspectorExecResult } from './inspector-probe'
+import type { InspectorProbeKind } from './server-inspector'
 
-interface ExecResultDto {
+interface InspectorExecDto {
   stdout: string
   stderr: string
   exitCode: number | null
-  exit_code?: number | null
+  command: string
 }
 
 /**
- * Ids handed out for in-flight execs, so a close can stop one.
+ * Requests cancelled before their next exec starts.
  *
- * ## Why the id is generated here rather than by Rust
- *
- * Cancelling is a second IPC call that has to arrive **while the first is still
- * blocked**. If Rust minted the id and returned it, the caller would only learn it
- * after the probe finished — which is precisely the moment it is no longer useful.
- *
- * The client knows the id before it makes the call, so the cancellation can race the
- * probe instead of following it.
+ * A probe is two execs (detect, then read). If cancellation lands between them,
+ * the first `inspector_exec_cancel` has nothing to stop, but the second exec
+ * must not start. This set closes that gap. It is bounded so a panel closed long
+ * after its probe finished cannot accumulate ids for the process lifetime.
  */
-let nextExecId = 0
+const cancelledRequests = new Set<string>()
+const MAX_CANCELLED_REQUESTS = 128
+
+function rememberCancelled(requestId: string): void {
+  cancelledRequests.add(requestId)
+  while (cancelledRequests.size > MAX_CANCELLED_REQUESTS) {
+    const oldest = cancelledRequests.values().next().value
+    if (oldest === undefined) break
+    cancelledRequests.delete(oldest)
+  }
+}
+
+function consumeCancelled(requestId: string): boolean {
+  const cancelled = cancelledRequests.has(requestId)
+  cancelledRequests.delete(requestId)
+  return cancelled
+}
 
 export const tauriInspectorExec: InspectorExec = {
-  /**
-   * Stop the last exec this adapter started.
-   *
-   * Called when the panel closes or the host changes. It stops **that exec only**: the
-   * session, its interactive shell and its OUTPUT ACK accounting are untouched, which
-   * is the whole reason `session_exec` opens a separate channel.
-   *
-   * `session_exec_cancel` answers `false` when the exec already finished — the caller
-   * is racing the probe's natural completion, and that race is normal, not an error.
-   */
-  async cancelLast() {
-    const execId = lastExecId
-    if (execId === null) return
-    lastExecId = null
+  async cancel(requestId) {
+    rememberCancelled(requestId)
     try {
-      await invoke('session_exec_cancel', { execId })
+      await invoke('inspector_exec_cancel', { requestId })
     } catch {
-      // A cancelled exec is a best-effort action. The probe's own timeout still bounds
-      // it, so a failed cancel degrades to the old behaviour rather than to a hang.
+      // Cancellation is best effort. The Rust-side exec still has its own
+      // deadline, so a failed cancel degrades to a bounded wait, not a hang.
     }
   },
 
-  async exec(sessionId, command, timeoutMs) {
-    nextExecId += 1
-    const execId = `inspector-exec-${nextExecId}`
-    lastExecId = execId
-    const result = await invoke<ExecResultDto>('session_exec', {
+  async exec(
+    sessionId: string,
+    requestId: string,
+    probeKind: InspectorProbeKind,
+    timeoutMs: number,
+  ): Promise<InspectorExecResult> {
+    if (consumeCancelled(requestId)) {
+      throw new Error('inspector probe cancelled')
+    }
+    const result = await invoke<InspectorExecDto>('inspector_exec', {
       sessionId,
-      command,
+      requestId,
+      probeKind,
       timeoutMs,
-      execId,
     })
     return {
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? '',
-      // The Rust DTO uses `exitCode`; tolerate `exit_code` so a rename on one side
-      // does not silently report every probe as a failure.
-      exitCode: result.exitCode ?? result.exit_code ?? null,
+      exitCode: result.exitCode ?? null,
+      command: result.command ?? '',
     }
   },
 }

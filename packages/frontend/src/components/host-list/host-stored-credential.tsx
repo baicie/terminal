@@ -21,10 +21,12 @@
 
 import type { Host } from '@/types'
 import { ClearCredentialAction } from './clear-credential-action'
+import { CredentialRebindAction } from '@/components/credential-storage/credential-rebind-action'
 
 interface HostStoredCredentialProps {
   host: Host | null | undefined
   onClear: () => Promise<void> | void
+  onMigrated?: () => void
 }
 
 /**
@@ -45,9 +47,26 @@ export function storedCredentialState(host: Host | null | undefined): {
   return { hasReadable, hasDamaged, canClear: hasReadable || hasDamaged }
 }
 
-export function HostStoredCredential({ host, onClear }: HostStoredCredentialProps) {
+export function HostStoredCredential({
+  host,
+  onClear,
+  onMigrated,
+}: HostStoredCredentialProps) {
   const { hasDamaged, canClear } = storedCredentialState(host)
   // "Clear" on a host that stores nothing would be a button that does nothing.
   if (!canClear) return null
-  return <ClearCredentialAction onClear={onClear} damaged={hasDamaged} />
+  const ref = host?.credentialRef
+  return (
+    <div className="space-y-2">
+      <ClearCredentialAction onClear={onClear} damaged={hasDamaged} />
+      {host?.id && ref && (
+        <CredentialRebindAction
+          resourceType="host"
+          resourceId={host.id}
+          currentProvider={ref.provider}
+          onMigrated={onMigrated}
+        />
+      )}
+    </div>
+  )
 }

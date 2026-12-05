@@ -61,13 +61,19 @@ export type SessionCredentialOutcome =
 export function describeRefProblem(problem: CredentialRefProblem): string {
   switch (problem.kind) {
     case 'unknown-provider':
-      return `This host's credentials are stored with "${problem.provider}", which this build cannot read. Re-save the host's credentials to store them in the vault.`
+      return `This host's credentials name an unknown provider "${problem.provider}". Re-save the host's credentials to store them in the vault.`
+    case 'provider-unavailable':
+      return `This host's credentials are stored with "${problem.provider}", which this build does not include. Use a build with that provider, or re-save the host's credentials in the vault.`
+    case 'unsupported-format':
+      return `This host's credentials use a newer reference format (${problem.formatVersion}). Update Terminal, or re-save the host's credentials.`
     case 'unsupported-version':
-      return `This host's credentials were saved by a newer version (format ${problem.version}). Update Terminal, or re-save the host's credentials.`
+      return `This host's credentials were saved by a newer version (generation ${problem.version}). Update Terminal, or re-save the host's credentials.`
     case 'empty-kinds':
       return "This host records a stored credential but names none. Re-save the host's credentials."
     case 'malformed':
       return `This host's stored credential reference cannot be read (${problem.detail}). Re-save the host's credentials.`
+    case 'kind-not-allowed':
+      return `This host's stored credential names a "${problem.credentialKind}" secret a ${problem.resourceType} record cannot hold. Re-save the host's credentials.`
   }
 }
 

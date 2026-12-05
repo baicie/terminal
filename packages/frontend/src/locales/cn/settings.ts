@@ -29,6 +29,10 @@ export default {
   'settings.importDesc': '选择已导出的 JSON 文件来导入数据。',
   'settings.selectImportFile': '选择导入文件',
   'settings.importPreview': '导入预览：',
+  'settings.importConflicts':
+    '有 {{count}} 项使用了已存在的 ID 但目标不同。替换会移除本机凭据引用并要求重新绑定。',
+  'settings.importConflictAcknowledge':
+    '我了解这些本机凭据将不再被导入后的行使用。',
   'settings.hosts': '{{count}} 个主机',
   'settings.groups': '{{count}} 个分组',
   'settings.snippets': '{{count}} 个片段',
@@ -40,6 +44,12 @@ export default {
   'settings.replaceDesc': '具有相同 ID 的已存在项将被覆盖。',
   'settings.importing': '导入中...',
   'settings.importSuccess': '导入成功！',
+  'settings.importPreservedReferences':
+    '有 {{count}} 个本机凭据引用因主机目标未变而保留。',
+  'settings.importClearedReferences':
+    '有 {{count}} 个本机凭据引用因目标变化而被显式解除；这些主机需要重新绑定。',
+  'settings.importReboundCredentials':
+    '有 {{count}} 个凭据已显式绑定到本机。',
   'settings.securityWarning':
     '导出文件不包含密码或私钥。每个主机只保留「曾有哪些凭据」的描述，因此在另一台设备恢复时需要重新设置。',
   'settings.importSecretsTitle': '该备份包含明文凭据',
@@ -256,6 +266,9 @@ export default {
   'settings.ai.keyHint': '加密存储在 Vault 中，不会写入数据库、日志或错误信息。',
   'settings.ai.keyStored': '已存 key',
   'settings.ai.noKey': '未存 key',
+  'settings.ai.keyUnreadable':
+    '此构建无法读取已存储的密钥引用。请重新输入密钥，或在支持该 Provider 的构建中重新绑定。',
+  'settings.ai.keyUnreadableHint': '输入密钥以替换不可读的引用',
   'settings.ai.maxTokens': '最大输出 token',
   'settings.ai.timeout': '超时（毫秒）',
   'settings.ai.streaming': '流式返回',

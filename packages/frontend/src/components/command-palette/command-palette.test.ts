@@ -4,9 +4,64 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { fuzzyMatch, fuzzyScore } from './command-palette-utils'
+import {
+  formatShortcutKeys,
+  fuzzyMatch,
+  fuzzyScore,
+  groupPaletteResults,
+  paletteKeyAction,
+  sortPaletteResultsByType,
+} from './command-palette-utils'
+import type { SearchResult } from './command-palette-types'
 
 // ─── Tests ────────────────────────────────────────────────────────────────
+
+function result(
+  id: string,
+  type: SearchResult['type'],
+  score = 0,
+): SearchResult {
+  return { id, type, title: id, icon: null, data: {}, score }
+}
+
+describe('palette result grouping', () => {
+  it('formats shortcut labels for macOS and other platforms', () => {
+    expect(formatShortcutKeys(['Ctrl', 'Shift', 'N'], true)).toBe('⌘⇧N')
+    expect(formatShortcutKeys(['Ctrl', 'Shift', 'N'], false)).toBe(
+      'Ctrl+Shift+N',
+    )
+  })
+
+  it('sorts mixed results into contiguous type blocks', () => {
+    const sorted = sortPaletteResultsByType([
+      result('host-low', 'host', 1),
+      result('setting', 'settings'),
+      result('action', 'action'),
+      result('host-high', 'host', 9),
+    ])
+    expect(sorted.map(item => item.id)).toEqual([
+      'action',
+      'host-high',
+      'host-low',
+      'setting',
+    ])
+  })
+
+  it('groups sorted results while preserving the flat keyboard index', () => {
+    const groups = groupPaletteResults([
+      result('action', 'action'),
+      result('host-a', 'host'),
+      result('host-b', 'host'),
+      result('setting', 'settings'),
+    ])
+    expect(groups.map(group => group.type)).toEqual([
+      'action',
+      'host',
+      'settings',
+    ])
+    expect(groups[1].items.map(item => item.index)).toEqual([1, 2])
+  })
+})
 
 describe('fuzzyScore', () => {
   it('returns 1 for empty pattern on any text', () => {
@@ -143,5 +198,50 @@ describe('fuzzy search — real-world command palette scenarios', () => {
     expect(results).toContain('Staging API')
     expect(results).toContain('Dev Database')
     expect(results).toContain('Jump Server')
+  })
+})
+
+describe('palette keyboard actions', () => {
+  it('does nothing while an IME is composing', () => {
+    expect(
+      paletteKeyAction({
+        key: 'Enter',
+        nativeEvent: { isComposing: true },
+        keyCode: 13,
+      }),
+    ).toEqual({ type: 'none' })
+    expect(paletteKeyAction({ key: 'Enter', keyCode: 229 })).toEqual({
+      type: 'none',
+    })
+    // Arrows during composition move through candidates, not palette results.
+    expect(
+      paletteKeyAction({
+        key: 'ArrowDown',
+        nativeEvent: { isComposing: true },
+      }),
+    ).toEqual({ type: 'none' })
+  })
+
+  it('maps the committed keys to their actions', () => {
+    expect(paletteKeyAction({ key: 'Enter', keyCode: 13 })).toEqual({
+      type: 'select',
+    })
+    expect(paletteKeyAction({ key: 'Escape' })).toEqual({ type: 'close' })
+    expect(paletteKeyAction({ key: 'ArrowDown' })).toEqual({
+      type: 'move',
+      delta: 1,
+    })
+    expect(paletteKeyAction({ key: 'ArrowUp' })).toEqual({
+      type: 'move',
+      delta: -1,
+    })
+    expect(paletteKeyAction({ key: 'Tab' })).toEqual({
+      type: 'tab',
+      direction: 1,
+    })
+    expect(paletteKeyAction({ key: 'Tab', shiftKey: true })).toEqual({
+      type: 'tab',
+      direction: -1,
+    })
   })
 })

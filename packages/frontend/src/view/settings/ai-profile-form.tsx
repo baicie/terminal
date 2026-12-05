@@ -20,7 +20,7 @@ import {
   type AiProvider,
   type ModelProfilePublic,
 } from '@/features/ai/model-profile'
-import { hasProfileSecret } from '@/service/database/ai-profiles'
+import { modelProfileSecretState } from '@/service/database/ai-profiles'
 
 interface AiProfileFormProps {
   /** True when the typed endpoint is plain HTTP to a remote host. */
@@ -47,6 +47,9 @@ export function AiProfileForm({
   onCancel,
 }: AiProfileFormProps) {
   const { t } = useTranslation()
+  const secretState = modelProfileSecretState(draft.secretRef)
+  const keyUnreadable = !secretState.ok
+  const keyStored = secretState.ok && secretState.ref !== null
 
   return (
     <div className="space-y-3 rounded border p-3">
@@ -111,10 +114,19 @@ export function AiProfileForm({
           autoComplete="off"
           value={apiKey}
           placeholder={
-            hasProfileSecret(draft) ? t('settings.ai.keyKeep') : t('settings.ai.keyOptional')
+            keyUnreadable
+              ? t('settings.ai.keyUnreadableHint')
+              : keyStored
+                ? t('settings.ai.keyKeep')
+                : t('settings.ai.keyOptional')
           }
           onChange={event => onApiKeyChange(event.target.value)}
         />
+        {keyUnreadable && (
+          <p className="text-xs text-destructive" role="alert">
+            {t('settings.ai.keyUnreadable')}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">{t('settings.ai.keyHint')}</p>
       </div>
 

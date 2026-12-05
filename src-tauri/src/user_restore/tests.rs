@@ -13,6 +13,11 @@
 use super::*;
 use std::path::PathBuf;
 
+use async_trait::async_trait;
+use zeroize::Zeroizing;
+
+use crate::credential_migration::SecretValue;
+
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rc-task04-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -37,6 +42,8 @@ fn write_valid_backup(dir: &Path) -> PathBuf {
         created_at: 1_700_000_000_000,
         tables: 12,
         rows: 340,
+        local_profile_id: Some("00000000-0000-0000-0000-000000000001".into()),
+        external_credential_refs: 0,
     };
     let path = manifest_path_for(&database);
     std::fs::write(
@@ -53,6 +60,148 @@ fn read_manifest(path: &Path) -> BackupManifest {
 
 fn write_manifest_json(path: &Path, manifest: &BackupManifest) {
     std::fs::write(path, serde_json::to_string_pretty(manifest).expect("json")).expect("write");
+}
+
+fn system_ref(profile: &str, version: u64, kinds: &[&str]) -> String {
+    serde_json::json!({
+        "formatVersion": 2,
+        "kinds": kinds,
+        "profileId": profile,
+        "provider": "system-keychain",
+        "version": version,
+    })
+    .to_string()
+}
+
+#[derive(Default)]
+struct FakeProvider {
+    values: std::sync::Mutex<std::collections::HashMap<(String, String, u64, String), String>>,
+}
+
+impl FakeProvider {
+    fn insert(
+        &self,
+        resource_type: CredentialResourceType,
+        resource_id: &str,
+        version: u64,
+        kind: &str,
+        value: &str,
+    ) {
+        self.values.lock().expect("lock").insert(
+            (
+                resource_type.as_str().to_string(),
+                resource_id.to_string(),
+                version,
+                kind.to_string(),
+            ),
+            value.to_string(),
+        );
+    }
+}
+
+#[async_trait]
+impl MigrationSecretProvider for FakeProvider {
+    fn provider_id(&self) -> &str {
+        "system-keychain"
+    }
+
+    async fn read(
+        &self,
+        resource_type: CredentialResourceType,
+        resource_id: &str,
+        version: u64,
+        kind: &str,
+    ) -> Result<Option<SecretValue>, String> {
+        Ok(self
+            .values
+            .lock()
+            .expect("lock")
+            .get(&(
+                resource_type.as_str().to_string(),
+                resource_id.to_string(),
+                version,
+                kind.to_string(),
+            ))
+            .map(|value| Zeroizing::new(value.clone())))
+    }
+
+    async fn write(
+        &self,
+        _resource_type: CredentialResourceType,
+        _resource_id: &str,
+        _version: u64,
+        _kind: &str,
+        _value: &SecretValue,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    async fn remove(
+        &self,
+        _resource_type: CredentialResourceType,
+        _resource_id: &str,
+        _version: u64,
+        _kind: &str,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+async fn backup_database_with_refs(
+    name: &str,
+    hosts: &[(&str, &str)],
+    keys: &[(&str, &str)],
+    models: &[(&str, &str)],
+) -> PathBuf {
+    let directory = scratch(name);
+    let path = directory.join("terminal.db");
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await
+        .expect("open");
+    sqlx::query("CREATE TABLE hosts (id TEXT PRIMARY KEY, credential_ref TEXT)")
+        .execute(&pool)
+        .await
+        .expect("hosts");
+    sqlx::query("CREATE TABLE ssh_keys (id TEXT PRIMARY KEY, credential_ref TEXT)")
+        .execute(&pool)
+        .await
+        .expect("keys");
+    sqlx::query("CREATE TABLE ai_model_profiles (id TEXT PRIMARY KEY, secret_ref TEXT)")
+        .execute(&pool)
+        .await
+        .expect("models");
+    for (id, reference) in hosts {
+        sqlx::query("INSERT INTO hosts (id, credential_ref) VALUES (?, ?)")
+            .bind(id)
+            .bind(reference)
+            .execute(&pool)
+            .await
+            .expect("host ref");
+    }
+    for (id, reference) in keys {
+        sqlx::query("INSERT INTO ssh_keys (id, credential_ref) VALUES (?, ?)")
+            .bind(id)
+            .bind(reference)
+            .execute(&pool)
+            .await
+            .expect("key ref");
+    }
+    for (id, reference) in models {
+        sqlx::query("INSERT INTO ai_model_profiles (id, secret_ref) VALUES (?, ?)")
+            .bind(id)
+            .bind(reference)
+            .execute(&pool)
+            .await
+            .expect("model ref");
+    }
+    pool.close().await;
+    path
 }
 
 #[test]
@@ -217,6 +366,175 @@ fn the_manifest_is_found_by_deriving_its_name_from_the_snapshot() {
     );
 }
 
+#[test]
+fn an_old_manifest_without_credential_scope_fields_still_verifies() {
+    let dir = scratch("old-manifest-scope");
+    let manifest_path = write_valid_backup(&dir);
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("manifest"))
+            .expect("json");
+    value
+        .as_object_mut()
+        .expect("object")
+        .remove("localProfileId");
+    value
+        .as_object_mut()
+        .expect("object")
+        .remove("externalCredentialRefs");
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&value).expect("json"),
+    )
+    .expect("write");
+
+    let manifest = read_and_verify_manifest(&manifest_path).expect("old manifest is readable");
+    assert_eq!(manifest.local_profile_id, None);
+    assert_eq!(
+        manifest.external_credential_refs, 0,
+        "an older manifest's absent count means 'unknown to the manifest', not a reason to trust it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_manifest_records_the_profile_and_external_credential_scope() {
+    let dir = scratch("manifest-scope");
+    let snapshot = dir.join("manual-scope.db");
+    std::fs::write(&snapshot, b"SQLite format 3\0scope").expect("snapshot");
+    let report = crate::user_backup::UserBackupReport {
+        database_path: snapshot.display().to_string(),
+        vault_path: None,
+        tables: 1,
+        rows: 1,
+        vault_copied: false,
+        local_profile_id: Some("00000000-0000-4000-8000-000000000001".into()),
+        external_credential_refs: 2,
+    };
+    let manifest_path = write_manifest(&snapshot, None, &report, "0.0.1-dev.2").expect("manifest");
+    let manifest = read_manifest(&manifest_path);
+    assert_eq!(
+        manifest.local_profile_id.as_deref(),
+        Some("00000000-0000-4000-8000-000000000001")
+    );
+    assert_eq!(manifest.external_credential_refs, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_same_device_external_ref_is_verified_by_reading_every_kind() {
+    let reference = system_ref("profile-a", 4, &["privateKey", "passphrase"]);
+    let database = backup_database_with_refs(
+        "restore-external-same-device",
+        &[("host-a", reference.as_str())],
+        &[],
+        &[],
+    )
+    .await;
+    let provider = std::sync::Arc::new(FakeProvider::default());
+    provider.insert(
+        CredentialResourceType::Host,
+        "host-a",
+        4,
+        "privateKey",
+        "private",
+    );
+    provider.insert(
+        CredentialResourceType::Host,
+        "host-a",
+        4,
+        "passphrase",
+        "passphrase",
+    );
+
+    let scan = scan_restore_credentials(&database, Some("profile-a"), move |_| {
+        Some(provider.clone() as Arc<dyn MigrationSecretProvider>)
+    })
+    .await
+    .expect("scan");
+    assert_eq!(scan.external_credential_refs, 1);
+    assert_eq!(scan.missing_external_credential_refs, 0);
+    assert!(!scan.credentials_need_rebind);
+}
+
+#[tokio::test]
+async fn a_foreign_profile_or_a_removed_generation_requires_rebinding() {
+    let reference = system_ref("profile-a", 4, &["password"]);
+    let database = backup_database_with_refs(
+        "restore-external-removed",
+        &[("host-a", reference.as_str())],
+        &[],
+        &[],
+    )
+    .await;
+
+    let foreign = scan_restore_credentials(&database, Some("profile-b"), |_| {
+        panic!("a foreign profile must not read this device's provider")
+    })
+    .await
+    .expect("scan");
+    assert_eq!(foreign.external_credential_refs, 1);
+    assert_eq!(foreign.missing_external_credential_refs, 1);
+    assert!(foreign.credentials_need_rebind);
+
+    let empty = std::sync::Arc::new(FakeProvider::default());
+    let removed = scan_restore_credentials(&database, Some("profile-a"), move |_| {
+        Some(empty.clone() as Arc<dyn MigrationSecretProvider>)
+    })
+    .await
+    .expect("scan");
+    assert_eq!(removed.missing_external_credential_refs, 1);
+    assert!(
+        removed.credentials_need_rebind,
+        "restoring only the database cannot recreate a cleaned-up system entry"
+    );
+}
+
+#[tokio::test]
+async fn unknown_damaged_and_newer_refs_are_reported_without_touching_them() {
+    let unknown = r#"{"kinds":["password"],"provider":"keychain","version":1}"#;
+    let damaged = r#"{"formatVersion":2,"provider":"system-keychain""#;
+    let future = r#"{"formatVersion":3,"kinds":["password"],"profileId":"profile-a","provider":"system-keychain","version":1}"#;
+    let database = backup_database_with_refs(
+        "restore-external-unreadable",
+        &[("host-unknown", unknown), ("host-future", future)],
+        &[("key-damaged", damaged)],
+        &[],
+    )
+    .await;
+    let before = std::fs::read(&database).expect("backup bytes before");
+
+    let scan = scan_restore_credentials(&database, Some("profile-a"), |_| None)
+        .await
+        .expect("scan");
+    assert_eq!(scan.external_credential_refs, 3);
+    assert_eq!(scan.missing_external_credential_refs, 3);
+    assert!(scan.credentials_need_rebind);
+    assert_eq!(
+        std::fs::read(&database).expect("backup bytes after"),
+        before,
+        "the scan must be read-only"
+    );
+}
+
+#[tokio::test]
+async fn vault_refs_are_covered_by_the_copied_vault_and_do_not_need_rebind() {
+    let vault = r#"{"kinds":["password"],"provider":"vault","version":3}"#;
+    let legacy_vault = r#"{"kinds":["password"],"provider":"vault"}"#;
+    let database = backup_database_with_refs(
+        "restore-vault-only",
+        &[("host-vault", vault), ("host-legacy", legacy_vault)],
+        &[],
+        &[],
+    )
+    .await;
+    let scan = scan_restore_credentials(&database, Some("profile-a"), |_| None)
+        .await
+        .expect("scan");
+    assert_eq!(scan.external_credential_refs, 0);
+    assert_eq!(scan.missing_external_credential_refs, 0);
+    assert!(!scan.credentials_need_rebind);
+}
+
 // ---------------------------------------------------------------------------
 // Applying a restore.
 // ---------------------------------------------------------------------------
@@ -297,6 +615,8 @@ async fn backup_with(dir: &Path, marker: &str, with_vault: bool) -> PathBuf {
         created_at: 9,
         tables: 1,
         rows: 1,
+        local_profile_id: None,
+        external_credential_refs: 0,
     };
     let path = manifest_path_for(&database);
     write_manifest_json(&path, &manifest);

@@ -218,9 +218,11 @@ fn the_frontend_payload_keys_match_what_the_command_expects() {
 }
 
 #[test]
-fn the_generate_request_has_no_field_a_key_or_destination_could_travel_in() {
+fn the_generate_request_has_no_top_level_key_or_destination_override() {
     // The backend re-reads the profile row and validates its endpoint. That guarantee
-    // is only worth something if the request cannot carry a competing value.
+    // is only worth something if the request cannot carry a competing top-level
+    // value. The approval snapshot nested in `context` is compared, never used to
+    // build the request.
     let source = ai_source();
     let start = source
         .find("pub struct GenerateRequest {")

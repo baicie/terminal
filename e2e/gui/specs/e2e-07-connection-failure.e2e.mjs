@@ -162,17 +162,52 @@ describe('F22 — a failed connection explains itself in the pane', () => {
     }
 
     /*
-     * `host-card.tsx` renders the whole card as a `<button>` whose `onClick` is
-     * `onConnect(host)` — there is no separate connect control, and inventing a
-     * `data-testid` for one would have been a selector that matches nothing.
+     * W2 changed the card click from connect to a read-only preview. Clicking the
+     * card and then waiting for a terminal surface was therefore waiting for an
+     * event the click no longer causes: the run sat on /hosts with the detail panel
+     * open and no tab, then reported the gate and the overlay as missing. Connect is
+     * the explicit action, both in the detail panel and in the card's own menu.
      */
-    await browser.execute(candidate => {
-      const target = [...document.querySelectorAll('button')].find(button =>
-        button.textContent?.includes(candidate),
+    const connected = await browser.waitUntil(
+      async () =>
+        browser.execute(candidate => {
+          const card = Array.from(
+            document.querySelectorAll('button.card-interactive'),
+          ).find(button => button.textContent?.includes(candidate))
+          if (!card) return false
+          card.click()
+          return true
+        }, label),
+      {
+        timeout: 20_000,
+        interval: 250,
+        timeoutMsg: `the seeded "${label}" host card was not clickable`,
+      },
+    ).catch(() => false)
+    if (!connected) throw new Error(`the seeded host card "${label}" is not clickable`)
+
+    const started = await browser.waitUntil(
+      async () =>
+        browser.execute(() => {
+          const connect = document.querySelector(
+            '[data-testid="host-details-connect"]',
+          )
+          if (!connect) return false
+          connect.click()
+          return true
+        }),
+      {
+        timeout: 10_000,
+        interval: 250,
+        timeoutMsg: `the "${label}" preview never exposed its Connect action`,
+      },
+    ).catch(() => false)
+    if (!started) {
+      throw new Error(
+        `the "${label}" preview never exposed its Connect action: ` +
+          JSON.stringify(await pageState()),
       )
-      if (!target) throw new Error('the seeded host card is not clickable')
-      target.click()
-    }, label)
+    }
   }
 
   /** What the page looked like, so the next failure is diagnosable from the log. */

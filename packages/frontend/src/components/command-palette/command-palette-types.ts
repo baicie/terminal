@@ -9,6 +9,7 @@ export type PaletteTab =
   | 'sftp'
   | 'workspaces'
   | 'tabs'
+  | 'settings'
 export type ResultType =
   | 'host'
   | 'snippet'
@@ -18,6 +19,7 @@ export type ResultType =
   | 'workspace'
   | 'closed-tab'
   | 'open-tab'
+  | 'settings'
 
 export interface SearchResult {
   id: string
@@ -28,6 +30,9 @@ export interface SearchResult {
   icon: ReactNode
   data: unknown
   score?: number
+  /** Present when the action exists but cannot run in the current state. */
+  disabled?: boolean
+  disabledReason?: string
 }
 
 export interface CommandPaletteProps {

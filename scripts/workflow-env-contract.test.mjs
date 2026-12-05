@@ -194,6 +194,28 @@ function exportedToLaterSteps(text) {
   for (const match of text.matchAll(/([A-Z][A-Z0-9_]{2,})=.*>>\s*"?\$GITHUB_ENV/g)) {
     names.add(match[1])
   }
+  /*
+   * A heredoc block is the ordinary way a step writes several variables at once:
+   *
+   *   {
+   *     echo "B_DMG=$B_DMG"
+   *     echo "B_MANIFEST=$B_MANIFEST"
+   *   } >> "$GITHUB_ENV"
+   *
+   * No single line matches the patterns above — the redirection is on the
+   * closing brace — and the reader returned an empty set for the upgrade
+   * workflow. The test exists to catch an out-of-scope variable; it must not
+   * report ten false positives because the export syntax changed.
+   */
+  for (const match of text.matchAll(/}\s*>>\s*"?\$GITHUB_ENV/g)) {
+    const start = text.lastIndexOf('{', match.index)
+    if (start === -1) continue
+    for (const line of text.slice(start, match.index).matchAll(
+      /echo\s+"([A-Z][A-Z0-9_]{2,})=/g,
+    )) {
+      names.add(line[1])
+    }
+  }
   return names
 }
 
@@ -304,4 +326,58 @@ test('the reader finds env entries and run blocks in a workflow-shaped document'
   ])
   const missing = [...referencedVariables(script)].filter(variable => !inScope.has(variable))
   assert.deepEqual(missing, ['NOT_DECLARED'])
+})
+
+test('a step that exports $GITHUB_ENV must also export to its own child processes', async () => {
+  /*
+   * `$GITHUB_ENV` is a file GitHub reads after the step finishes. It never edits
+   * the running shell, so a Node child launched later in the same `run:` block
+   * cannot see `process.env.B_MANIFEST`. The build step used that empty value and
+   * silently wrote a manifest hash of `null`.
+   *
+   * This is an executable regression, not a text scan: run a shell block shaped
+   * like the workflow, have Node print what it sees, and require the real values.
+   */
+  const { spawnSync } = await import('node:child_process')
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const os = await import('node:os')
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'workflow-env-'))
+  const githubEnv = path.join(directory, 'github-env')
+  writeFileSync(githubEnv, '')
+  const script = `
+    set -euo pipefail
+    B_MANIFEST="build-manifest.json"
+    B_MANIFEST_SHA="$(printf '%064d' 0 | tr '0' 'a')"
+    {
+      echo "B_MANIFEST=$B_MANIFEST"
+      echo "B_MANIFEST_SHA=$B_MANIFEST_SHA"
+    } >> "$GITHUB_ENV"
+    export B_MANIFEST B_MANIFEST_SHA
+    node -e 'process.stdout.write(JSON.stringify({manifest:process.env.B_MANIFEST,sha:process.env.B_MANIFEST_SHA}))'
+  `
+  const result = spawnSync('/bin/sh', ['-c', script], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_ENV: githubEnv },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), {
+    manifest: 'build-manifest.json',
+    sha: 'a'.repeat(64),
+  })
+})
+
+test('the upgrade build step actually gives its Node process the manifest path', () => {
+  const text = readFileSync(path.join(WORKFLOWS, 'upgrade-e2e.yml'), 'utf8')
+  const buildStep = text.slice(
+    text.indexOf('Build current HEAD as test version B'),
+    text.indexOf('Single-instance real process check'),
+  )
+  assert.match(
+    buildStep,
+    /export B_MANIFEST B_MANIFEST_SHA/,
+    'the current step must export its own environment, not only $GITHUB_ENV',
+  )
+  const exportAt = buildStep.indexOf('export B_MANIFEST B_MANIFEST_SHA')
+  const nodeAt = buildStep.indexOf('node -e')
+  assert.ok(exportAt > 0 && nodeAt > exportAt, 'export must precede the Node process')
 })

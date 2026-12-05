@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Host } from '@/types'
-import { profileForHost, startTerminalShell } from './terminal-launcher'
+import {
+  profileForHost,
+  startTerminalShell,
+  withResolvedCredential,
+} from './terminal-launcher'
 
 const trace = vi.hoisted(() => ({
   traceStage: vi.fn(),
@@ -137,5 +141,39 @@ describe('startTerminalShell startup deadline IPC', () => {
       cols: 80,
       rows: 24,
     })
+  })
+
+  it('hands a system credential ref to Rust by host id, not as a secret', async () => {
+    const saved = host({
+      credentialRef: {
+        provider: 'system-keychain',
+        kinds: ['password'],
+        version: 3,
+      },
+    })
+
+    await withResolvedCredential(saved)
+    await startTerminalShell(
+      'remote',
+      saved,
+      undefined,
+      80,
+      24,
+      undefined,
+      undefined,
+      undefined,
+      'attempt-1',
+      2_000,
+    )
+
+    const [command, args] = vi.mocked(invoke).mock.calls.at(-1)!
+    expect(command).toBe('session_create_ssh_saved')
+    expect(args).toMatchObject({
+      hostId: 'host-1',
+      connectionTimeoutMs: 2_000,
+      attemptId: 'attempt-1',
+    })
+    expect(JSON.stringify(args)).not.toContain('password')
+    expect(JSON.stringify(args)).not.toContain('privateKey')
   })
 })

@@ -6,10 +6,16 @@ export default {
   'inspector.stale': 'Périmé — actualisez',
   'inspector.os': 'Système',
   'inspector.uptime': 'Durée de fonctionnement',
-  'inspector.load': 'Charge',
+  'inspector.load': 'Charge (1/5/15 min)',
   'inspector.cpu': 'CPU',
   'inspector.memory': 'Mémoire',
   'inspector.disk': 'Disque (/)',
   'inspector.memoryUsed': '{{percent}} % de mémoire utilisée',
   'inspector.source': 'Recueilli avec',
+  'inspector.previousReading': 'Affichage du dernier relevé réussi',
+  'inspector.missingReported': 'Non fourni par cet hôte',
+  'inspector.missingCpu': 'Non échantillonné ; nécessite deux relevés CPU',
+  'inspector.missingMacMemory': 'Non lu sur macOS sans analyseur vérifié',
+  'inspector.missingWindowsLoad':
+    "Windows ne fournit pas de moyenne de charge Unix.",
 }

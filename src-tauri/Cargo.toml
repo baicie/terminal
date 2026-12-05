@@ -129,6 +129,7 @@ parking_lot = "0.12"
 # Atomic vault persistence: same-directory temp file + rename (cross-platform)
 tempfile = "3"
 zeroize = "1"
+
 # Serial port support
 serialport = "4.9"
 rustix = { version = "1.1", features = ["std", "termios"] }
@@ -141,6 +142,32 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 tracing-log = "0.2"
 tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Native Keychain access without putting the secret in a process argument. The
+# crate is already present transitively in Cargo.lock (Tauri's dependency graph), so
+# this adds no new package version.
+security-framework = "3"
+security-framework-sys = "2"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+# Windows Credential Manager. `windows-sys` is already in the dependency graph via
+# Tauri; naming 0.59 directly adds no new version. Only the credential and error
+# APIs are enabled.
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Secret Service over the session bus. Pure-Rust DH crypto avoids OpenSSL; the
+# tokio feature shares this app's runtime instead of starting a second reactor.
+secret-service = { version = "6", default-features = false, features = [
+  "rt-tokio",
+  "crypto-rust",
+] }
 
 # Tauri's dependency graph is large. Full dependency debuginfo plus Cargo's
 # incremental caches can otherwise grow the local target directory by tens of

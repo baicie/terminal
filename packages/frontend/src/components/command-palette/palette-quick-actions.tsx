@@ -10,11 +10,21 @@ import {
 import type { TFunction } from 'i18next'
 import { useMemo } from 'react'
 import type { SearchResult } from './command-palette-types'
+import { useAppStore } from '@/store/app'
 
 /** The fixed action list shown alongside search results. */
 export function usePaletteQuickActions(t: TFunction): SearchResult[] {
-  return useMemo(
-    () => [
+  const hasActiveTab = useAppStore(
+    state => state.activeTabId !== null && state.activeTabId !== '',
+  )
+  return useMemo(() => {
+    const needsTab = hasActiveTab
+      ? {}
+      : {
+          disabled: true,
+          disabledReason: t('cmdPalette.unavailableNoActiveTab'),
+        }
+    return [
       {
         id: 'new-local',
         type: 'action',
@@ -50,6 +60,7 @@ export function usePaletteQuickActions(t: TFunction): SearchResult[] {
         icon: <Server className="size-4" />,
         data: { action: 'open-inspector' },
         score: 0,
+        ...needsTab,
       },
       {
         id: 'open-ai-dock',
@@ -77,6 +88,7 @@ export function usePaletteQuickActions(t: TFunction): SearchResult[] {
         icon: <Zap className="size-4" />,
         data: { action: 'split-horizontal' },
         score: 0,
+        ...needsTab,
       },
       {
         id: 'split-vertical',
@@ -86,6 +98,7 @@ export function usePaletteQuickActions(t: TFunction): SearchResult[] {
         icon: <Zap className="size-4" />,
         data: { action: 'split-vertical' },
         score: 0,
+        ...needsTab,
       },
       {
         id: 'keyboard-shortcuts',
@@ -114,7 +127,6 @@ export function usePaletteQuickActions(t: TFunction): SearchResult[] {
         data: { action: 'transfer-queue' },
         score: 0,
       },
-    ],
-    [t],
-  )
+    ]
+  }, [t, hasActiveTab])
 }

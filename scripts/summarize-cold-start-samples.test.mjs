@@ -27,6 +27,8 @@ function successSample(index, overrides = {}) {
     sampleIndex: index,
     capturedAt: '2026-11-03T00:00:00.000Z',
     timeoutMs: 10_000,
+    sourceSha: 'c'.repeat(40),
+    sourceFingerprint: 'b'.repeat(64),
     binarySha256: 'a'.repeat(64),
     spawnToReadyMs: 5_000,
     stages: [
@@ -46,6 +48,8 @@ function failureSample(index, error, overrides = {}) {
     sampleIndex: index,
     capturedAt: '2026-11-03T00:00:00.000Z',
     timeoutMs: 10_000,
+    sourceSha: 'c'.repeat(40),
+    sourceFingerprint: 'b'.repeat(64),
     binarySha256: 'a'.repeat(64),
     error,
     ...overrides,
@@ -205,6 +209,29 @@ test('all-pass samples produce RELIABILITY_PASS', async () => {
       expectedSamples: 2,
     })
     assert.equal(summary.verdict, 'RELIABILITY_PASS')
+  })
+})
+
+test('a short source fingerprint is not a candidate binding', async () => {
+  await withDirectory(async directory => {
+    await writeSample(
+      directory,
+      'sample-1.json',
+      successSample(1, { sourceFingerprint: 'b'.repeat(64) }),
+    )
+    const summary = await summarizeColdStartSamples(directory, {
+      expectedSamples: 1,
+    })
+    assert.equal(summary.sourceFingerprint, 'b'.repeat(64))
+    await writeSample(
+      directory,
+      'sample-1.json',
+      successSample(1, { sourceFingerprint: 'b'.repeat(8) }),
+    )
+    await assert.rejects(
+      summarizeColdStartSamples(directory, { expectedSamples: 1 }),
+      /sourceFingerprint is not a 64-character/,
+    )
   })
 })
 

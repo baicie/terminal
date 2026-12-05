@@ -82,4 +82,6 @@ export default {
   'keychain.clearCredential.failed': 'The stored private key could not be cleared',
   'keychain.clearCredential.damaged':
     'The stored key reference cannot be read, so this key cannot be used. Clearing it removes the unusable reference and keeps the key entry.',
+  'keychain.systemStored':
+    'This key is stored on this device. Move it back to the Vault to reveal or copy it.',
 }

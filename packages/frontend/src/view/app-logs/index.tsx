@@ -1,72 +1,117 @@
-import { Download, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   ViewContainer,
   ViewContent,
   ViewHeader,
-  ViewToolbar,
 } from '@/components/view-container'
-import { Card } from '@/components/ui/card'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+  connectionLogToEntry,
+  logEntryKey,
+  mergeLogEntries,
+  type LogEntry,
+} from '@/features/app-logs/log-entry'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import type { ConnectionLogRecord } from '@/service/database/types'
+  useAppLogEntries,
+  useTransferLogEntries,
+} from '@/features/app-logs/use-log-sources'
 import {
-  getConnectionLogs,
   clearConnectionLogs,
-  toggleConnectionLogSaved,
   deleteConnectionLog,
+  getConnectionLogsPage,
+  toggleConnectionLogSaved,
 } from '@/service/database'
-import { getReadableTerminalError } from '@/features/terminal/utils/readable-error'
-import { useState, useEffect } from 'react'
+import type { ConnectionLogCursor } from '@/service/database'
+import type { ConnectionLogRecord } from '@/service/database/types'
 import { toast } from '@/components/ui/sonner'
+import { useIsMobile } from '@/hooks/use-breakpoint'
 import { cn } from '@/lib/utils'
-import {
-  ConnectionTypeBadge,
-  connectionLogHasError,
-  connectionLogIsSuccess,
-  formatConnectionDuration,
-  formatConnectionLogDate,
-} from './connection-log-display'
-
+import { ConnectionLogsTable } from './connection-logs-table'
+import { LogDetailDialog } from './log-detail-dialog'
+import { LogDetailPanel } from './log-detail-panel'
+import { LogSourceTabs, type LogSourceView } from './log-source-tabs'
+import { LogsToolbar } from './logs-toolbar'
+import { SessionLogsPanel } from './session-logs-panel'
+import { VirtualLogList } from './virtual-log-list'
 const LogsView: React.FC = () => {
   const { t } = useTranslation()
+  const [source, setSource] = useState<LogSourceView>('connection')
   const [logs, setLogs] = useState<ConnectionLogRecord[]>([])
+  const [nextCursor, setNextCursor] = useState<ConnectionLogCursor | null>(null)
   const [loading, setLoading] = useState(true)
-  const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set())
-
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [selectedEntry, setSelectedEntry] = useState<LogEntry | null>(null)
+  const isMobile = useIsMobile()
+  const loadingMoreRef = useRef(false)
+  const transferEntries = useTransferLogEntries()
+  const appEntries = useAppLogEntries()
+  const connectionEntries = useMemo(
+    () => logs.map(connectionLogToEntry),
+    [logs],
+  )
+  const mergedEntries = useMemo(
+    () => mergeLogEntries([connectionEntries, transferEntries, appEntries]),
+    [connectionEntries, transferEntries, appEntries],
+  )
+  const activeEntries =
+    source === 'transfer'
+      ? transferEntries
+      : source === 'app'
+        ? appEntries
+        : source === 'session'
+          ? []
+          : source === 'connection'
+            ? connectionEntries
+            : mergedEntries
   useEffect(() => {
-    loadLogs()
+    void loadFirstPage()
   }, [])
-
-  const loadLogs = async () => {
+  useEffect(() => {
+    setSelectedEntry(null)
+  }, [source])
+  const loadFirstPage = async () => {
     setLoading(true)
+    setLoadError(false)
     try {
-      const data = await getConnectionLogs(100)
-      setLogs(data)
+      const page = await getConnectionLogsPage()
+      setLogs(page.items)
+      setNextCursor(page.nextCursor)
     } catch (error) {
       console.error('Failed to load logs:', error)
+      setLoadError(true)
     } finally {
       setLoading(false)
+    }
+  }
+  const loadMore = async () => {
+    if (!nextCursor || loadingMoreRef.current) return
+    loadingMoreRef.current = true
+    setLoadingMore(true)
+    setLoadError(false)
+    try {
+      const page = await getConnectionLogsPage({ cursor: nextCursor })
+      setLogs(previous => {
+        const seen = new Set(previous.map(log => log.id))
+        return [...previous, ...page.items.filter(log => !seen.has(log.id))]
+      })
+      setNextCursor(page.nextCursor)
+    } catch (error) {
+      console.error('Failed to load more logs:', error)
+      setLoadError(true)
+    } finally {
+      loadingMoreRef.current = false
+      setLoadingMore(false)
     }
   }
 
   const handleClear = async () => {
     try {
       await clearConnectionLogs()
-      await loadLogs()
+      await loadFirstPage()
+      setSelectedEntry(null)
       toast.success(t('common.success'))
     } catch (_error) {
       toast.error(t('common.error'))
@@ -76,7 +121,13 @@ const LogsView: React.FC = () => {
   const handleToggleSaved = async (id: string) => {
     try {
       await toggleConnectionLogSaved(id)
-      await loadLogs()
+      setLogs(previous =>
+        previous.map(log =>
+          log.id === id
+            ? { ...log, is_saved: log.is_saved === 1 ? 0 : 1 }
+            : log,
+        ),
+      )
     } catch (_error) {
       toast.error(t('common.error'))
     }
@@ -85,213 +136,163 @@ const LogsView: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteConnectionLog(id)
-      await loadLogs()
+      const remaining = logs.filter(log => log.id !== id)
+      setLogs(remaining)
+      if (selectedEntry?.source === 'connection' && selectedEntry.id === id) {
+        setSelectedEntry(null)
+      }
+      if (remaining.length === 0 && nextCursor) void loadMore()
       toast.success(t('common.success'))
     } catch (_error) {
       toast.error(t('common.error'))
     }
   }
-
-  const toggleErrorExpand = (id: string) => {
-    setExpandedErrors(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
-      return next
-    })
-  }
+  const canClear = source === 'connection' || source === 'all'
+  const showInitialLoading =
+    source === 'connection'
+      ? loading
+      : source === 'all' && loading && activeEntries.length === 0
+  const showInitialError =
+    source === 'connection'
+      ? loadError && logs.length === 0
+      : source === 'all' && loadError && activeEntries.length === 0
+  const coverage =
+    source === 'transfer'
+      ? t('logs.transferCoverage')
+      : source === 'app'
+        ? t('logs.appCoverage')
+        : null
+  const emptyLabel =
+    source === 'transfer'
+      ? t('logs.noTransferLogs')
+      : source === 'app'
+        ? t('logs.noAppLogs')
+        : t('logs.noLogs')
+  const exportScope =
+    source === 'connection'
+      ? t('logs.sourceConnection')
+      : source === 'transfer'
+        ? t('logs.sourceTransfer')
+        : source === 'app'
+          ? t('logs.sourceApp')
+          : t('logs.sourceAll')
+  const detailOpen = !isMobile && selectedEntry !== null
 
   return (
     <ViewContainer>
-      <ViewToolbar className="gap-4">
-        <Button size="sm" variant="outline" onClick={handleClear}>
-          <Trash2 className="size-4 mr-1" data-icon="inline-start" />
-          {t('common.clear')}
-        </Button>
-        <Button size="sm" variant="outline">
-          <Download className="size-4 mr-1" data-icon="inline-start" />
-          {t('logs.export')}
-        </Button>
-      </ViewToolbar>
+      <LogsToolbar
+        canClear={canClear}
+        onClear={handleClear}
+        exportEntries={activeEntries}
+        exportScope={exportScope}
+        showExport={source !== 'session'}
+      />
 
-      <ViewContent className="p-0">
+      <ViewContent className={cn('relative p-0', detailOpen && 'pr-[25rem]')}>
         <ViewHeader
           title={t('logs.title')}
           description={t('logs.description')}
           className="px-6 pt-6"
         />
+        <div className="px-6 pt-4">
+          <LogSourceTabs value={source} onValueChange={setSource} />
+        </div>
 
-        <ScrollArea className="h-[calc(100vh-220px)]">
-          {loading ? (
-            <div className="flex items-center justify-center h-64 text-muted-foreground">
-              {t('common.loading')}
-            </div>
-          ) : logs.length === 0 ? (
-            <div className="flex items-center justify-center h-64 text-muted-foreground">
-              {t('logs.noLogs')}
-            </div>
-          ) : (
-            <div className="px-6 pb-6">
-              <Card className="overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-20">
-                        {t('logs.tableType')}
-                      </TableHead>
-                      <TableHead>{t('logs.tableHost')}</TableHead>
-                      <TableHead>{t('logs.tableUser')}</TableHead>
-                      <TableHead>{t('logs.tableStarted')}</TableHead>
-                      <TableHead className="w-20">
-                        {t('logs.tableDuration')}
-                      </TableHead>
-                      <TableHead className="w-32">
-                        {t('logs.tableError')}
-                      </TableHead>
-                      <TableHead className="w-24 text-right">
-                        {t('common.actions')}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {logs.map(log => (
-                      <TableRow
-                        key={log.id}
-                        className={cn(
-                          connectionLogHasError(log) && 'bg-destructive/5',
-                          connectionLogIsSuccess(log) && 'bg-success/5',
-                        )}
-                      >
-                        <TableCell>
-                          <ConnectionTypeBadge type={log.connection_type} />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-0.5">
-                            <span className="font-medium text-sm">
-                              {log.host_name}
-                            </span>
-                            <span className="text-xs text-muted-foreground font-mono">
-                              {log.host_address}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-sm font-mono">
-                          {log.username ?? '-'}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          {formatConnectionLogDate(log.started_at)}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          {formatConnectionDuration(log.duration_seconds)}
-                        </TableCell>
-                        <TableCell>
-                          {connectionLogHasError(log) ? (
-                            <div className="flex flex-col gap-1">
-                              {/* 可读错误消息 */}
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span className="text-sm text-destructive truncate max-w-32 block">
-                                    {getReadableTerminalError(
-                                      log.error_message ?? '',
-                                      t,
-                                    ) || log.error_message}
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="max-w-xs">
-                                  <p className="font-medium">
-                                    {t('logs.readableError')}
-                                  </p>
-                                  <p className="text-xs mt-1">
-                                    {getReadableTerminalError(
-                                      log.error_message ?? '',
-                                      t,
-                                    ) || log.error_message}
-                                  </p>
-                                </TooltipContent>
-                              </Tooltip>
-
-                              {/* 原始错误（可展开） */}
-                              {log.error_raw &&
-                                log.error_raw !== log.error_message && (
-                                  <button
-                                    onClick={() => toggleErrorExpand(log.id)}
-                                    className="text-xs text-muted-foreground hover:text-foreground transition-colors text-left"
-                                  >
-                                    {expandedErrors.has(log.id) ? '▲' : '▼'}{' '}
-                                    {t('logs.rawError')}
-                                  </button>
-                                )}
-
-                              {expandedErrors.has(log.id) && log.error_raw && (
-                                <pre className="text-xs text-muted-foreground bg-muted p-2 rounded mt-1 whitespace-pre-wrap break-all font-mono max-h-24 overflow-auto">
-                                  {log.error_raw}
-                                </pre>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-sm text-success">
-                              {t('logs.ok')}
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="size-8"
-                                  onClick={() => handleToggleSaved(log.id)}
-                                >
-                                  <span
-                                    className={cn(
-                                      'text-lg',
-                                      log.is_saved
-                                        ? 'text-warning'
-                                        : 'text-muted-foreground',
-                                    )}
-                                  >
-                                    ★
-                                  </span>
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {log.is_saved
-                                  ? t('logs.unsave')
-                                  : t('logs.save')}
-                              </TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="size-8 text-destructive hover:text-destructive"
-                                  onClick={() => handleDelete(log.id)}
-                                >
-                                  <Trash2 className="size-4" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {t('common.delete')}
-                              </TooltipContent>
-                            </Tooltip>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Card>
-            </div>
-          )}
-        </ScrollArea>
+        {source === 'session' ? (
+          <div className="px-6 pb-6">
+            <SessionLogsPanel />
+          </div>
+        ) : source === 'connection' ? (
+          <ScrollArea className="h-[calc(100vh-270px)]">
+            {showInitialLoading ? (
+              <div className="flex items-center justify-center h-64 text-muted-foreground">
+                {t('common.loading')}
+              </div>
+            ) : showInitialError ? (
+              <div
+                role="alert"
+                className="flex flex-col items-center justify-center gap-3 h-64 text-muted-foreground"
+              >
+                <span>{t('logs.loadFailed')}</span>
+                <Button size="sm" variant="outline" onClick={loadFirstPage}>
+                  {t('logs.retry')}
+                </Button>
+              </div>
+            ) : logs.length === 0 ? (
+              <div className="flex items-center justify-center h-64 text-muted-foreground">
+                {t('logs.noLogs')}
+              </div>
+            ) : (
+              <div className="px-6 pb-6">
+                <ConnectionLogsTable
+                  logs={logs}
+                  hasMore={nextCursor !== null}
+                  loadingMore={loadingMore}
+                  loadError={loadError}
+                  onToggleSaved={handleToggleSaved}
+                  onDelete={handleDelete}
+                  onLoadMore={nextCursor ? loadMore : loadFirstPage}
+                  selectedId={
+                    selectedEntry?.source === 'connection'
+                      ? selectedEntry.id
+                      : null
+                  }
+                  onSelect={log => setSelectedEntry(connectionLogToEntry(log))}
+                />
+              </div>
+            )}
+          </ScrollArea>
+        ) : (
+          <div className="px-6 pb-6">
+            {coverage && (
+              <p className="mb-3 text-xs text-muted-foreground">{coverage}</p>
+            )}
+            {showInitialLoading ? (
+              <div className="flex items-center justify-center h-64 text-muted-foreground">
+                {t('common.loading')}
+              </div>
+            ) : showInitialError ? (
+              <div
+                role="alert"
+                className="flex flex-col items-center justify-center gap-3 h-64 text-muted-foreground"
+              >
+                <span>{t('logs.loadFailed')}</span>
+                <Button size="sm" variant="outline" onClick={loadFirstPage}>
+                  {t('logs.retry')}
+                </Button>
+              </div>
+            ) : activeEntries.length === 0 ? (
+              <div className="flex items-center justify-center h-64 text-muted-foreground">
+                {emptyLabel}
+              </div>
+            ) : (
+              <VirtualLogList
+                entries={activeEntries}
+                hasMore={source === 'all' && nextCursor !== null}
+                loadingMore={loadingMore}
+                loadError={source === 'all' && loadError}
+                onLoadMore={nextCursor ? loadMore : loadFirstPage}
+                selectedKey={selectedEntry ? logEntryKey(selectedEntry) : null}
+                onSelect={setSelectedEntry}
+              />
+            )}
+          </div>
+        )}
       </ViewContent>
+      {detailOpen && selectedEntry && (
+        <div className="absolute right-4 top-40 bottom-4 w-96">
+          <LogDetailPanel
+            entry={selectedEntry}
+            onClose={() => setSelectedEntry(null)}
+          />
+        </div>
+      )}
+      {isMobile && (
+        <LogDetailDialog
+          entry={selectedEntry}
+          onClose={() => setSelectedEntry(null)}
+        />
+      )}
     </ViewContainer>
   )
 }

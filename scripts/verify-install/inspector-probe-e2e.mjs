@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Inspector probe acceptance: the exact command strings the frontend sends, executed
-// against a real OpenSSH server.
+// Inspector probe acceptance: the fixed command allowlist in `src-tauri/src/inspector.rs`,
+// executed against a real OpenSSH server.
 //
 // Starts a throwaway sshd on 127.0.0.1 with its own host key and user key, then runs
 // the ignored tests in `src-tauri/src/inspector_probe_e2e_tests.rs`.
@@ -9,17 +9,12 @@
 //
 // ## What layer this proves
 //
-// The probe is a shell command string produced by `server-inspector.ts`. What the
+// The probe is a fixed intent resolved by `src-tauri/src/inspector.rs`. What the
 // product depends on at this layer is that a real sshd runs those exact strings on a
 // separate exec channel and returns parseable output. This proves that, and nothing
-// about the Tauri command wrapper, the React panel, or whether an interactive shell
-// stayed unpolluted — those need a running app and a real window.
-//
-// ## Why the command strings are duplicated here
-//
-// The Rust side spells them out rather than importing the TypeScript. A test that read
-// the product's string would keep passing while the two drifted apart; a literal that
-// stops matching is a signal worth having.
+// about the React panel or whether an interactive shell stayed unpolluted — those need
+// a running app and a real window. The tests import the product's own constants, so
+// they cannot pass against a stale copy.
 //
 // Exits 0 only when sshd started, every ignored test passed, and the fixture was
 // removed.

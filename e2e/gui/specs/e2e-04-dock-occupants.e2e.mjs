@@ -35,6 +35,7 @@
 // NOT_RUN with the reason, never asserted as passes.
 
 import { browser } from '@wdio/globals'
+import { execFileSync } from 'node:child_process'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'e2e-04'
@@ -135,7 +136,7 @@ async function connectSeededHost() {
     .waitUntil(
       async () =>
         browser.execute(() =>
-          Array.from(document.querySelectorAll('button')).some(button =>
+          Array.from(document.querySelectorAll('button.card-interactive')).some(button =>
             (button.textContent ?? '').includes('E2E Local'),
           ),
         ),
@@ -145,15 +146,30 @@ async function connectSeededHost() {
   if (!found) return false
 
   const clicked = await browser.execute(() => {
-    const card = Array.from(document.querySelectorAll('button')).find(button =>
-      (button.textContent ?? '').includes('E2E Local'),
-    )
+    const card = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    ).find(button => (button.textContent ?? '').includes('E2E Local'))
     if (!card) return false
     card.click()
     return true
   })
   if (!clicked) return false
 
+  // W2: the card click previews. Connect is the explicit action in the sheet.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const connect = document.querySelector('[data-testid="host-details-connect"]')
+        if (!connect) return false
+        connect.click()
+        return true
+      }),
+    {
+      timeout: 10_000,
+      interval: 100,
+      timeoutMsg: 'the seeded host preview never exposed its Connect action',
+    },
+  )
   // A second tab is the connection landing: the restored local tab is already one.
   await browser
     .waitUntil(
@@ -166,6 +182,38 @@ async function connectSeededHost() {
     .catch(() => undefined)
   await browser.pause(2_000)
   return true
+}
+
+/**
+ * Type a unique marker into the visible terminal and read the shell's echo back.
+ *
+ * The probe uses xterm's own paste path, so this is the same input route a keystroke
+ * takes. It returns the last buffer tail on failure, which is what tells "the prompt
+ * moved" apart from "nothing was typed".
+ */
+async function echoInActiveTerminal(marker) {
+  const focused = await browser.execute(
+    () => globalThis.__terminalGuiE2E?.focusActiveTerminal?.() ?? false,
+  )
+  if (!focused) return { ok: false, reason: 'no active terminal probe' }
+  const typed = await browser.execute(
+    value =>
+      globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(`echo ${value}\r`) ??
+      false,
+    marker,
+  )
+  if (!typed) return { ok: false, reason: 'terminal is not writable' }
+  let tail = ''
+  const deadline = Date.now() + 10_000
+  while (Date.now() < deadline) {
+    tail =
+      (await browser.execute(
+        () => globalThis.__terminalGuiE2E?.readActiveTerminalTail?.() ?? '',
+      )) ?? ''
+    if (tail.includes(marker)) return { ok: true, marker, tail }
+    await browser.pause(200)
+  }
+  return { ok: false, reason: 'marker never appeared in the terminal buffer', tail }
 }
 
 async function goTo(path) {
@@ -383,6 +431,11 @@ describe('Context Dock occupants — real WebView', () => {
       notes.push('close-survival case NOT_RUN: no terminal is mounted in this profile')
       return
     }
+    const stamp = Date.now()
+    const beforeEcho = await echoInActiveTerminal(`W1_BEFORE_${stamp}`)
+    if (!beforeEcho.ok) {
+      notes.push(`before-close echo NOT_RUN: ${JSON.stringify(beforeEcho)}`)
+    }
 
     const closed = await browser.execute(() => {
       const button = document.querySelector('[data-testid="right-panel-close"]')
@@ -399,8 +452,15 @@ describe('Context Dock occupants — real WebView', () => {
       return null
     })
     await browser.pause(400)
+    const afterEcho = await echoInActiveTerminal(`W1_AFTER_${stamp}`)
     const after = await readState()
-    measurements.closeSurvival = { before, after, closed }
+    measurements.closeSurvival = {
+      before,
+      after,
+      closed,
+      beforeEcho,
+      afterEcho,
+    }
 
     notes.push(`closed via ${closed}`)
     if (!after.terminalCanvas) {
@@ -412,6 +472,17 @@ describe('Context Dock occupants — real WebView', () => {
     if (after.tabCount < before.tabCount) {
       check(false, 
         `closing the dock closed a tab: ${before.tabCount} → ${after.tabCount}`,
+      )
+    }
+    if (beforeEcho.ok && !afterEcho.ok) {
+      check(
+        false,
+        `the shell stopped echoing after the dock closed: ${JSON.stringify(afterEcho)}`,
+      )
+    }
+    if (afterEcho.ok) {
+      notes.push(
+        `PTY echo survived close: ${beforeEcho.marker} → ${afterEcho.marker}`,
       )
     }
   })
@@ -495,6 +566,101 @@ describe('Context Dock occupants — real WebView', () => {
       check(false, 'the inspector occupant rendered no body')
     }
     notes.push(`inspector text: ${JSON.stringify(inspector.text)}`)
+
+    /*
+     * Independent read of the same fixture server.
+     *
+     * The product's panel is allowed to say "N/A" for a metric this platform cannot
+     * read, but a value it does print must match the server's own output. Two values
+     * are compared here because both are stable within a run: the kernel name and the
+     * boot-time uptime (minutes-level tolerance). The SSH call uses the fixture's own
+     * key and the system binary, so it shares no code with the inspector probe.
+     */
+    const sshPort = process.env.GUI_E2E_SSH_PORT
+    const sshKey = process.env.GUI_E2E_SSH_KEY
+    const sshUser = process.env.GUI_E2E_SSH_USER
+    if (sshPort && sshKey && sshUser) {
+      const run = command =>
+        execFileSync(
+          'ssh',
+          [
+            '-i',
+            sshKey,
+            '-p',
+            sshPort,
+            '-o',
+            'BatchMode=yes',
+            '-o',
+            'StrictHostKeyChecking=no',
+            '-o',
+            'UserKnownHostsFile=/dev/null',
+            '-o',
+            'ConnectTimeout=10',
+            `${sshUser}@127.0.0.1`,
+            command,
+          ],
+          { encoding: 'utf8', timeout: 20_000 },
+        ).trim()
+      const kernel = run('uname -s')
+      const bootSeconds = Number(
+        run("sysctl -n kern.boottime | sed 's/[^0-9]*sec = \\([0-9]*\\).*/\\1/'"),
+      )
+      const independent = {
+        kernel,
+        uptimeMinutes: Number.isFinite(bootSeconds)
+          ? Math.floor((Date.now() / 1000 - bootSeconds) / 60)
+          : null,
+      }
+      // The panel renders uptime as `1d 0h`, `15h 48m`, or `0m` depending on age.
+      // Parsing only `h m` read `1d 0h` as zero minutes and produced a false failure.
+      const uptimeMatch = inspector.text.match(
+        /(\d+)\s*d\s*(\d+)\s*h|(\d+)\s*h\s*(\d+)\s*m|(\d+)\s*m/,
+      )
+      const panelMinutes = uptimeMatch
+        ? uptimeMatch[1] !== undefined
+          ? Number(uptimeMatch[1]) * 1440 + Number(uptimeMatch[2]) * 60
+          : uptimeMatch[3] !== undefined
+            ? Number(uptimeMatch[3]) * 60 + Number(uptimeMatch[4])
+            : Number(uptimeMatch[5])
+        : null
+      measurements.inspectorIndependent = {
+        ...independent,
+        panelMinutes,
+        kernelMatches: inspector.text.includes(kernel),
+        // The panel prints uptime at the coarsest unit it has (`1d 0h`), so a
+        // day-granularity reading is only exact to an hour.
+        toleranceMinutes:
+          uptimeMatch && uptimeMatch[1] !== undefined
+            ? 60
+            : 2,
+        uptimeWithinTolerance:
+          independent.uptimeMinutes !== null &&
+          panelMinutes !== null &&
+          Math.abs(independent.uptimeMinutes - panelMinutes) <=
+            (uptimeMatch && uptimeMatch[1] !== undefined ? 60 : 2),
+      }
+      notes.push(
+        `inspector independent read: ${JSON.stringify(measurements.inspectorIndependent)}`,
+      )
+      if (!measurements.inspectorIndependent.kernelMatches) {
+        check(
+          false,
+          `the inspector did not show the server's kernel ${kernel}: ${inspector.text.slice(0, 200)}`,
+        )
+      }
+      if (
+        panelMinutes !== null &&
+        independent.uptimeMinutes !== null &&
+        !measurements.inspectorIndependent.uptimeWithinTolerance
+      ) {
+        check(
+          false,
+          `the inspector uptime disagrees with the server: panel=${panelMinutes}m independent=${independent.uptimeMinutes}m (tolerance ${measurements.inspectorIndependent.toleranceMinutes}m)`,
+        )
+      }
+    } else {
+      notes.push('NOT_RUN inspector independent read: fixture key/user unavailable')
+    }
 
     if (inspector.percentages.length > 0 && !inspector.hasMetrics) {
       check(false, 

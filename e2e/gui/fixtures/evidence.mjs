@@ -187,6 +187,44 @@ export function binaryInfo() {
 }
 
 /**
+ * The candidate identity the runner handed this invocation.
+ *
+ * A spec must never infer these from the local Git checkout: the runner already
+ * knows which candidate it built and which invocation is running. Missing values
+ * (a hand-run spec) make identity incomplete, which the report treats as NOT_RUN.
+ */
+export function invocationIdentity() {
+  return {
+    kind: 'gui-e2e-invocation-identity',
+    schemaVersion: 1,
+    runId: process.env.GUI_E2E_RUN_ID ?? null,
+    invocationId: process.env.GUI_E2E_INVOCATION_ID ?? null,
+    sourceCommit: process.env.GUI_E2E_SOURCE_COMMIT ?? null,
+    sourceFingerprint: process.env.GUI_E2E_SOURCE_FINGERPRINT ?? null,
+    workflowRunId: process.env.GITHUB_RUN_ID ?? null,
+    jobId: process.env.GITHUB_JOB ?? null,
+    buildManifestSha256: process.env.GUI_E2E_BUILD_MANIFEST_SHA256 ?? null,
+    runtimePreflightResult: process.env.GUI_E2E_RUNTIME_PREFLIGHT ?? null,
+  }
+}
+
+export const INVOCATION_IDENTITY_FIELDS = [
+  'runId',
+  'invocationId',
+  'sourceCommit',
+  'sourceFingerprint',
+]
+
+export function missingInvocationIdentity(identity) {
+  if (identity === null || typeof identity !== 'object') {
+    return [...INVOCATION_IDENTITY_FIELDS]
+  }
+  return INVOCATION_IDENTITY_FIELDS.filter(
+    key => typeof identity[key] !== 'string' || identity[key].length === 0,
+  )
+}
+
+/**
  * Persist one case's evidence.
  *
  * `verdict` is written verbatim — this module never upgrades an outcome. The canonical

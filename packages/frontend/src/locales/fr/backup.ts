@@ -15,6 +15,12 @@ export default {
   'settings.restoreConfirmTitle': 'Ceci remplace vos données actuelles',
   'settings.restoreReplacesHint':
     'Une copie de la base et du coffre actuels est enregistrée d’abord ; la restaurer annule cette opération.',
+  'settings.restoreExternalCredentials':
+    'Cette sauvegarde référence {{count}} identifiant(s) système qui ne sont pas stockés dans la sauvegarde.',
+  'settings.restoreCredentialsVerified':
+    'Les entrées système référencées ont été trouvées sur cet appareil avec le même profil et la même génération.',
+  'settings.restoreCredentialsNeedRebind':
+    '{{count}} identifiant(s) système référencé(s) manquent, appartiennent à un autre profil ou n’ont pas pu être vérifiés. La base peut être restaurée, mais ces hôtes ou clés doivent être re-liés avant la connexion.',
   'settings.restoreConfirmAction': 'Remplacer mes données',
   'settings.restoreRunning': 'Restauration…',
   'settings.restoreDone': 'Restauration terminée',

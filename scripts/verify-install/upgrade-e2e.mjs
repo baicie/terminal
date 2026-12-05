@@ -47,7 +47,12 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { assessFault } from './fault-assessment.mjs'
+import {
+  compileMacFrontmostHelper,
+  ensureMacProcessFrontmost,
+} from '../macos-frontmost.mjs'
 import { delay, describeStop, launchProcess, requireStopped, stopProcess as stop } from './process-lifecycle.mjs'
 import { requireQuiescent, snapshotDescendants } from './quiescence.mjs'
 import { assertStageOrder } from './recovery-state-machine.mjs'
@@ -61,6 +66,9 @@ const DR = path.join(HERE, 'data-retention.mjs')
 const WORKER = path.join(HERE, 'restore-worker.mjs')
 const ASSET = path.join(HERE, 'asset-metadata.mjs')
 const PROVIDER = 'upgrade-e2e'
+let lastLaunchedChild = null
+let macFrontmostHelperPromise = null
+let macFrontmostDependencies = null
 
 function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex')
@@ -176,16 +184,68 @@ async function installFromDmg(dmg, targetApp, work) {
 }
 
 function launch(binary, home, logPath, extraEnv = {}) {
-  return launchProcess(binary, [], {
+  const child = launchProcess(binary, [], {
     cwd: os.tmpdir(),
     env: {
       ...process.env,
+      /*
+       * The app-resolved config directory has to follow the throwaway HOME.
+       *
+       * `launch()` used to forward the whole parent environment. On this
+       * developer host the GUI E2E harness exports TERMINAL_GUI_E2E_CONFIG_DIR,
+       * and an instrumented smoke build gives that override precedence over
+       * HOME. The A/B launch then created terminal.db in the developer's real
+       * Application Support directory while the harness watched the throwaway
+       * one: B stayed at A's 20 columns and the upgrade "failed" without ever
+       * touching the isolated profile. Do not let an inherited test override
+       * choose a data directory different from the one this run owns.
+       */
+      TERMINAL_GUI_E2E_CONFIG_DIR: path.join(
+        home,
+        'Library',
+        'Application Support',
+        'com.baicie.termius',
+      ),
       HOME: home,
       SSH_AUTH_SOCK: '',
       ...extraEnv,
     },
     logPath,
   })
+  child.focusPromise =
+    process.platform === 'darwin' && Number.isInteger(child.pid)
+      ? focusMacProcess(child.pid, path.dirname(logPath)).catch(() => false)
+      : Promise.resolve(false)
+  lastLaunchedChild = child
+  return child
+}
+
+/**
+ * Bring a just-launched macOS app to the front before waiting for its migration.
+ *
+ * Instrumented upgrade builds pause between column migrations so the interruption
+ * scenario has a deterministic kill window. WKWebView throttles timers in a
+ * background app; measured on this host, the first B launch created the marker and
+ * snapshot but the 5 × 1.5 s pauses did not finish within 120 s. Activating the app
+ * through AppKit reduced the same migration to a few seconds. A headless run without
+ * a window server reports the reason instead of turning a timer-throttling artifact
+ * into a schema failure.
+ */
+async function focusMacProcess(pid, directory) {
+  if (process.platform !== 'darwin' || !Number.isInteger(pid)) return false
+  macFrontmostDependencies ??= {
+    spawn,
+    writeFile: writeFileSync,
+    setTimeout,
+    clearTimeout,
+  }
+  macFrontmostHelperPromise ??= compileMacFrontmostHelper(
+    directory,
+    macFrontmostDependencies,
+  )
+  const helper = await macFrontmostHelperPromise
+  await ensureMacProcessFrontmost(pid, helper, macFrontmostDependencies)
+  return true
 }
 
 async function stopChecked(child, options = {}) {
@@ -231,6 +291,7 @@ async function waitForDatabase(dbPath, timeoutMs = 120_000) {
 }
 
 async function waitForSchema(dbPath, expectedColumns, timeoutMs = 120_000) {
+  if (lastLaunchedChild?.focusPromise) await lastLaunchedChild.focusPromise
   await dr([
     'wait', '--db', dbPath, '--mode', 'migration-columns',
     '--expect-columns', expectedColumns, '--timeout', String(Math.ceil(timeoutMs / 1000)),
@@ -349,6 +410,36 @@ async function report(work, reportDir, reportJson) {
   writeFileSync(path.join(reportDir, 'upgrade-report.md'), lines.join('\n') + '\n')
 }
 
+export function readBuildIdentity(flags, reportJson) {
+  const sidecar = typeof flags['b-build-manifest'] === 'string'
+    ? path.resolve(flags['b-build-manifest'])
+    : null
+  if (sidecar === null) {
+    if (reportJson.contractVersion === 2) {
+      throw new Error(
+        'a contract report needs --b-build-manifest from build-tauri.mjs',
+      )
+    }
+    return null
+  }
+  if (!existsSync(sidecar)) {
+    throw new Error(`B build manifest does not exist: ${sidecar}`)
+  }
+  const manifestBytes = readFileSync(sidecar)
+  const manifest = JSON.parse(manifestBytes.toString('utf8'))
+  return {
+    artifactManifestPath: sidecar,
+    manifestSha256: createHash('sha256').update(manifestBytes).digest('hex'),
+    buildMode: manifest.mode ?? null,
+    sourceCommit: manifest.source?.commit ?? null,
+    sourceFingerprint: manifest.source?.fingerprint ?? null,
+    dirtyWorktree: manifest.source?.dirty ?? null,
+    requestedFeatures: manifest.requested?.features ?? [],
+    requestedFrontendEnv: manifest.requested?.frontendEnv ?? {},
+    artifactBinarySha256: manifest.artifacts?.binarySha256 ?? null,
+  }
+}
+
 async function runMacos(flags) {
   const aInstaller = path.resolve(flags['a-installer'])
   const bInstaller = path.resolve(flags['b-installer'])
@@ -400,6 +491,7 @@ async function runMacos(flags) {
     ],
     logs: { a: path.join(logs, 'a.log'), b: path.join(logs, 'b.log') },
     status: 'FAIL',
+    bBuild: null,
   }
   const add = (name, status, detail) => {
     reportJson.checks.push({ name, status, detail: detail || '' })
@@ -417,6 +509,7 @@ async function runMacos(flags) {
   }
 
   try {
+    reportJson.bBuild = readBuildIdentity(flags, reportJson)
     reportJson.a = await inspectAsset(aInstaller, 'darwin', {
       sha256: flags['expect-a-sha256'],
       version: flags['expect-a-version'],
@@ -427,6 +520,10 @@ async function runMacos(flags) {
       version: flags['expect-b-version'],
       identifier: expectedIdentifier,
     })
+    if (reportJson.bBuild !== null) {
+      reportJson.bBuild.installerSha256 = reportJson.b.sha256
+      reportJson.b.manifestSha256 = reportJson.bBuild.manifestSha256
+    }
     if (reportJson.a.status !== 'PASS' || reportJson.b.status !== 'PASS') {
       throw new Error('installer metadata did not pass')
     }
@@ -1054,6 +1151,14 @@ async function runMacos(flags) {
     }
 
     child = launch(bBinary, home, reportJson.logs.b)
+    const focused = await child.focusPromise
+    add(
+      'B window frontmost',
+      focused ? 'PASS' : 'NOT_RUN',
+      focused
+        ? 'the instrumented migration pauses are not throttled by a background WKWebView'
+        : 'no window-server observer; schema wait still applies',
+    )
     await waitForSchema(db, 'hosts:' + expectedNewHostColumns.join(','))
     const backup = await waitForBackup(backups, expectBackup ? 30_000 : 1_000).catch(() => null)
     add('B migration', 'PASS', expectedNewHostColumns.join(','))
@@ -2112,7 +2217,13 @@ async function main() {
   process.exitCode = result.status === 'FAIL' || hasFailedCheck ? 1 : 0
 }
 
-main().catch(error => {
-  console.error('[' + PROVIDER + '] ' + errorMessage(error))
-  process.exitCode = 2
-})
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isDirectRun) {
+  main().catch(error => {
+    console.error('[' + PROVIDER + '] ' + errorMessage(error))
+    process.exitCode = 2
+  })
+}

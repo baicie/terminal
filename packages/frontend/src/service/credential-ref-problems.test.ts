@@ -70,6 +70,38 @@ describe('parseCredentialRef', () => {
     })
   })
 
+  it('a known provider this build did not compile is not called unknown', () => {
+    const parsed = parseCredentialRef(
+      JSON.stringify({
+        formatVersion: 2,
+        kinds: ['privateKey'],
+        provider: 'system-keychain',
+      }),
+      'ssh-key',
+    )
+    expect(parsed.ok).toBe(false)
+    expect(parsed.problem).toEqual({
+      kind: 'provider-unavailable',
+      provider: 'system-keychain',
+    })
+  })
+
+  it('a newer reference format is refused before interpreting its fields', () => {
+    const parsed = parseCredentialRef(
+      JSON.stringify({
+        formatVersion: 99,
+        kinds: ['password'],
+        provider: 'vault',
+      }),
+      'host',
+    )
+    expect(parsed.ok).toBe(false)
+    expect(parsed.problem).toEqual({
+      kind: 'unsupported-format',
+      formatVersion: 99,
+    })
+  })
+
   it('a version above the ceiling is refused rather than guessed at', () => {
     // A row written by a newer build. Reading it with this key layout would report
     // "the vault holds none", which reads as data loss; the refusal names the real
@@ -134,9 +166,16 @@ describe('what the user is told', () => {
   it('every problem names an action and no secret', () => {
     const messages = [
       describeRefProblem({ kind: 'unknown-provider', provider: 'keychain' }),
+      describeRefProblem({ kind: 'provider-unavailable', provider: 'system-keychain' }),
+      describeRefProblem({ kind: 'unsupported-format', formatVersion: 99 }),
       describeRefProblem({ kind: 'unsupported-version', version: 99 }),
       describeRefProblem({ kind: 'empty-kinds' }),
       describeRefProblem({ kind: 'malformed', detail: 'not valid JSON' }),
+      describeRefProblem({
+        kind: 'kind-not-allowed',
+        credentialKind: 'not-a-kind',
+        resourceType: 'ssh-key',
+      }),
     ]
     for (const message of messages) {
       expect(message).toMatch(/re-save|Update Terminal/i)

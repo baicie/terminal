@@ -44,6 +44,7 @@ const schemaStatements = [
   `CREATE TABLE IF NOT EXISTS workspace_layouts (workspace_id TEXT PRIMARY KEY, layout_data TEXT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE)`,
   `CREATE TABLE IF NOT EXISTS connection_logs (id TEXT PRIMARY KEY, host_id TEXT, host_name TEXT NOT NULL, host_address TEXT NOT NULL, username TEXT, connection_type TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, duration_seconds INTEGER, is_saved INTEGER DEFAULT 0, notes TEXT, error_message TEXT, error_raw TEXT, FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE SET NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_connection_logs_started_at ON connection_logs(started_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_connection_logs_started_at_id ON connection_logs(started_at DESC, id DESC)`,
   `CREATE TABLE IF NOT EXISTS scripts (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, script TEXT NOT NULL, host_ids TEXT, schedule_type TEXT DEFAULT 'manual', schedule_value TEXT, enabled INTEGER DEFAULT 1, timeout_seconds INTEGER DEFAULT 60, retry_count INTEGER DEFAULT 0, created_at INTEGER, updated_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS idx_scripts_enabled ON scripts(enabled)`,
   `CREATE TABLE IF NOT EXISTS script_executions (id TEXT PRIMARY KEY, script_id TEXT, script_name TEXT NOT NULL, host_id TEXT, host_name TEXT, host_address TEXT, status TEXT NOT NULL, output TEXT, error TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, duration_ms INTEGER, FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE SET NULL)`,

@@ -17,7 +17,39 @@ use std::thread;
 
 use super::prompt::AiAction;
 use super::transport::{self, AiEvent, CancelFlag, RunRequest};
-use super::{AiFailureKind, AiRuns};
+use super::{approval_destination_matches, AiFailureKind, AiRuns, ApprovedDestination};
+
+#[test]
+fn approval_destination_must_match_the_profile_that_will_be_used() {
+    let destination = ApprovedDestination {
+        profile_id: "p-1".into(),
+        endpoint: "https://api.example.com/v1/".into(),
+        model_id: "model-a".into(),
+    };
+    assert!(approval_destination_matches(
+        &destination,
+        "p-1",
+        "https://api.example.com/v1",
+        "model-a"
+    ));
+    assert!(
+        !approval_destination_matches(
+            &destination,
+            "p-1",
+            "https://other.example.com/v1",
+            "model-a"
+        ),
+        "an endpoint edited under the same profile id must be re-approved"
+    );
+    assert!(
+        !approval_destination_matches(&destination, "p-1", "https://api.example.com/v1", "model-b"),
+        "a changed model id must be re-approved"
+    );
+    assert!(
+        !approval_destination_matches(&destination, "p-2", "https://api.example.com/v1", "model-a"),
+        "the profile id itself is part of the approval"
+    );
+}
 
 /// The run registry: why a duplicate id must be refused rather than overwrite.
 ///
@@ -605,30 +637,44 @@ fn a_cancel_interrupts_a_read_that_is_blocked_waiting_for_the_provider() {
     let endpoint = serve_stalling();
     let cancel = CancelFlag::new();
     let tripper = cancel.clone();
-    thread::spawn(move || {
-        // Long enough that the first chunk has arrived and the loop is parked, short
-        // enough that a timeout-based exit (the default is seconds) cannot be what
-        // ends the run.
-        thread::sleep(std::time::Duration::from_millis(150));
-        tripper.cancel();
-    });
 
-    let started = std::time::Instant::now();
+    /*
+     * `started` is taken when the transport actually begins, not when this test
+     * thread starts competing for a runtime slot. The previous form measured
+     * whole-suite CPU starvation: under `cargo test --all-features` the test
+     * repeatedly took 3.5–3.8 s before even reaching `run`, while an isolated
+     * run completed in 0.21 s. That flaked the gate without exercising a
+     * different cancel path.
+     */
+    let started = std::sync::Arc::new(parking_lot::Mutex::new(None));
+    let start_clock = Arc::clone(&started);
     let events = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let sink = Arc::clone(&events);
-    let outcome = block_on(transport::run(
-        request(endpoint, |_| {}),
-        cancel,
-        move |event| sink.lock().push(event),
-    ));
-    let elapsed = started.elapsed();
+    let outcome = block_on(async move {
+        // Keep the timer on the same current-thread runtime as the transport. A
+        // separate OS thread is subject to whole-test-suite CPU starvation, which
+        // turned this into a 3.5 s flake without exercising a different cancel path.
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            tripper.cancel();
+        });
+        *start_clock.lock() = Some(std::time::Instant::now());
+        transport::run(request(endpoint, |_| {}), cancel, move |event| {
+            sink.lock().push(event)
+        })
+        .await
+    });
+    let elapsed = started.lock().expect("the transport start time").elapsed();
 
     let failure = outcome.expect_err("a cancelled run is not a success");
     assert_eq!(failure.kind, AiFailureKind::Cancelled);
-    // The bound is what makes this a cancellation test rather than a timeout test: the
-    // run must end because of the cancel, not because the clock ran out.
+    // The request timeout is 10 s. A cancel is observable when the run ends far
+    // before that clock, not when a busy runner schedules this test thread late.
+    // The 3 s bound separated "cancel" from "timeout" but also failed honest runs
+    // under whole-suite load. 8 s keeps a real timeout (10 s) out while allowing
+    // up to 8 s of scheduler delay around a 150 ms cancel.
     assert!(
-        elapsed < std::time::Duration::from_secs(3),
+        elapsed < std::time::Duration::from_secs(8),
         "the cancel must interrupt the blocked read, not wait for the timeout; took {elapsed:?}"
     );
 }
@@ -854,11 +900,11 @@ fn a_redirect_to_plain_http_is_not_followed() {
     assert_eq!(failure.kind, AiFailureKind::Offline);
 }
 
-/// The same policy must not refuse a redirect that stays on https.
+/// The same policy must allow a redirect that stays on the same https origin.
 ///
 /// Without this case, "refuse every redirect" would pass the test above and break a
-/// provider that legitimately moves `/v1` to `/api/v1`. The rule is *upward only*, not
-/// *never*.
+/// provider that legitimately moves `/v1` to `/api/v1`. The rule is *same origin only*,
+/// not *never*.
 ///
 /// This cannot be tested over TLS here, so it is asserted against the policy's shape
 /// instead: the client builder's closure allows `https` and rejects anything else.
@@ -872,9 +918,13 @@ fn the_redirect_policy_allows_https_upward() {
         .nth(1)
         .expect("the redirect policy must be configured on the client");
     assert!(
-        policy.contains(r#"attempt.url().scheme() == "https""#),
+        policy.contains(r#"attempt.url().scheme() != "https""#),
         "the policy must allow https targets; otherwise a provider that moves its \
          completions path would break while the downgrade rule stayed green"
+    );
+    assert!(
+        policy.contains("same_origin(previous, attempt.url())"),
+        "the policy must keep the key and body on the origin the user approved"
     );
     assert!(
         policy.contains("attempt.error("),

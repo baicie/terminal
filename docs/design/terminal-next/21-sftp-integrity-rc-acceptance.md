@@ -200,7 +200,7 @@ PR #147 入库的 `e2e-04` / `e2e-05`：
 
 **结论**：这两份是 `HISTORICAL_EVIDENCE`，不是当前版本的 `PASS`。
 
-**隐私**：`e2e-05` 的 `notes` 含真实用户名与设备名（`liuzhiwei@liuzhiweideMacBook-Pro`）。
+**隐私**：`e2e-05` 的 `notes` 含真实用户名与设备名（本地 shell 提示符回显）。
 这是本地终端的 shell 提示符回显，不是凭据。仓库为 **public**。
 
 处理建议（**本轮不执行**，因为手改历史证据违反本仓规则）：添加一个显式的脱敏规则到
@@ -259,8 +259,8 @@ e2e-05 生成新的脱敏记录；旧记录保留并在文档标注「含本机�
 | `DAILY_DRIVER_7DAY` | `NOT_RUN` | 需七天真实使用 |
 | `REAL_MODEL_ENDPOINT` | `BLOCKED_EXTERNAL` | 无授权端点 |
 | `PHYSICAL_KEYBOARD_IME` | `NOT_RUN` | 需人工键入 |
-| `LONG_RUN_RESOURCE_LEAK` | `NOT_RUN` | 需长时间运行采样 |
-| `T17_REAL_SSHD_RETRY_BUDGET` | `AUTOMATED_ONLY` | 分类有测试，真实双 sshd 的尝试计数未跑 |
+| `LONG_RUN_RESOURCE_LEAK` | `PARTIAL（2026-12-04）` | 100 轮 palette RSS 曲线 `FLAT`（100 样本，证据 `docs/verification/2026-12-04-macos-gui-palette-100r-rss.json`）；8h soak `NOT_RUN` |
+| `T17_REAL_SSHD_RETRY_BUDGET` | `PASS（2026-12-04）` | `run-terminal-smoke.mjs --auth jump --scenario BASTION_AUTH_REJECTED` 真实 sshd：`ok: true`、`bastion-auth-rejected`、`reconnectObserved: false`；服务端 `Failed publickey` 恰 1 次（RC15） |
 | `T13_HOST_STATE_MATRIX_REAL_DB` | `AUTOMATED_ONLY` | 各方向有 mock 测试，真实 SQLite 矩阵未建 |
 
 ---

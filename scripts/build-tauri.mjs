@@ -22,6 +22,7 @@ import {
   MODE_CAPABILITIES,
   buildArguments,
   buildEnvironment,
+  buildRustFeatures,
   mayEnterReleasePipeline,
 } from './build-contract.mjs'
 import { buildManifest, manifestProblems } from './build-manifest.mjs'
@@ -44,12 +45,42 @@ function parseArgs(argv) {
   return flags
 }
 
+function collectValues(argv, name) {
+  const values = []
+  for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] !== name) continue
+    const next = argv[index + 1]
+    if (next === undefined || next.startsWith('--')) {
+      throw new Error(`${name} requires a value`)
+    }
+    values.push(next)
+    index += 1
+  }
+  return values
+}
+
+function parseFrontendEnvironment(argv) {
+  const environment = {}
+  for (const assignment of collectValues(argv, '--frontend-env')) {
+    const separator = assignment.indexOf('=')
+    if (separator <= 0) {
+      throw new Error(
+        `--frontend-env expects KEY=VALUE, received ${JSON.stringify(assignment)}`,
+      )
+    }
+    environment[assignment.slice(0, separator)] = assignment.slice(separator + 1)
+  }
+  return environment
+}
+
 async function main() {
   const flags = parseArgs(process.argv.slice(2))
   if (flags.help === true) {
     console.log(
       `usage: build-tauri.mjs --mode <${BUILD_MODES.join('|')}> ` +
-        '[--profile debug|release] [--bundle] [--target <triple>] [--print]',
+        '[--profile debug|release] [--bundles <list> | --bundle] ' +
+        '[--target <triple>] [--config <json>] [--extra-feature <name>] ' +
+        '[--frontend-env KEY=VALUE] [--no-sign] [--ci] [--print]',
     )
     return
   }
@@ -60,6 +91,13 @@ async function main() {
     return
   }
   const profile = flags.profile === 'release' ? 'release' : 'debug'
+  const extraRustFeatures = collectValues(process.argv.slice(2), '--extra-feature')
+  const extraFrontendEnv = parseFrontendEnvironment(process.argv.slice(2))
+  const bundles =
+    typeof flags.bundles === 'string' ? flags.bundles : null
+  const config = typeof flags.config === 'string' ? flags.config : null
+  const noSign = flags['no-sign'] === true
+  const ci = flags.ci === true
   const argv = [
     'tauri',
     'build',
@@ -67,16 +105,28 @@ async function main() {
       mode,
       profile,
       bundle: flags.bundle === true,
+      bundles,
       target: typeof flags.target === 'string' ? flags.target : null,
+      extraRustFeatures,
+      config,
+      noSign,
+      ci,
     }).slice(2),
   ]
-  const env = buildEnvironment(mode)
+  const env = buildEnvironment(mode, process.env, extraFrontendEnv)
 
   if (flags.print === true) {
     console.log(
       JSON.stringify(
         {
+          mode,
+          profile,
           argv,
+          bundles,
+          config,
+          noSign,
+          ci,
+          extraRustFeatures,
           env: Object.fromEntries(
             Object.entries(env).filter(([key]) => key.startsWith('VITE_')),
           ),
@@ -166,8 +216,11 @@ async function main() {
       target: typeof flags.target === 'string' ? flags.target : null,
       cwd: root,
       env,
-      requestedFeatures: MODE_CAPABILITIES[mode].rustFeatures,
-      requestedFrontendEnv: MODE_CAPABILITIES[mode].frontendEnv,
+      requestedFeatures: buildRustFeatures({ mode, extraRustFeatures }),
+      requestedFrontendEnv: {
+        ...MODE_CAPABILITIES[mode].frontendEnv,
+        ...extraFrontendEnv,
+      },
       distDirectory: path.join(root, 'dist'),
       binaryFile,
       builtAt: new Date().toISOString(),

@@ -2,10 +2,10 @@
 //!
 //! ## What this proves, and what it does not
 //!
-//! The probe itself is a shell command string (see `server-inspector.ts` in the
-//! frontend); what the product depends on at this layer is that the Rust `exec` path
-//! runs those exact strings on a real server, on a **separate channel**, and returns
-//! parseable output without touching an interactive shell.
+//! The probe command strings are owned by `crate::inspector`; what the product
+//! depends on at this layer is that the Rust `exec` path runs those exact strings on
+//! a real server, on a **separate channel**, and returns parseable output without
+//! touching an interactive shell.
 //!
 //! So these tests assert:
 //!
@@ -29,6 +29,8 @@
 //! ```
 
 use std::time::Duration;
+
+use crate::inspector::{probe_command, InspectorProbeKind};
 
 struct AcceptAnyHostKey;
 impl russh::client::Handler for AcceptAnyHostKey {
@@ -122,38 +124,32 @@ async fn exec_once(
     (String::from_utf8_lossy(&stdout).to_string(), exit_code)
 }
 
-/// The exact command string the frontend probe sends first.
-const DETECT_COMMAND: &str = "uname -s";
-
-/// The exact command string `server-inspector.ts` sends for Linux, verbatim.
-///
-/// Duplicated on purpose: if the TypeScript side changes, this test stops matching the
-/// product and that is worth noticing — a test that imported the string would keep
-/// passing while the two drifted.
-const LINUX_PROBE: &str = concat!(
-    r#"echo "os=$(uname -s)""#,
-    "; ",
-    r#"echo "uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)""#,
-    "; ",
-    r#"echo "load=$(cat /proc/loadavg 2>/dev/null | cut -d" " -f1-3)""#,
-    "; ",
-    r#"echo "mem=$(free -b 2>/dev/null | awk '/^Mem:/ {print $2" "$3}')""#,
-    "; ",
-    r#"echo "disk=$(df -B1 / 2>/dev/null | awk 'NR==2 {print $2" "$3}')""#,
-);
-
-/// The exact command string `server-inspector.ts` sends for macOS, verbatim.
-const DARWIN_PROBE: &str = concat!(
-    r#"echo "os=$(uname -s)""#,
-    "; ",
-    r#"echo "load=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | xargs)""#,
-    "; ",
-    r#"echo "uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/.*sec = \([0-9]*\).*/\1/')""#,
-    "; ",
-    r#"echo "mem=$(vm_stat 2>/dev/null | head -3 | tr "\n" " ")""#,
-    "; ",
-    r#"echo "disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024" "$3*1024}')""#,
-);
+/// Read from an interactive channel until `needle` appears or the deadline passes.
+async fn read_until(
+    channel: &mut russh::Channel<russh::client::Msg>,
+    needle: &str,
+    timeout: Duration,
+) -> String {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let mut seen = String::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(remaining, channel.wait()).await {
+            Ok(Some(russh::ChannelMsg::Data { data })) => {
+                seen.push_str(&String::from_utf8_lossy(&data));
+                if seen.contains(needle) {
+                    break;
+                }
+            }
+            Ok(Some(_)) => continue,
+            Ok(None) | Err(_) => break,
+        }
+    }
+    seen
+}
 
 /// A probe that works on either platform, for the isolation test.
 const PROBE_ANY: &str = r#"echo "os=$(uname -s)""#;
@@ -175,7 +171,7 @@ macro_rules! require_fixture {
 async fn the_platform_detect_command_answers_linux() {
     let fixture = require_fixture!();
     let handle = fixture.connect().await;
-    let (stdout, exit_code) = exec_once(&handle, DETECT_COMMAND).await;
+    let (stdout, exit_code) = exec_once(&handle, probe_command(InspectorProbeKind::Detect)).await;
     assert_eq!(exit_code, 0, "uname -s must succeed");
     // The fixture runs on whatever host the suite is on. The product's platform gate
     // reads exactly this output, so the assertion is that it names a platform the
@@ -195,11 +191,11 @@ async fn the_linux_probe_emits_lines_the_parser_can_read() {
     let handle = fixture.connect().await;
     // The probe the product would send *on this host*. Running the Linux string on a
     // macOS machine would fail for a reason that says nothing about the product.
-    let (os_stdout, _) = exec_once(&handle, DETECT_COMMAND).await;
+    let (os_stdout, _) = exec_once(&handle, probe_command(InspectorProbeKind::Detect)).await;
     let probe = if os_stdout.trim().eq_ignore_ascii_case("darwin") {
-        DARWIN_PROBE
+        probe_command(InspectorProbeKind::Darwin)
     } else {
-        LINUX_PROBE
+        probe_command(InspectorProbeKind::Linux)
     };
     let (stdout, _exit_code) = exec_once(&handle, probe).await;
 
@@ -227,7 +223,7 @@ async fn two_probes_run_concurrently_on_separate_channels() {
     let handle = fixture.connect().await;
 
     let (first, probe) = tokio::join!(
-        exec_once(&handle, DETECT_COMMAND),
+        exec_once(&handle, probe_command(InspectorProbeKind::Detect)),
         exec_once(&handle, PROBE_ANY),
     );
 
@@ -239,6 +235,58 @@ async fn two_probes_run_concurrently_on_separate_channels() {
         probe.0.contains("os="),
         "the concurrent probe must also produce output; got {:?}",
         probe.0
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs a real sshd; run scripts/verify-install/inspector-probe-e2e.mjs"]
+async fn a_probe_does_not_disturb_the_interactive_shell() {
+    // The inspector's exec channel is separate from the user's shell. The
+    // observable consequence is that the same interactive channel still echoes
+    // after a probe has run and closed.
+    let fixture = require_fixture!();
+    let handle = fixture.connect().await;
+    let mut shell = handle
+        .channel_open_session()
+        .await
+        .expect("open the interactive channel");
+    shell
+        .request_pty(true, "xterm-256color", 80, 24, 0, 0, &[])
+        .await
+        .expect("request a PTY");
+    shell.request_shell(true).await.expect("request a shell");
+
+    shell
+        .data(&b"echo INSPECTOR_BEFORE_MARKER\n"[..])
+        .await
+        .expect("write before the probe");
+    let before = read_until(
+        &mut shell,
+        "INSPECTOR_BEFORE_MARKER",
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(
+        before.contains("INSPECTOR_BEFORE_MARKER"),
+        "the interactive shell must answer before the probe; got:\n{before}"
+    );
+
+    // Detection and the platform read happen on their own exec channel. The
+    // shell channel is not passed to them and must not be touched.
+    let (probe_stdout, _) = exec_once(&handle, probe_command(InspectorProbeKind::Detect)).await;
+    assert!(
+        probe_stdout.contains("Linux") || probe_stdout.contains("Darwin"),
+        "the probe must produce its own answer; got:\n{probe_stdout}"
+    );
+
+    shell
+        .data(&b"echo INSPECTOR_AFTER_MARKER\n"[..])
+        .await
+        .expect("write after the probe");
+    let after = read_until(&mut shell, "INSPECTOR_AFTER_MARKER", Duration::from_secs(5)).await;
+    assert!(
+        after.contains("INSPECTOR_AFTER_MARKER"),
+        "the interactive shell must still echo after the probe closed; got:\n{after}"
     );
 }
 
@@ -260,7 +308,9 @@ async fn a_probe_on_a_closed_connection_fails_rather_than_hanging() {
         // Deliberately not `exec_once`: that helper asserts on channel open, and a
         // failure there is the expected outcome here.
         let mut channel = handle.channel_open_session().await?;
-        let _ = channel.exec(true, DETECT_COMMAND.as_bytes()).await;
+        let _ = channel
+            .exec(true, probe_command(InspectorProbeKind::Detect).as_bytes())
+            .await;
         let mut stdout = Vec::new();
         while let Some(message) = channel.wait().await {
             match message {

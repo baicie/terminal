@@ -24,8 +24,10 @@ import { EnvironmentVariablesDialog } from './environment-dialog'
 import { HostFormBasic } from './host-form-basic'
 import { HostFormActions } from './host-form-actions'
 import { HostDialogAdvancedFields } from './host-dialog-advanced-fields'
+import { HostDialogTestConnection } from './host-dialog-test-connection'
+import { HostDialogIdentityNotice } from './host-dialog-identity-notice'
 import { HostStoredCredential } from './host-stored-credential'
-import { IdentityFileNotice } from './identity-file-notice'
+import { HostFormValidationAlert } from './host-form-validation-alert'
 import { VaultRecovery } from './vault-recovery'
 import { useHostStore } from '@/store/host'
 import { useHostDialogForm } from './use-host-dialog-form'
@@ -56,6 +58,7 @@ export const HostDialog: React.FC<HostDialogProps> = ({
     setEnvVars,
     discardOpen,
     setDiscardOpen,
+    validationField,
     handleSubmit,
     handleClearCredential,
     vaultRecovery,
@@ -64,12 +67,16 @@ export const HostDialog: React.FC<HostDialogProps> = ({
     handleFormChange,
     requestClose,
   } = useHostDialogForm({ open, host, onClose })
-
   if (!open) return null
 
   return (
     <>
-      <Dialog open={open} onOpenChange={next => { if (!next) requestClose() }}>
+      <Dialog
+        open={open}
+        onOpenChange={next => {
+          if (!next) requestClose()
+        }}
+      >
         <DialogContent className="flex max-h-[85vh] w-[calc(100vw-1rem)] max-w-[520px] flex-col overflow-hidden p-0 sm:w-full">
           <DialogHeader className="border-b p-4 text-left">
             <DialogTitle>
@@ -81,34 +88,17 @@ export const HostDialog: React.FC<HostDialogProps> = ({
           </DialogHeader>
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-            {/*
-              An imported host whose config named a key file cannot connect until
-              the key is bound. Showing that here is the difference between a host
-              that looks configured and one the user can actually fix.
-            */}
             <HostStoredCredential
               host={host}
               onClear={handleClearCredential}
+              onMigrated={() => {
+                void useHostStore.getState().loadHosts()
+              }}
             />
 
-            {host?.identityFilePath !== undefined && (
-              <IdentityFileNotice
-                path={host.identityFilePath}
-                onFocusKeyField={() => {
-                  // `scrollIntoView` and `focus` are both optional here: the point
-                  // is to put the cursor in the key field, and a runtime without
-                  // them (jsdom, or an embedder with a reduced DOM) must not throw
-                  // from an advisory button.
-                  const field = document.getElementById('privateKey') as
-                    | HTMLTextAreaElement
-                    | HTMLInputElement
-                    | null
-                  if (field === null) return
-                  field.scrollIntoView?.({ block: 'center' })
-                  field.focus?.()
-                }}
-              />
-            )}
+            <HostDialogIdentityNotice host={host} />
+
+            <HostFormValidationAlert field={validationField} />
 
             <HostFormBasic
               form={form}
@@ -132,6 +122,13 @@ export const HostDialog: React.FC<HostDialogProps> = ({
                 onUnlock={recoverVault}
               />
             )}
+
+            <HostDialogTestConnection
+              open={open}
+              form={form}
+              host={host}
+              hosts={hosts}
+            />
           </div>
 
           <HostFormActions

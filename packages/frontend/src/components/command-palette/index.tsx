@@ -11,6 +11,7 @@ import { usePaletteSearch } from './use-palette-search'
 import { usePaletteSearchers } from './use-palette-searchers'
 import { usePaletteSelection } from './use-palette-selection'
 import { usePaletteStaticResults } from './use-palette-static-results'
+import { paletteKeyAction } from './command-palette-utils'
 
 const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
   const { t } = useTranslation()
@@ -23,8 +24,16 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
   const isOpenRef = useRef(false)
-  const { allTabs, openTabs, closedTabs, workspaceResults, quickActions } =
-    usePaletteStaticResults()
+  const wasOpenRef = useRef(false)
+  const openedFromRef = useRef<HTMLElement | null>(null)
+  const {
+    allTabs,
+    openTabs,
+    closedTabs,
+    workspaceResults,
+    quickActions,
+    settingsResults,
+  } = usePaletteStaticResults()
   const { searchHosts, sftpActions, searchSnippetsAction, searchHistory } =
     usePaletteSearchers()
   const performSearch = usePaletteSearch({
@@ -39,6 +48,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
     openTabs,
     closedTabs,
     workspaceResults,
+    settingsResults,
     setResults,
     setSelectedIndex,
     setLoading,
@@ -46,13 +56,41 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
   const handleSelect = usePaletteSelection(onClose)
 
   useEffect(() => {
-    if (open) {
-      isOpenRef.current = true
-      setQuery('')
-      setActiveTab('all')
-      performSearch()
-      setTimeout(() => inputRef.current?.focus(), 50)
-    } else isOpenRef.current = false
+    if (!open) {
+      isOpenRef.current = false
+      wasOpenRef.current = false
+      /*
+       * The design's "Esc returns to the opener, and returning to the terminal
+       * restores the active pane" has to be honoured by the dialog itself. Radix
+       * restores the element that had focus before it opened; when the palette was
+       * opened by a shortcut while the terminal was active, that element is the
+       * terminal's helper textarea. A non-focusable opener (a window event) leaves
+       * focus on `body`, so fall back to the active xterm input.
+       */
+      const opener = openedFromRef.current
+      openedFromRef.current = null
+      const restore =
+        opener instanceof HTMLElement && document.contains(opener)
+          ? opener
+          : document.querySelector<HTMLElement>(
+              '[data-testid="terminal-workbench"] .xterm-helper-textarea, .xterm-helper-textarea',
+            )
+      if (restore) requestAnimationFrame(() => restore.focus())
+      return
+    }
+    // `performSearch` changes on every query; only the open transition may
+    // reset the query. Resetting here on query changes made typing impossible.
+    if (wasOpenRef.current) return
+    wasOpenRef.current = true
+    openedFromRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    isOpenRef.current = true
+    setQuery('')
+    setActiveTab('all')
+    performSearch()
+    setTimeout(() => inputRef.current?.focus(), 50)
   }, [open, performSearch])
 
   useEffect(() => {
@@ -67,30 +105,29 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      switch (event.key) {
-        case 'ArrowDown':
-          event.preventDefault()
-          setSelectedIndex(index => Math.min(index + 1, results.length - 1))
+      const action = paletteKeyAction(event)
+      if (action.type === 'none') return
+      event.preventDefault()
+      switch (action.type) {
+        case 'move':
+          setSelectedIndex(index =>
+            action.delta === 1
+              ? Math.min(index + 1, results.length - 1)
+              : Math.max(index - 1, 0),
+          )
           break
-        case 'ArrowUp':
-          event.preventDefault()
-          setSelectedIndex(index => Math.max(index - 1, 0))
-          break
-        case 'Enter':
-          event.preventDefault()
+        case 'select':
           if (results[selectedIndex]) handleSelect(results[selectedIndex])
           break
-        case 'Escape':
-          event.preventDefault()
+        case 'close':
           onClose()
           break
-        case 'Tab': {
-          event.preventDefault()
+        case 'tab': {
           const tabs = allTabs.map(tab => tab.key)
           const index = tabs.indexOf(activeTab)
           setActiveTab(
             tabs[
-              event.shiftKey
+              action.direction === -1
                 ? (index - 1 + tabs.length) % tabs.length
                 : (index + 1) % tabs.length
             ],

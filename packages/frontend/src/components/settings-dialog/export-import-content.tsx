@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import type { ImportSecretsDiagnosis } from '@/service/sync'
+import type { ImportReport } from '@/service/sync-import'
 import { NeedsRebindPanel } from './import-secrets-panel'
 import { ImportPreviewCard } from './import-preview-card'
 import type { ImportMode, ImportPreview } from './export-import-operations'
@@ -23,6 +24,7 @@ export function ExportImportContent({
   errorMessage,
   secrets,
   needsRebind,
+  report,
   onExport,
   onSelect,
   onModeChange,
@@ -41,6 +43,7 @@ export function ExportImportContent({
   errorMessage: string | null
   secrets: ImportSecretsDiagnosis | null
   needsRebind: ImportSecretsDiagnosis['sourceCredentialRefs']
+  report: ImportReport | null
   onExport: () => void
   onSelect: () => void
   onModeChange: (mode: ImportMode) => void
@@ -52,6 +55,11 @@ export function ExportImportContent({
   onClose?: () => void
 }) {
   const { t } = useTranslation()
+  const hasReportCounts =
+    report !== null &&
+    ((report.preservedCredentials ?? 0) > 0 ||
+      report.clearedReferences > 0 ||
+      report.reboundCredentials > 0)
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-medium flex items-center gap-2">
@@ -123,6 +131,34 @@ export function ExportImportContent({
               </div>
               <p className="mt-2 text-sm">{t('settings.importSuccess')}</p>
             </div>
+            {report && hasReportCounts ? (
+              <div
+                className="rounded-md border p-3 text-xs space-y-1"
+                data-testid="import-report-counts"
+              >
+                {report.preservedCredentials ? (
+                  <p>
+                    {t('settings.importPreservedReferences', {
+                      count: report.preservedCredentials,
+                    })}
+                  </p>
+                ) : null}
+                {report.clearedReferences > 0 ? (
+                  <p className="text-destructive">
+                    {t('settings.importClearedReferences', {
+                      count: report.clearedReferences,
+                    })}
+                  </p>
+                ) : null}
+                {report.reboundCredentials > 0 ? (
+                  <p>
+                    {t('settings.importReboundCredentials', {
+                      count: report.reboundCredentials,
+                    })}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             <NeedsRebindPanel rows={needsRebind} />
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={onReset} className="flex-1">

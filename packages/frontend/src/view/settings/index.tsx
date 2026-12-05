@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   ViewContainer,
   ViewContent,
@@ -17,28 +16,32 @@ import {
 } from '@/service/database'
 import { useAppStore } from '@/store/app'
 
-import { AppearanceSettings } from './appearance-settings'
-import { ConnectionSettings } from './connection-settings'
 import {
   reconnectRemoveKeys,
   useReconnectDraft,
 } from './reconnect-settings-patch'
 
 import { applyReconnectSettings } from '@/service/database/app-settings-reconnect-apply'
-import { DataSettings } from './data-settings'
-import { StorageSettings } from './storage-settings'
-import { TeamSettings } from './team-settings'
-import { TerminalSettings } from './terminal-settings'
-import { ExtensionSettings } from './extension-settings'
-import { ModelProfileEditor } from './ai-profile-editor'
 import { useAiRuntime } from '@/features/ai/use-ai-runtime'
 import {
   applyEnabledExtensions,
   nextExtensionListSequence,
 } from '@/features/extensions/apply-enabled-extensions'
 import { persistAndApplyExtensionToggle } from './persist-extension-toggle'
+import { SettingsTabs } from './settings-tabs'
+import type { SettingsTab } from '@/features/settings/settings-catalog'
 
-const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  initialTab?: SettingsTab
+  focusField?: string | null
+  onTabChange?: (tab: SettingsTab) => void
+}
+
+const SettingsView: React.FC<SettingsViewProps> = ({
+  initialTab = 'appearance',
+  focusField = null,
+  onTabChange,
+}) => {
   const { t } = useTranslation()
   const app = useAppStore()
   const [settings, setSettings] = useState<AppSettings | null>(null)
@@ -46,7 +49,31 @@ const SettingsView: React.FC = () => {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
   const ai = useAiRuntime()
+
+  useEffect(() => {
+    setActiveTab(initialTab)
+  }, [initialTab])
+
+  useEffect(() => {
+    if (status !== 'ready' || !focusField) return
+    // The selected tab's panel mounts in this commit. Defer one task so the field
+    // exists before focus moves; scrolling is best-effort and must not break a
+    // headless test where it is unavailable.
+    const timer = setTimeout(() => {
+      const target = document.getElementById(focusField)
+      if (!target) return
+      target.scrollIntoView?.({ block: 'center' })
+      target.focus?.({ preventScroll: true })
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [status, focusField, activeTab])
+
+  const selectTab = (tab: SettingsTab) => {
+    setActiveTab(tab)
+    onTabChange?.(tab)
+  }
 
   const dirty = settings !== null && savedSettings !== null
     && JSON.stringify(settings) !== JSON.stringify(savedSettings)
@@ -204,78 +231,15 @@ const SettingsView: React.FC = () => {
       />
 
       <ViewContent className="px-6 pb-6">
-        <Tabs defaultValue="appearance" className="w-full max-w-3xl">
-          <TabsList className="mb-6 grid h-auto w-full grid-cols-3 sm:grid-cols-8">
-            <TabsTrigger value="appearance">
-              {t('settings.appearance')}
-            </TabsTrigger>
-            <TabsTrigger value="terminal">{t('settings.terminal')}</TabsTrigger>
-            <TabsTrigger value="connection">
-              {t('settings.connection')}
-            </TabsTrigger>
-            <TabsTrigger value="storage">{t('settings.storage')}</TabsTrigger>
-            <TabsTrigger value="team">{t('settings.team')}</TabsTrigger>
-            <TabsTrigger value="ai">{t('settings.ai.title')}</TabsTrigger>
-            <TabsTrigger value="extensions">
-              {t('settings.extensions.title')}
-            </TabsTrigger>
-            <TabsTrigger value="data">{t('settings.data')}</TabsTrigger>
-          </TabsList>
-
-          {/* Appearance Tab */}
-          <TabsContent value="appearance">
-            <AppearanceSettings
-              settings={settings}
-              onSettingChange={updateSetting}
-            />
-          </TabsContent>
-
-          {/* Terminal Tab */}
-          <TabsContent value="terminal">
-            <TerminalSettings
-              settings={settings}
-              onSettingChange={updateSetting}
-            />
-          </TabsContent>
-
-          {/* Connection Tab */}
-          <TabsContent value="connection">
-            <ConnectionSettings
-              settings={settings}
-              onSettingChange={updateSetting}
-              onReconnectChange={updateReconnect}
-            />
-          </TabsContent>
-
-          {/* Storage Tab */}
-          <TabsContent value="storage">
-            <StorageSettings
-              settings={settings}
-              onSettingChange={updateSetting}
-            />
-          </TabsContent>
-
-          {/* Team Tab */}
-          <TabsContent value="team">
-            <TeamSettings />
-          </TabsContent>
-
-          {/* Data Tab */}
-          <TabsContent value="ai">
-            <ModelProfileEditor profiles={ai.profiles} onChanged={() => ai.reload()} />
-          </TabsContent>
-
-          <TabsContent value="extensions">
-            <ExtensionSettings
-              enabled={settings.enabledExtensions ?? []}
-              onChange={enabled => updateSetting('enabledExtensions', enabled)}
-            />
-          </TabsContent>
-
-          <TabsContent value="data">
-            <DataSettings />
-          </TabsContent>
-        </Tabs>
+        <SettingsTabs
+          settings={settings}
+          activeTab={activeTab}
+          onTabChange={selectTab}
+          updateSetting={updateSetting}
+          onReconnectChange={updateReconnect}
+          aiProfiles={ai.profiles}
+          onAiChanged={() => ai.reload()}
+        />
 
         <div className="mt-6 flex items-center gap-3 border-t pt-4">
           <Button onClick={handleSave} size="lg" disabled={saving || !dirty}>

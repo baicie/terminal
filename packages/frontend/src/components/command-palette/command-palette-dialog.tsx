@@ -9,7 +9,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { CommandPaletteResult } from './command-palette-result'
+import { CommandPaletteFooter } from './command-palette-footer'
+import { CommandPaletteResults } from './command-palette-results'
 import type {
   PaletteTab,
   PaletteTabItem,
@@ -55,6 +56,12 @@ export function CommandPaletteDialog({
 }: CommandPaletteDialogProps) {
   const activeTabLabel =
     allTabs.find(tab => tab.key === activeTab)?.label ?? activeTab
+  const selected = results[selectedIndex]
+  const switchScope = () => {
+    const keys = allTabs.map(tab => tab.key)
+    const index = keys.indexOf(activeTab)
+    setActiveTab(keys[(index + 1) % keys.length])
+  }
   return (
     <Dialog
       open={open}
@@ -62,7 +69,7 @@ export function CommandPaletteDialog({
         if (!next) onClose()
       }}
     >
-      <DialogContent className="max-w-xl p-0 gap-0 overflow-hidden">
+      <DialogContent className="max-w-3xl w-[calc(100vw-2rem)] p-0 gap-0 overflow-hidden sm:max-w-3xl">
         <DialogHeader className="sr-only">
           <DialogTitle>{t('cmdPalette.title')}</DialogTitle>
         </DialogHeader>
@@ -113,57 +120,44 @@ export function CommandPaletteDialog({
               {t('cmdPalette.searching')}
             </div>
           ) : results.length === 0 ? (
-            <div className="text-center text-muted-foreground py-8">
-              {query
-                ? t('cmdPalette.noResults', { query })
-                : activeTab === 'all'
-                  ? t('cmdPalette.startTyping')
-                  : t('cmdPalette.noTab', { tab: activeTabLabel })}
+            <div className="flex flex-col items-center gap-3 py-8 text-center text-muted-foreground">
+              <span>
+                {query
+                  ? t('cmdPalette.noResults', { query })
+                  : activeTab === 'all'
+                    ? t('cmdPalette.startTyping')
+                    : t('cmdPalette.noTab', { tab: activeTabLabel })}
+              </span>
+              {query && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setQuery('')
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {t('cmdPalette.clearSearch')}
+                </Button>
+              )}
             </div>
           ) : (
-            <div className="flex flex-col gap-1">
-              {results.map((result, index) => (
-                <CommandPaletteResult
-                  key={result.id}
-                  result={result}
-                  index={index}
-                  selected={index === selectedIndex}
-                  onSelect={onSelect}
-                  onHover={setSelectedIndex}
-                />
-              ))}
-            </div>
+            <CommandPaletteResults
+              results={results}
+              selectedIndex={selectedIndex}
+              onSelect={onSelect}
+              onHover={setSelectedIndex}
+              t={t}
+            />
           )}
         </div>
-        <div className="flex items-center justify-between px-4 py-2 border-t bg-muted/30 text-xs text-muted-foreground">
-          <div className="flex items-center gap-4">
-            <span>
-              <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                ↑↓
-              </kbd>{' '}
-              {t('cmdPalette.navigate')}
-            </span>
-            <span>
-              <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                Enter
-              </kbd>{' '}
-              {t('cmdPalette.select')}
-            </span>
-            <span>
-              <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                Tab
-              </kbd>{' '}
-              {t('cmdPalette.switchTabs')}
-            </span>
-            <span>
-              <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                Esc
-              </kbd>{' '}
-              {t('cmdPalette.close')}
-            </span>
-          </div>
-          <span>{t('cmdPalette.results', { count: results.length })}</span>
-        </div>
+        <CommandPaletteFooter
+          selected={selected}
+          resultCount={results.length}
+          onOpen={() => selected && onSelect(selected)}
+          onSwitchScope={switchScope}
+          t={t}
+        />
       </DialogContent>
     </Dialog>
   )

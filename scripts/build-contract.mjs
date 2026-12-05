@@ -94,15 +94,28 @@ export function buildArguments({
   mode,
   profile = 'debug',
   bundle = false,
+  bundles = null,
   target = null,
   extraRustFeatures = [],
+  config = null,
+  noSign = false,
+  ci = false,
 }) {
   assertBuildMode(mode)
-  const capabilities = MODE_CAPABILITIES[mode]
   const args = ['tauri', 'build']
   if (profile === 'debug') args.push('--debug')
-  if (!bundle) args.push('--no-bundle')
+  if (bundles !== null) {
+    if (typeof bundles !== 'string' || !/^[a-z]+(?:,[a-z]+)*$/.test(bundles)) {
+      throw new Error(`invalid bundle list ${JSON.stringify(bundles)}`)
+    }
+    args.push('--bundles', bundles)
+  } else if (!bundle) {
+    args.push('--no-bundle')
+  }
   if (target !== null) args.push('--target', String(target))
+  if (config !== null) args.push('--config', String(config))
+  if (noSign) args.push('--no-sign')
+  if (ci) args.push('--ci')
   /*
    * `custom-protocol` is passed explicitly rather than relied on as a tauri default.
    *
@@ -111,15 +124,49 @@ export function buildArguments({
    * — the same symptom as a missing probe feature, from a different cause. Relying on a
    * default that a future tauri release may change is not a contract.
    */
-  const features = [...new Set([...capabilities.rustFeatures, ...extraRustFeatures, 'custom-protocol'])]
+  const features = buildRustFeatures({ mode, extraRustFeatures })
   if (features.length > 0) args.push('--', '--features', features.join(','))
   return args
 }
 
+/** The exact Rust feature closure one invocation requests. */
+export function buildRustFeatures({ mode, extraRustFeatures = [] }) {
+  assertBuildMode(mode)
+  if (mode === 'production' && extraRustFeatures.length > 0) {
+    throw new Error('production builds may not add test-only Rust features')
+  }
+  for (const feature of extraRustFeatures) {
+    if (typeof feature !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(feature)) {
+      throw new Error(`invalid Rust feature ${JSON.stringify(feature)}`)
+    }
+  }
+  return [
+    ...new Set([
+      ...MODE_CAPABILITIES[mode].rustFeatures,
+      ...extraRustFeatures,
+      'custom-protocol',
+    ]),
+  ]
+}
+
 /** The environment a build of this mode must run with. */
-export function buildEnvironment(mode, base = process.env) {
+export function buildEnvironment(mode, base = process.env, extraFrontendEnv = {}) {
   assertBuildMode(mode)
   const capabilities = MODE_CAPABILITIES[mode]
+  if (mode === 'production' && Object.keys(extraFrontendEnv).length > 0) {
+    throw new Error('production builds may not add frontend test environment')
+  }
+  for (const [key, value] of Object.entries(extraFrontendEnv)) {
+    if (!/^VITE_[A-Z0-9_]+$/.test(key)) {
+      throw new Error(`invalid frontend environment name ${JSON.stringify(key)}`)
+    }
+    if (capabilities.forbiddenFrontendEnv.includes(key)) {
+      throw new Error(`${mode} builds may not set forbidden frontend flag ${key}`)
+    }
+    if (typeof value !== 'string') {
+      throw new Error(`frontend environment ${key} must be a string`)
+    }
+  }
   const env = { ...base }
   /*
    * A forbidden flag is **removed**, not merely not-set. A developer shell that exported
@@ -127,7 +174,7 @@ export function buildEnvironment(mode, base = process.env) {
    * `{...base}` would carry it through, and the build would look right while being wrong.
    */
   for (const key of capabilities.forbiddenFrontendEnv) delete env[key]
-  return { ...env, ...capabilities.frontendEnv }
+  return { ...env, ...capabilities.frontendEnv, ...extraFrontendEnv }
 }
 
 /**

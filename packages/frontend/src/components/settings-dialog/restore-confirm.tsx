@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { HardDriveDownload } from 'lucide-react'
+import { HardDriveDownload, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatBackupDate } from './backup-entry-list'
 import type { RestorePreview } from './restore-types'
@@ -31,6 +31,32 @@ export function RestoreConfirm({
       <p className="text-xs text-muted-foreground break-all">
         {t('settings.restoreReplacesHint')}
       </p>
+      {preview.externalCredentialRefs > 0 ? (
+        <div
+          className="rounded border border-warning/40 bg-warning/5 p-2 text-xs space-y-1"
+          data-testid="restore-external-credentials"
+        >
+          <p className="flex items-center gap-1 font-medium">
+            <TriangleAlert className="size-3" />
+            {t('settings.restoreExternalCredentials', {
+              count: preview.externalCredentialRefs,
+            })}
+          </p>
+          <p
+            className={
+              preview.credentialsNeedRebind
+                ? 'text-destructive'
+                : 'text-muted-foreground'
+            }
+          >
+            {preview.credentialsNeedRebind
+              ? t('settings.restoreCredentialsNeedRebind', {
+                  count: preview.missingExternalCredentialRefs,
+                })
+              : t('settings.restoreCredentialsVerified')}
+          </p>
+        </div>
+      ) : null}
       <div className="flex gap-2">
         <Button
           variant="destructive"

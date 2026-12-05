@@ -48,6 +48,24 @@ beforeEach(() => {
 })
 
 describe('host dialog dismissal', () => {
+  it('shows an inline error and focuses the first missing required field', () => {
+    render(<HostDialog open onClose={vi.fn()} />)
+
+    fireEvent.click(screen.getByText(en['common.save']))
+
+    expect(screen.getByTestId('host-form-validation')).toBeTruthy()
+    expect(screen.getByText(en['hosts.form.checkFields'])).toBeTruthy()
+    expect(screen.getByText(en['hosts.toast.requiredFields'])).toBeTruthy()
+    expect(document.activeElement?.id).toBe('name')
+  })
+
+  it('shows the connection summary and its independent test action', () => {
+    render(<HostDialog open host={host} onClose={vi.fn()} />)
+
+    expect(screen.getByTestId('host-form-summary')).toBeTruthy()
+    expect(screen.getByTestId('host-test-connection-button')).toBeTruthy()
+  })
+
   it('closes immediately when nothing was edited', () => {
     const onClose = vi.fn()
     render(<HostDialog open host={host} onClose={onClose} />)

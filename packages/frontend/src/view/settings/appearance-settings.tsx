@@ -1,12 +1,5 @@
 import type { AppSettings } from '@/service/database'
 import { useTranslation } from 'react-i18next'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 interface AppearanceSettingsProps {
   settings: AppSettings
@@ -25,7 +18,11 @@ export const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
   return (
     <div className="space-y-6">
       {/* Theme */}
-      <div className="bg-card rounded-lg border p-4 space-y-4">
+      <div
+        id="settings-theme"
+        tabIndex={-1}
+        className="bg-card rounded-lg border p-4 space-y-4"
+      >
         <h3 className="text-sm font-medium">{t('settings.theme')}</h3>
         <div className="grid grid-cols-3 gap-3">
           <button
@@ -78,23 +75,6 @@ export const AppearanceSettings: React.FC<AppearanceSettingsProps> = ({
         </div>
       </div>
 
-      {/* Language */}
-      <div className="bg-card rounded-lg border p-4 space-y-4">
-        <h3 className="text-sm font-medium">{t('settings.language')}</h3>
-        <Select
-          value={settings.language}
-          onValueChange={(value: string) => onSettingChange('language', value)}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="en">{t('settings.english')}</SelectItem>
-            <SelectItem value="cn">{t('settings.chinese')}</SelectItem>
-            <SelectItem value="fr">{t('settings.french')}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
     </div>
   )
 }

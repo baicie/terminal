@@ -1,0 +1,3 @@
+export const LOG_BUFFER_MAX_ENTRIES = 1_000
+export const LOG_BUFFER_MAX_BYTES = 1024 * 1024
+export const LOG_BUFFER_MAX_ENTRY_BYTES = 16 * 1024

@@ -46,6 +46,9 @@ export function useHostDialogForm({ open, host, onClose }: Options) {
   const [envVars, setEnvVars] = useState<{ key: string, value: string }[]>([])
   const [baseline, setBaseline] = useState<HostFormState>(defaultHost)
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [validationField, setValidationField] = useState<
+    'name' | 'hostname' | 'username' | null
+  >(null)
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline)
 
   useEffect(() => {
@@ -123,10 +126,18 @@ export function useHostDialogForm({ open, host, onClose }: Options) {
 
   const handleSubmit = async () => {
     if (saving) return
-    if (!form.name || !form.hostname || !form.username) {
-      toast.error(t('hosts.toast.requiredFields'))
+    const missingField = !form.name
+      ? 'name'
+      : !form.hostname
+        ? 'hostname'
+        : !form.username
+          ? 'username'
+          : null
+    if (missingField) {
+      setValidationField(missingField)
       return
     }
+    setValidationField(null)
     setSaving(true)
     setVaultRecovery(null)
     try {
@@ -205,6 +216,7 @@ export function useHostDialogForm({ open, host, onClose }: Options) {
   }
 
   const handleFormChange = (partial: Partial<Host>) => {
+    setValidationField(null)
     setForm(prev => ({ ...prev, ...partial }))
   }
 
@@ -227,6 +239,7 @@ export function useHostDialogForm({ open, host, onClose }: Options) {
     discardOpen,
     setDiscardOpen,
     dirty,
+    validationField,
     handleSubmit,
     handleClearCredential,
     vaultRecovery,

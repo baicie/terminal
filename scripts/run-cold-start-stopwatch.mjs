@@ -804,6 +804,12 @@ export async function runColdStartStopwatch({
         // so only readiness timeouts carried these facts and every other
         // failure became `binarySha256=unknown` (Issue #185).
         if (error && typeof error === 'object') {
+          if (error.sourceSha === undefined) {
+            error.sourceSha = dependencies.sourceSha ?? null
+          }
+          if (error.sourceFingerprint === undefined) {
+            error.sourceFingerprint = dependencies.sourceFingerprint ?? null
+          }
           if (error.binarySha256 === undefined) {
             error.binarySha256 = binarySha256
           }
@@ -1046,6 +1052,8 @@ export async function runColdStartStopwatch({
             resolve({
               ok: true,
               appPath: executable,
+              sourceSha: dependencies.sourceSha ?? null,
+              sourceFingerprint: dependencies.sourceFingerprint ?? null,
               binarySha256,
               capturedAt: new Date().toISOString(),
               pid: child.pid,

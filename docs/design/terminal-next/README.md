@@ -1,6 +1,6 @@
 ---
 status: canonical-index
-updated: 2026-12-03
+updated: 2026-12-05
 fact_baseline: "main@f0bdfb04020b60abc29968f900c01c5268c319b1"
 scope: "Terminal Next product, architecture, UX, security, acceptance and document governance entry"
 ---
@@ -9,13 +9,13 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 
 本目录是 Terminal Next 的唯一设计入口。产品与交互目标保存在 00～12。2026-12-03 的实施交接基于 `main@f0bdfb04`，覆盖 Core、系统凭据、内置扩展、可选智能与发布。11 月规格中的“当前实现”均对应其文档头的历史 SHA。
 
-**实现者从 [58 · Terminal Next 实施交接](58-implementation-handoff.md) 开始，在 [62 · 实施任务与交付验收](62-delivery-plan.md) 领取切片。** 59～61 给出与生产入口相接的交互、数据和失败处理。候选资格见 [57 · Phase VI](57-phase-vi-release-delivery.md)；旧设计在 [archive](archive/legacy-drafts/)。
+**实现者从 [64 · Phase VII 详细落地设计](64-phase-vii-detailed-design.md) 开始，先阅读 [65 · 上批次实现审查](65-previous-batch-implementation-review.md)、[66 · Phase VII 实施进度](66-phase-vii-implementation-progress.md) 和 [67 · 实现 1 对应实现审查](67-implementation-1-review.md)，再回到 [62 · 实施任务与交付验收](62-delivery-plan.md) 领取切片。** 58～61 给出与生产入口相接的交互、数据和失败处理。候选资格见 [57 · Phase VI](57-phase-vi-release-delivery.md)；旧设计在 [archive](archive/legacy-drafts/)。
 
 ## 先读什么
 
 | 角色 | 阅读顺序 |
 | --- | --- |
-| 任何实现者 | [实施基线](58-implementation-handoff.md) → [资源契约](02-architecture-and-invariants.md) → [任务与验收](62-delivery-plan.md) |
+| 任何实现者 | [64 · Phase VII 详细落地设计](64-phase-vii-detailed-design.md) → [65 · 上批次实现审查](65-previous-batch-implementation-review.md) → [66 · Phase VII 实施进度](66-phase-vii-implementation-progress.md) → [67 · 实现 1 对应实现审查](67-implementation-1-review.md) → [资源契约](02-architecture-and-invariants.md) → [任务与验收](62-delivery-plan.md) |
 | UI/交互 | [`03-ui-ux-blueprint.md`](03-ui-ux-blueprint.md) → [`04-ux1-terminal-workspace.md`](04-ux1-terminal-workspace.md) |
 | 凭据/安全 | [`05-ux2-credentials.md`](05-ux2-credentials.md) → [`08-data-security-migration.md`](08-data-security-migration.md) |
 | 插件/AI | [`06-ux3-extension-platform.md`](06-ux3-extension-platform.md) → [`07-ux4-ai-inspector.md`](07-ux4-ai-inspector.md) |
@@ -44,6 +44,11 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 | [60 · 凭据与迁移](60-credentials-and-migration.md) | 试连、系统 Provider、原子切换、导入与恢复 |
 | [61 · 扩展、AI 与 Inspector](61-extensions-ai-inspector.md) | 可信扩展、可编辑审批、模型传输及按需探测 |
 | [62 · 实施任务与验收](62-delivery-plan.md) | ds4.1-f 的切片、依赖、验证和六项交付门禁 |
+| [63 · 实施进度](63-implementation-progress-2026-12-03.md) | 本轮已完成的切片、自动化结果与未运行边界 |
+| [64 · Phase VII 详细落地设计](64-phase-vii-detailed-design.md) | 候选集成、跨平台资格、凭据/Inspector、性能、证据和 D3 的实现设计 |
+| [65 · 上批次实现审查](65-previous-batch-implementation-review.md) | 上批次生产入口、构建契约、迁移结果和 evidence provenance 的问题清单 |
+| [66 · Phase VII 实施进度](66-phase-vii-implementation-progress.md) | P1/P2 修复结果、同指纹 D1/W4/GUI/D2 证据、门禁与未运行边界 |
+| [67 · 实现 1 对应实现审查](67-implementation-1-review.md) | 命令层幂等、workflow 当前 step 环境、GUI 候选身份一致性和 PARTIAL/BLOCKED 失败闭环 |
 
 ## 事实等级
 

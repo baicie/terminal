@@ -14,6 +14,12 @@ export default {
   'settings.restoreConfirmTitle': '这会替换你当前的数据',
   'settings.restoreReplacesHint':
     '当前的数据库与 Vault 会先被复制一份，恢复它即可撤销这次操作。',
+  'settings.restoreExternalCredentials':
+    '此备份引用了 {{count}} 个系统凭据条目，这些条目本身不在备份中。',
+  'settings.restoreCredentialsVerified':
+    '本机已找到相同 profile 与代际的系统条目，恢复后可直接使用。',
+  'settings.restoreCredentialsNeedRebind':
+    '有 {{count}} 个系统凭据条目缺失、属于其他设备 profile 或无法验证。数据库可以恢复，但连接前必须为主机或密钥重新绑定凭据。',
   'settings.restoreConfirmAction': '替换我的数据',
   'settings.restoreRunning': '正在恢复…',
   'settings.restoreDone': '恢复完成',

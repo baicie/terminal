@@ -34,6 +34,8 @@
  * consulting the vault.
  */
 
+import type { ProviderId } from './credential-provider-ids'
+
 /** What kind of secret a host refers to. */
 export type CredentialKind = 'password' | 'privateKey' | 'passphrase'
 
@@ -44,8 +46,8 @@ export type CredentialKind = 'password' | 'privateKey' | 'passphrase'
 export interface CredentialRef {
   /** Which secret fields this host has stored. Empty means "nothing stored". */
   kinds: CredentialKind[]
-  /** Where the secret lives. Only the vault exists today. */
-  provider: 'vault'
+  /** Where the secret lives: vault or a platform provider this build includes. */
+  provider: ProviderId
   /**
    * Which generation of the credential this is.
    *
@@ -100,8 +102,7 @@ export interface SecretProvider {
    * a boolean is what forced the state to be recovered from a sentence later.
    */
   availabilityState?(): Promise<
-    | { ok: true }
-    | { ok: false; state: 'uninitialized' | 'locked' | 'unusable' }
+    { ok: true } | { ok: false; state: 'uninitialized' | 'locked' | 'unusable' }
   >
   read(
     resource: CredentialResource,
@@ -166,14 +167,8 @@ export type CredentialResolution =
 
 // The parsing rules live in their own module; re-exported here so callers keep one
 // import for the boundary as a whole.
-export {
-  MAX_SUPPORTED_VERSION,
-  parseCredentialRef,
-} from './credential-ref'
-export type {
-  CredentialRefParse,
-  CredentialRefProblem,
-} from './credential-ref'
+export { MAX_SUPPORTED_VERSION, parseCredentialRef } from './credential-ref'
+export type { CredentialRefParse, CredentialRefProblem } from './credential-ref'
 
 // Resolution reads secrets, so it lives beside the boundary rather than inside it.
 // Re-exported for the same reason as the parse rules.
@@ -249,9 +244,9 @@ export function splitHostSecrets(
   version: number,
 ): {
   ref: CredentialRef | null
-  secrets: Array<{ kind: CredentialKind, value: string }>
+  secrets: Array<{ kind: CredentialKind; value: string }>
 } {
-  const secrets: Array<{ kind: CredentialKind, value: string }> = []
+  const secrets: Array<{ kind: CredentialKind; value: string }> = []
   if (input.password) secrets.push({ kind: 'password', value: input.password })
   if (input.privateKey) {
     secrets.push({ kind: 'privateKey', value: input.privateKey })

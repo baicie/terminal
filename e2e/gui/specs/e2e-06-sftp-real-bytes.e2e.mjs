@@ -54,7 +54,7 @@ const CASE = 'e2e-06'
  * not counted by hand: a spec that drops a case has to drop this number in the
  * same commit, which is the point.
  */
-export const EXPECTED_CASES = 6
+export const EXPECTED_CASES = 8
 
 
 /** Deterministic bytes: same content every run, obvious in a diff, not compressible
@@ -216,7 +216,7 @@ async function connectSeededHost() {
   const found = await browser.waitUntil(
     async () =>
       browser.execute(() =>
-        Array.from(document.querySelectorAll('button')).some(button =>
+        Array.from(document.querySelectorAll('button.card-interactive')).some(button =>
           (button.textContent ?? '').includes('E2E Local'),
         ),
       ),
@@ -231,21 +231,39 @@ async function connectSeededHost() {
     return
   }
   await browser.execute(() => {
-    const card = Array.from(document.querySelectorAll('button')).find(button =>
-      (button.textContent ?? '').includes('E2E Local'),
-    )
+    const card = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    ).find(button => (button.textContent ?? '').includes('E2E Local'))
     card?.click()
   })
+  // The card click is a preview since W2; Connect is the explicit action in the sheet.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const connect = document.querySelector('[data-testid="host-details-connect"]')
+        if (!connect) return false
+        connect.click()
+        return true
+      }),
+    {
+      timeout: 10_000,
+      interval: 100,
+      timeoutMsg: 'the host preview never exposed its Connect action',
+    },
+  )
   await browser
     .waitUntil(
       async () =>
-        browser.execute(
-          () =>
-            Array.from(document.querySelectorAll('[role="tab"]')).some(
-              tab => tab.getAttribute('data-tab-type') === 'remote',
-            ),
+        browser.execute(() =>
+          Boolean(
+            document.querySelector('[data-testid="tab-connection-connected"]'),
+          ),
         ),
-      { timeout: 45_000, interval: 300, timeoutMsg: 'the SSH host never connected' },
+      {
+        timeout: 90_000,
+        interval: 300,
+        timeoutMsg: 'the SSH host never connected',
+      },
     )
     .catch(() => notes.push('the SSH host never connected'))
   // Let the SFTP channel attach to the new session.
@@ -262,6 +280,17 @@ async function openDock() {
   return browser.execute(
     () => Boolean(document.querySelector('[data-testid="right-panel"]')),
   )
+}
+
+async function closeDock() {
+  const closed = await browser.execute(() => {
+    const rail = document.querySelector('[data-testid="rail-sftp"]')
+    if (!rail) return false
+    if (rail.getAttribute('aria-pressed') === 'true') rail.click()
+    return true
+  })
+  await browser.pause(400)
+  return closed
 }
 
 describe('SFTP — real bytes through the product UI', () => {
@@ -810,14 +839,189 @@ describe('SFTP — real bytes through the product UI', () => {
     }
   })
 
+  it('drives several files through the UI without exceeding MAX_CONCURRENT', async () => {
+    if (!remoteRoot() || !process.env.GUI_E2E_SSH_PORT) {
+      notes.push('NOT_RUN concurrent upload: no SSH fixture')
+      return
+    }
+    const marker = await browser.execute(
+      () => globalThis.__terminalE2EFilePickerBranch ?? null,
+    )
+    if (!marker || !(await openDock())) {
+      notes.push('NOT_RUN concurrent upload: no E2E file-picker branch or no dock')
+      return
+    }
+
+    /*
+     * Six files enter one picker call. The queue's production limit is three, so at
+     * some point while the batch is active there must be queued rows and never more
+     * than three running rows. The files are large enough that the transfer does not
+     * finish between the click and the first sample.
+     */
+    const names = Array.from(
+      { length: 6 },
+      (_, index) => `e2e-06-concurrent-${index}.bin`,
+    )
+    const paths = []
+    const hashes = new Map()
+    for (const [index, name] of names.entries()) {
+      const contents = payload(8 * 1024 * 1024, 100 + index)
+      const localPath = path.join(workdir, name)
+      writeFileSync(localPath, contents)
+      paths.push(localPath)
+      hashes.set(name, sha256(contents))
+    }
+    await browser.execute(localPaths => {
+      globalThis.__terminalE2EFilePicker = { upload: localPaths }
+    }, paths)
+    const clicked = await browser.execute(() => {
+      const button = document.querySelector('[data-testid="sftp-upload"]')
+      if (!button) return false
+      button.click()
+      return true
+    })
+    if (!clicked) throw new Error('the upload control is not reachable')
+
+    const samples = []
+    let maxRunning = 0
+    let sawQueued = false
+    const deadline = Date.now() + 20_000
+    while (Date.now() < deadline) {
+      const statuses = await browser.execute(wanted => {
+        const rows = Array.from(
+          document.querySelectorAll('[data-testid="transfer-row"]'),
+        ).filter(row =>
+          wanted.some(name => (row.textContent ?? '').includes(name)),
+        )
+        return rows.map(row => row.getAttribute('data-transfer-status'))
+      }, names)
+      const running = statuses.filter(status => status === 'running').length
+      const queued = statuses.filter(status => status === 'queued').length
+      samples.push({ running, queued, total: statuses.length })
+      maxRunning = Math.max(maxRunning, running)
+      if (queued > 0) sawQueued = true
+      if (statuses.length >= names.length && statuses.every(status => status === 'done')) {
+        break
+      }
+      await browser.pause(100)
+    }
+
+    const allDone = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(wanted => {
+            const rows = Array.from(
+              document.querySelectorAll('[data-testid="transfer-row"]'),
+            )
+            return wanted.every(name => {
+              const row = rows.find(candidate =>
+                (candidate.textContent ?? '').includes(name),
+              )
+              return row?.getAttribute('data-transfer-status') === 'done'
+            })
+          }, names),
+        { timeout: 120_000, interval: 500, timeoutMsg: 'concurrent uploads never settled' },
+      )
+      .catch(() => false)
+    measurements.concurrentUploads = {
+      count: names.length,
+      samples: samples.slice(-20),
+      maxRunning,
+      sawQueued,
+      allDone,
+    }
+    if (maxRunning > 3) {
+      throw new Error(`MAX_CONCURRENT exceeded: ${maxRunning} running rows`)
+    }
+    if (!sawQueued) {
+      throw new Error('no queued row was observed while six uploads were active')
+    }
+    if (!allDone) throw new Error('the six concurrent uploads never all completed')
+
+    const remoteChecks = names.map(name => {
+      const bytes = readServerFile(name)
+      return {
+        name,
+        present: Boolean(bytes),
+        matches: bytes ? sha256(bytes) === hashes.get(name) : false,
+      }
+    })
+    measurements.concurrentUploads.remote = remoteChecks
+    if (remoteChecks.some(check => !check.present || !check.matches)) {
+      throw new Error(
+        `concurrent upload bytes differ: ${JSON.stringify(remoteChecks)}`,
+      )
+    }
+  })
+
+  it('an upload that started before closing the dock still lands byte-exact', async () => {
+    if (!remoteRoot() || !process.env.GUI_E2E_SSH_PORT) {
+      notes.push('NOT_RUN dock-close upload: no SSH fixture')
+      return
+    }
+    const marker = await browser.execute(
+      () => globalThis.__terminalE2EFilePickerBranch ?? null,
+    )
+    if (!marker || !(await openDock())) {
+      notes.push('NOT_RUN dock-close upload: no E2E file-picker branch or no dock')
+      return
+    }
+
+    const name = 'e2e-06-dock-close.bin'
+    const contents = payload(6 * 1024 * 1024, 300)
+    const localPath = path.join(workdir, name)
+    writeFileSync(localPath, contents)
+    await browser.execute(target => {
+      globalThis.__terminalE2EFilePicker = { upload: [target] }
+    }, localPath)
+    const clicked = await browser.execute(() => {
+      const button = document.querySelector('[data-testid="sftp-upload"]')
+      if (!button) return false
+      button.click()
+      return true
+    })
+    if (!clicked) throw new Error('the upload control is not reachable')
+
+    // Close the dock while the transfer is in flight. Closing the panel must not
+    // cancel the session or the queue; the bytes are the proof.
+    const dockClosed = await closeDock()
+    // The transfer panel lives inside the dock, so closing it unmounts the row the
+    // queue's status is read from. Completion is therefore observed on the server:
+    // the file exists at its full size. Bytes are checked below.
+    const settled = await browser
+      .waitUntil(
+        async () => {
+          const remote = readServerFile(name)
+          return remote?.length === contents.length
+        },
+        {
+          timeout: 120_000,
+          interval: 500,
+          timeoutMsg: 'the upload never landed after closing the dock',
+        },
+      )
+      .catch(() => false)
+    const remote = readServerFile(name)
+    const matches = Boolean(remote) && sha256(remote) === sha256(contents)
+    measurements.dockCloseUpload = {
+      dockClosed,
+      settled,
+      matches,
+      remoteBytes: remote?.length ?? 0,
+    }
+    if (!settled) throw new Error('the upload never settled after closing the dock')
+    if (!matches) throw new Error('the upload bytes differ after closing the dock')
+    notes.push(
+      `dock-close upload PASS: ${contents.length} bytes, remote SHA matches`,
+    )
+  })
+
   it('records what could not be verified', async () => {
     const notRun = [
       'upload through the *native* dialog (this case substitutes the path source; the ' +
         'operating system dialog itself is not driven)',
       'download to a path chosen in the native save panel (same substitution)',
       'transfers over a flaky or high-latency link (the fixture is loopback)',
-      'concurrent uploads exceeding MAX_CONCURRENT through the UI (covered by ' +
-        'sftp-transfer-queue.test.ts, not by real bytes in a WebView)',
     ]
     for (const reason of notRun) notes.push(`NOT_RUN ${reason}`)
 
@@ -836,10 +1040,8 @@ describe('SFTP — real bytes through the product UI', () => {
         notRunCount: notes.filter(note => note.includes('NOT_RUN')).length,
         gaps: [
           /*
-           * Four gaps for four NOT_RUNs — `scripts/gui-e2e-report.mjs` fails the layer
-           * when `notRunCount > sum(covers)`, so an under-claimed spec loses just as a
-           * over-claiming one does. Each `covers: 1` below corresponds to one line the
-           * spec pushes into `notes`.
+           * `scripts/gui-e2e-report.mjs` fails the layer when
+           * `notRunCount > sum(covers)`.
            */
           {
             id: 'native-file-dialog-not-driven',
@@ -857,15 +1059,6 @@ describe('SFTP — real bytes through the product UI', () => {
               'the fixture sshd is loopback, so a flaky or high-RTT link is not ' +
               'represented; the transfer queue has backpressure tests, the bytes here ' +
               'travel over a fast local link',
-            covers: 1,
-          },
-          {
-            id: 'concurrent-ui-uploads-not-driven',
-            classification: 'COVERED_ELSEWHERE',
-            reason:
-              'exceeding MAX_CONCURRENT through the UI needs several files picked at ' +
-              'once; the limit itself is covered by sftp-transfer-queue.test.ts, not ' +
-              'by real bytes in a WebView',
             covers: 1,
           },
         ],

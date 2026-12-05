@@ -18,6 +18,8 @@ export default {
 
   // Top toolbar
   'toolbar.toggleSidebar': 'Toggle sidebar',
+  'toolbar.back': 'Back',
+  'toolbar.forward': 'Forward',
   'toolbar.menu': 'Open navigation menu',
   'toolbar.mobileNavigationDescription':
     'Navigate between views and workspaces',
@@ -28,6 +30,9 @@ export default {
   'toolbar.more': 'More',
   'toolbar.serial': 'Serial',
   'toolbar.commandPalette': 'Command palette',
+  'toolbar.commandPlaceholder': 'Search or run a command...',
+  'toolbar.split': 'Split',
+  'toolbar.settings': 'Settings',
   'toolbar.commandHistory': 'Command history',
   'toolbar.notifications': 'Notifications',
 

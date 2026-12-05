@@ -98,6 +98,14 @@ describe('the fixture sshd configuration', () => {
     assert.match(text, /^PubkeyAuthentication yes$/m)
   })
 
+  it('allows password authentication only when the caller asks for it', async () => {
+    // The password-auth fixture exists for one case: proving a refused credential is
+    // not retried. It must stay off unless that case opts in.
+    const optedIn = await config({ allowPassword: true })
+    assert.match(optedIn, /^PasswordAuthentication yes$/m)
+    assert.match(optedIn, /^KbdInteractiveAuthentication no$/m)
+  })
+
   it('leaves the port and host key as given', async () => {
     // A sanity check on the generator itself: the values the caller passes must be the
     // ones in the file, or every other assertion here is about the wrong server.

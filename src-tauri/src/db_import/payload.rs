@@ -14,6 +14,10 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::credential_ref::{
+    parse as parse_credential_ref, CredentialRefParse, CredentialResourceType,
+};
+
 use super::secrets::{row_id, scan, ImportSecretReport, ScannedHost, ScannedKey};
 
 /// Hard ceiling on the records one import may carry.
@@ -84,53 +88,26 @@ pub enum PayloadError {
 /// Validated here so the writer can bind it without trusting the shape. A
 /// reference is metadata — `{kinds, provider, version}` — never a value.
 pub fn parse_bound_ref(value: Option<&Value>) -> Option<String> {
+    parse_bound_ref_for(value, CredentialResourceType::Host)
+}
+
+/// Resource-aware variant used by the SSH key writer.
+pub fn parse_bound_ref_for(
+    value: Option<&Value>,
+    resource: CredentialResourceType,
+) -> Option<String> {
     let text = match value {
         Some(Value::String(text)) => text.clone(),
         Some(other @ Value::Object(_)) => other.to_string(),
         _ => return None,
     };
-    let parsed: Value = serde_json::from_str(&text).ok()?;
-    if parsed.get("provider").and_then(Value::as_str) != Some("vault") {
-        return None;
+    match parse_credential_ref(Some(&text), resource) {
+        CredentialRefParse::Valid(parsed) if parsed.provider == "vault" => {
+            Some(parsed.canonical_json())
+        }
+        _ => None,
     }
-    let kinds: Vec<&str> = parsed
-        .get("kinds")
-        .and_then(Value::as_array)?
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|kind| matches!(*kind, "password" | "privateKey" | "passphrase"))
-        .collect();
-    if kinds.is_empty() {
-        return None;
-    }
-    // Re-serialise from the validated parts: an unexpected extra property cannot
-    // ride along into the column.
-    let version = parsed.get("version").and_then(Value::as_u64);
-    // The frontend refuses a reference above its own ceiling with
-    // `unsupported-version`. Accepting one here would write a pointer into the
-    // column that the same application then cannot resolve, and the host would be
-    // unreadable until the user re-saved it. The ceiling is a wire-format boundary:
-    // both sides have to agree about what they accept.
-    if version.is_some_and(|version| version > MAX_SUPPORTED_VERSION) {
-        return None;
-    }
-    let canonical = match version {
-        Some(version) => serde_json::json!({
-            "kinds": kinds,
-            "provider": "vault",
-            "version": version,
-        }),
-        None => serde_json::json!({ "kinds": kinds, "provider": "vault" }),
-    };
-    Some(canonical.to_string())
 }
-
-/// The highest reference version this build can resolve.
-///
-/// Mirrors `MAX_SUPPORTED_VERSION` in
-/// `packages/frontend/src/service/credential-ref.ts`. A reference above it was
-/// written by a newer build and must not enter the column.
-pub const MAX_SUPPORTED_VERSION: u64 = 1_000_000_000;
 
 /// What to do with plaintext secrets found in an import file.
 ///
@@ -530,7 +507,10 @@ impl ImportPayload {
             // a row that describes one and names no binding would leave the vault
             // holding a key nothing points at.
             let declared = matches!(
-                crate::db_import::secrets::imported_credential_ref(row.credential_ref.as_ref()),
+                crate::db_import::secrets::imported_credential_ref_for(
+                    row.credential_ref.as_ref(),
+                    CredentialResourceType::SshKey,
+                ),
                 crate::db_import::secrets::ImportedCredentialRef::NeedsRebind { .. }
             );
             let bound = row
@@ -539,7 +519,10 @@ impl ImportPayload {
                 .filter(|value| !value.is_null());
             match (declared, bound) {
                 (true, None) => return Err(PayloadError::MissingBoundKeyReference { id }),
-                (_, Some(value)) if parse_bound_ref(Some(value)).is_none() => {
+                (_, Some(value))
+                    if parse_bound_ref_for(Some(value), CredentialResourceType::SshKey)
+                        .is_none() =>
+                {
                     return Err(PayloadError::MalformedBoundKeyReference { id })
                 }
                 _ => {}

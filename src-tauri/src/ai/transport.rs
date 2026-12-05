@@ -83,10 +83,12 @@ impl CancelFlag {
 
     pub fn cancel(&self) {
         self.flag.store(true, Ordering::SeqCst);
-        // `notify_waiters` rather than `notify_one`: a clone held by the read loop and
-        // one held by the UI must both wake, and this flag is never reused for another
-        // run.
-        self.notify.notify_waiters();
+        // `notify_one` stores a permit when no waiter has registered yet. That closes
+        // the race between `cancelled()`'s second flag check and the first poll of
+        // its `Notified`: `notify_waiters` would lose that cancel because the future
+        // had not registered, leaving the read blocked until the request timeout.
+        // There is one read loop per run; any other caller reads the atomic flag.
+        self.notify.notify_one();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -230,19 +232,33 @@ fn client(request_timeout: Duration) -> reqwest::Client {
         // should not consume the time the model was allowed to think.
         .timeout(request_timeout)
         .connect_timeout(request_timeout.min(Duration::from_secs(15)))
-        // Redirects are followed only upward to https: a 302 from an https endpoint
-        // to plain http would silently downgrade where the user's text goes.
+        // Redirects are followed only to the same HTTPS origin. Anything looser
+        // would let a server move the approved text, and possibly a 307/308 replay
+        // of its body, somewhere the user never saw.
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() > 3 {
                 attempt.error("too many redirects")
-            } else if attempt.url().scheme() == "https" {
-                attempt.follow()
-            } else {
+            } else if attempt.url().scheme() != "https" {
                 attempt.error("refusing a redirect away from https")
+            } else if let Some(previous) = attempt.previous().last() {
+                if same_origin(previous, attempt.url()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("refusing a cross-origin redirect")
+                }
+            } else {
+                attempt.follow()
             }
         }))
         .build()
         .unwrap_or_default()
+}
+
+/// Scheme, host and effective port all have to match.
+fn same_origin(previous: &reqwest::Url, next: &reqwest::Url) -> bool {
+    previous.scheme() == next.scheme()
+        && previous.host_str() == next.host_str()
+        && previous.port_or_known_default() == next.port_or_known_default()
 }
 
 /// Send one request and stream its answer as [`AiEvent`]s through `emit`.
@@ -518,6 +534,19 @@ mod tests {
         assert_eq!(parse_sse_line(": keep-alive"), SseLine::Ignore);
         assert_eq!(parse_sse_line(""), SseLine::Ignore);
         assert_eq!(parse_sse_line("event: ping"), SseLine::Ignore);
+    }
+
+    #[test]
+    fn same_origin_rejects_a_cross_host_redirect() {
+        let source = reqwest::Url::parse("https://api.example.com/v1").unwrap();
+        let same = reqwest::Url::parse("https://api.example.com/v2").unwrap();
+        let other_host = reqwest::Url::parse("https://evil.example.com/v2").unwrap();
+        let other_port = reqwest::Url::parse("https://api.example.com:8443/v2").unwrap();
+        let downgrade = reqwest::Url::parse("http://api.example.com/v2").unwrap();
+        assert!(same_origin(&source, &same));
+        assert!(!same_origin(&source, &other_host));
+        assert!(!same_origin(&source, &other_port));
+        assert!(!same_origin(&source, &downgrade));
     }
 
     #[test]

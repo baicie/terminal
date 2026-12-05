@@ -6,10 +6,16 @@ export default {
   'inspector.stale': 'Stale — refresh',
   'inspector.os': 'OS',
   'inspector.uptime': 'Uptime',
-  'inspector.load': 'Load',
+  'inspector.load': 'Load (1 / 5 / 15 min)',
   'inspector.cpu': 'CPU',
   'inspector.memory': 'Memory',
   'inspector.disk': 'Disk (/)',
   'inspector.memoryUsed': '{{percent}}% of memory in use',
   'inspector.source': 'Collected with',
+  'inspector.previousReading': 'Showing the last successful reading',
+  'inspector.missingReported': 'Not reported by this host',
+  'inspector.missingCpu': 'Not sampled; needs two CPU counters over a window',
+  'inspector.missingMacMemory': 'Not read on macOS without a verified parser',
+  'inspector.missingWindowsLoad':
+    'Windows does not report Unix load averages.',
 }

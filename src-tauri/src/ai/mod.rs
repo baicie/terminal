@@ -58,6 +58,8 @@ pub use profile::ProfilePublic;
 pub use prompt::AiAction;
 pub use transport::{AiEvent, CancelFlag};
 
+use crate::credential_migration::MigrationSecretProvider;
+use crate::credential_ref::CredentialResourceType;
 use crate::db_import::application_pool;
 use crate::vault::{vault_read_secret, VaultReadError};
 
@@ -170,9 +172,9 @@ impl AiFailureKind {
 
 /// What the frontend sends to start a run.
 ///
-/// Note what is **not** here: the endpoint, the model, the limits, the API key. Those
-/// are read from the stored profile, so the request cannot carry a value that differs
-/// from what the settings page last wrote.
+/// The request carries the approval's destination snapshot inside `context`, but no
+/// limits and no key. `ai_generate` re-reads the stored profile, refuses if the
+/// snapshot no longer matches it, and builds the network request only from the row.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateRequest {
@@ -182,14 +184,41 @@ pub struct GenerateRequest {
     pub context: ApprovedContext,
 }
 
+/// The approval payload version. A mismatch is refused, not migrated: an old
+/// approval was made against different text or destination rules.
+pub const APPROVAL_PROTOCOL_VERSION: u32 = 2;
+
+/// The destination the user saw when they pressed Approve.
+///
+/// This is a comparison snapshot, not an override. The request is still built from
+/// the profile re-read below; these values only prove the row still matches what the
+/// user approved.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovedDestination {
+    pub profile_id: String,
+    pub endpoint: String,
+    pub model_id: String,
+}
+
 /// The text the user approved, plus the digest they approved.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovedContext {
     pub text: String,
-    /// The digest the frontend computed over `text` when the user approved it.
+    /// True SHA-256 (lowercase hex) over the UTF-8 bytes of `text`.
     pub content_sha256: String,
     pub approved: bool,
+    /// The action shown when the user approved the text. Compared with the
+    /// request's action so an approval for "explain" cannot become "draft command".
+    #[serde(default)]
+    pub action: Option<prompt::AiAction>,
+    #[serde(default)]
+    pub approval_version: u32,
+    /// Optional only so an old/malformed payload reaches a refusal instead of
+    /// failing deserialization with an opaque Tauri error.
+    #[serde(default)]
+    pub destination: Option<ApprovedDestination>,
 }
 
 /// The outcome of `ai_generate` once the run has finished.
@@ -284,8 +313,44 @@ pub async fn ai_generate<R: Runtime>(
     on_event: Channel<AiEvent>,
 ) -> Result<GenerateOutcome, String> {
     // ---- the checks that need no I/O ----
+    if request.context.approval_version != APPROVAL_PROTOCOL_VERSION {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "This approval was made by an older version. Review the text and send it again.",
+            )),
+        });
+    }
     if !request.context.approved {
         return Ok(refused(AiFailureKind::ContextNotApproved));
+    }
+    if request.context.action != Some(request.action) {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "The action changed after you approved the text. Review it again.",
+            )),
+        });
+    }
+    let Some(destination) = request.context.destination.as_ref() else {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "The approved destination is missing. Review the destination and send again.",
+            )),
+        });
+    };
+    if destination.profile_id != request.profile_id {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "The model profile changed after you approved it. Review the destination and send again.",
+            )),
+        });
     }
     // Recompute the digest over the text that will actually be sent. Trusting the
     // digest the caller supplied would make this check decorative.
@@ -326,28 +391,35 @@ pub async fn ai_generate<R: Runtime>(
             return Ok(refused(AiFailureKind::ProfileUnusable));
         }
     }
+    // Compare the approval snapshot with the row that will actually be used. A
+    // profile edited in another window keeps its id, so matching only on that id
+    // would send the approved text somewhere the user never saw.
+    if !approval_destination_matches(
+        destination,
+        &profile.id,
+        &profile.endpoint,
+        &profile.model_id,
+    ) {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "The model profile changed after you approved it. Review the destination and send again.",
+            )),
+        });
+    }
     if let Some(problem) = profile.secret_problem() {
         log::warn!("ai profile has an unusable key reference: {problem}");
         return Ok(refused(AiFailureKind::KeyUnreadable));
     }
 
     // ---- the key, read here and never returned ----
-    let api_key = match profile.secret_key() {
-        None => None,
-        Some(key) => match vault_read_secret(&key) {
-            Ok(value) => Some(Zeroizing::new(value)),
-            Err(VaultReadError::NotFound) => {
-                // A reference that points at nothing is damage, not "no key": a
-                // local endpoint needs none, but a reference exists, so the user
-                // configured one and expects it to be used.
-                log::warn!("ai profile references a key the vault does not hold");
-                return Ok(refused(AiFailureKind::KeyUnreadable));
-            }
-            Err(error) => {
-                log::warn!("could not read the ai profile key: {}", error.kind());
-                return Ok(refused(AiFailureKind::KeyUnreadable));
-            }
-        },
+    let api_key = match read_profile_api_key(&app, &profile).await {
+        Ok(key) => key,
+        Err(reason) => {
+            log::warn!("could not read the ai profile key: {reason}");
+            return Ok(refused(AiFailureKind::KeyUnreadable));
+        }
     };
 
     let timeout = Duration::from_millis(
@@ -401,6 +473,116 @@ pub async fn ai_generate<R: Runtime>(
             failure: Some(failure),
         },
     })
+}
+
+/// Does the approval still name the row that will actually be used?
+///
+/// Endpoint comparison is normalized so a trailing slash is not treated as a new
+/// destination. Profile id and model are exact matches.
+fn approval_destination_matches(
+    destination: &ApprovedDestination,
+    profile_id: &str,
+    profile_endpoint: &str,
+    profile_model_id: &str,
+) -> bool {
+    if destination.profile_id != profile_id || destination.model_id != profile_model_id {
+        return false;
+    }
+    match (
+        endpoint::canonical_endpoint(&destination.endpoint),
+        endpoint::canonical_endpoint(profile_endpoint),
+    ) {
+        (Some(approved), Some(current)) => approved == current,
+        _ => false,
+    }
+}
+
+/// Read one profile's API key into a zeroizing buffer, without crossing IPC.
+async fn read_profile_api_key<R: Runtime>(
+    app: &AppHandle<R>,
+    profile: &profile::Profile,
+) -> Result<Option<Zeroizing<String>>, String> {
+    if let Some(key) = profile.secret_key() {
+        return match vault_read_secret(&key) {
+            Ok(value) => Ok(Some(Zeroizing::new(value))),
+            Err(VaultReadError::NotFound) => {
+                Err("the vault does not hold the referenced key".into())
+            }
+            Err(error) => Err(format!("the vault read failed: {}", error.kind())),
+        };
+    }
+    let Some((provider, version, ref_profile)) = profile.secret_system() else {
+        return Ok(None);
+    };
+    let local_profile = crate::credential_keychain::local_profile_id(app)?;
+    if let Some(bound) = ref_profile {
+        if bound != local_profile {
+            return Err("the key is bound to a different local profile".into());
+        }
+    }
+    let secret = read_system_secret(provider, &local_profile, &profile.id, version).await?;
+    Ok(secret)
+}
+
+#[cfg(target_os = "macos")]
+async fn read_system_secret(
+    provider: &str,
+    local_profile: &str,
+    resource_id: &str,
+    version: u64,
+) -> Result<Option<Zeroizing<String>>, String> {
+    if provider != "system-keychain" {
+        return Err(format!(
+            "provider {provider} is not available on this platform"
+        ));
+    }
+    let backend = crate::credential_keychain::MacOsKeychainProvider::new(
+        crate::credential_keychain::SYSTEM_KEYCHAIN_SERVICE,
+        local_profile,
+    )?;
+    backend
+        .read(
+            CredentialResourceType::Model,
+            resource_id,
+            version,
+            "password",
+        )
+        .await
+}
+
+#[cfg(windows)]
+async fn read_system_secret(
+    provider: &str,
+    local_profile: &str,
+    resource_id: &str,
+    version: u64,
+) -> Result<Option<Zeroizing<String>>, String> {
+    if provider != "windows-credential-manager" {
+        return Err(format!(
+            "provider {provider} is not available on this platform"
+        ));
+    }
+    let backend = crate::credential_windows::platform_provider(local_profile)?;
+    backend
+        .read(
+            CredentialResourceType::Model,
+            resource_id,
+            version,
+            "password",
+        )
+        .await
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+async fn read_system_secret(
+    provider: &str,
+    _local_profile: &str,
+    _resource_id: &str,
+    _version: u64,
+) -> Result<Option<Zeroizing<String>>, String> {
+    Err(format!(
+        "provider {provider} is not implemented in this build"
+    ))
 }
 
 fn refused(kind: AiFailureKind) -> GenerateOutcome {

@@ -114,6 +114,7 @@ test('fingerprints the acceptance runner closure and real-machine workflow', () 
     'scripts/input-probe-scenarios.mjs',
     'scripts/input-probe-source.mjs',
     'scripts/run-cold-start-stopwatch.mjs',
+    'scripts/run-cold-start-local-sample.mjs',
     'scripts/run-local-cold-start-stopwatch.mjs',
     'scripts/run-input-probe.mjs',
     'scripts/run-remote-cold-start-stopwatch.mjs',

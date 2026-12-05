@@ -317,6 +317,8 @@ export async function seedSftpHost({
   username,
   label,
   hostId = 'e2e-sftp-host',
+  /** Seed a password-auth row instead of a key row. */
+  password = null,
 }) {
   // `configDir` lets one sshd serve several per-spec profiles: each spec gets its own
   // throwaway home, so the row has to be written into each one. Without it the seeded
@@ -344,14 +346,15 @@ export async function seedSftpHost({
       identity_file_path TEXT, created_at INTEGER, updated_at INTEGER
     )`)
 
-    const privateKey = await readFile(privateKeyPath, 'utf8')
+    const usePassword = typeof password === 'string' && password.length > 0
+    const privateKey = usePassword ? null : await readFile(privateKeyPath, 'utf8')
     const now = Date.now()
     database
       .prepare(
         `INSERT OR REPLACE INTO hosts
-         (id, name, hostname, port, username, auth_type, private_key, is_favorite,
-          created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'key', ?, 1, ?, ?)`,
+         (id, name, hostname, port, username, auth_type, password, private_key,
+          is_favorite, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       )
       .run(
         hostId,
@@ -359,6 +362,8 @@ export async function seedSftpHost({
         '127.0.0.1',
         port,
         username,
+        usePassword ? 'password' : 'key',
+        password,
         privateKey,
         now,
         now,
@@ -384,6 +389,8 @@ export async function sshdConfig({
   chroot,
   sftpStart,
   platform = process.platform,
+  /** Allow password auth for this daemon only; off by default. */
+  allowPassword = false,
 }) {
   const text = [
     `Port ${port}`,
@@ -391,7 +398,7 @@ export async function sshdConfig({
     `HostKey ${paths.hostKey}`,
     `PidFile ${paths.pidFile}`,
     `AuthorizedKeysFile ${paths.authorizedKeys}`,
-    'PasswordAuthentication no',
+    `PasswordAuthentication ${allowPassword ? 'yes' : 'no'}`,
     'KbdInteractiveAuthentication no',
     'PubkeyAuthentication yes',
     'PermitRootLogin no',
@@ -517,6 +524,11 @@ export async function startSeededSshd({
   seedRow = true,
   /** Row id and name for a second host; the default keeps the original single row. */
   hostId = 'e2e-sftp-host',
+  /**
+   * Password for a password-auth row, and therefore for this daemon's own
+   * `PasswordAuthentication`. Absent keeps the key-only fixture.
+   */
+  password = null,
 } = {}) {
   /*
    * First, clear anything a previous run left behind. This runs before the tool
@@ -589,7 +601,13 @@ export async function startSeededSshd({
   const username = os.userInfo().username
   await writeFile(
     paths.config,
-    await sshdConfig({ port, paths, username, sftpStart: remoteRoot }),
+    await sshdConfig({
+      port,
+      paths,
+      username,
+      sftpStart: remoteRoot,
+      allowPassword: typeof password === 'string' && password.length > 0,
+    }),
     { mode: 0o600 },
   )
 
@@ -756,6 +774,7 @@ export async function startSeededSshd({
         username,
         label,
         hostId,
+        password,
       })
     : null
   // The app refuses an unknown host key, which is correct; the fixture's job is to make

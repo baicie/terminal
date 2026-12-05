@@ -1,3 +1,5 @@
+import { hasSecretQuery } from './endpoint-policy'
+
 /**
  * AI model profiles: the non-secret half of an assistant configuration.
  *
@@ -87,7 +89,12 @@ export type EndpointVerdict =
 /** Accepts loopback by name and by address, including the IPv6 form. */
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase()
-  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') {
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '[::1]' ||
+    host === '::1'
+  ) {
     return true
   }
   // 127.0.0.0/8 — the whole range is loopback, not just .1
@@ -118,6 +125,12 @@ export function checkEndpoint(endpoint: string): EndpointVerdict {
     url = new URL(endpoint)
   } catch {
     return { ok: false, reason: 'not-a-url' }
+  }
+  if (url.username !== '' || url.password !== '') {
+    return { ok: false, reason: 'unsupported-scheme' }
+  }
+  if (url.hash !== '' || hasSecretQuery(url)) {
+    return { ok: false, reason: 'unsupported-scheme' }
   }
   if (url.protocol === 'https:') return { ok: true }
   if (url.protocol !== 'http:') {
@@ -156,7 +169,12 @@ export type ProfileProblem =
 export function validateProfile(
   profile: Pick<
     ModelProfilePublic,
-    'name' | 'endpoint' | 'modelId' | 'maxOutputTokens' | 'timeoutMs' | 'temperature'
+    | 'name'
+    | 'endpoint'
+    | 'modelId'
+    | 'maxOutputTokens'
+    | 'timeoutMs'
+    | 'temperature'
   >,
 ): ProfileProblem | null {
   const name = profile.name.trim()
@@ -164,7 +182,10 @@ export function validateProfile(
     return { field: 'name', reason: 'A profile needs a name.' }
   }
   if (name.length > PROFILE_LIMITS.nameLength.max) {
-    return { field: 'name', reason: `A name is at most ${PROFILE_LIMITS.nameLength.max} characters.` }
+    return {
+      field: 'name',
+      reason: `A name is at most ${PROFILE_LIMITS.nameLength.max} characters.`,
+    }
   }
 
   const modelId = profile.modelId.trim()
@@ -172,7 +193,10 @@ export function validateProfile(
     return { field: 'modelId', reason: 'A profile needs a model id.' }
   }
   if (modelId.length > PROFILE_LIMITS.modelIdLength.max) {
-    return { field: 'modelId', reason: `A model id is at most ${PROFILE_LIMITS.modelIdLength.max} characters.` }
+    return {
+      field: 'modelId',
+      reason: `A model id is at most ${PROFILE_LIMITS.modelIdLength.max} characters.`,
+    }
   }
 
   const endpoint = checkEndpoint(profile.endpoint)
@@ -225,7 +249,10 @@ export function validateProfile(
 }
 
 /** The provider resource namespace for a profile's key. */
-export function modelSecretResource(profileId: string): { type: 'model'; id: string } {
+export function modelSecretResource(profileId: string): {
+  type: 'model'
+  id: string
+} {
   return { type: 'model', id: profileId }
 }
 

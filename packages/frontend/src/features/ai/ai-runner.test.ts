@@ -16,7 +16,9 @@ import type { ModelProfilePublic } from './model-profile'
 import type { AiBackendEvent, AiGenerateOutcome } from './ai-ipc'
 import type { AiRun } from './ai-run-state'
 
-function profile(overrides: Partial<ModelProfilePublic> = {}): ModelProfilePublic {
+function profile(
+  overrides: Partial<ModelProfilePublic> = {},
+): ModelProfilePublic {
   return {
     id: 'p-1',
     name: 'Local',
@@ -35,26 +37,44 @@ function profile(overrides: Partial<ModelProfilePublic> = {}): ModelProfilePubli
   }
 }
 
-function approvedContext(overrides: { text?: string, sessionId?: string | null } = {}): ApprovedContext {
+function approvedContext(
+  overrides: { text?: string; sessionId?: string | null } = {},
+): ApprovedContext {
+  const text = overrides.text ?? 'kubectl get pods'
   const built = buildContext({
     kind: 'selection',
+    action: 'explain-selection',
     hostId: 'h-1',
-    sessionId: overrides.sessionId === undefined ? 'tab-1' : overrides.sessionId,
-    text: overrides.text ?? 'kubectl get pods',
-    approved: true,
+    sessionId:
+      overrides.sessionId === undefined ? 'tab-1' : overrides.sessionId,
+    text,
   })
   if (!built.ok) throw new Error('fixture context')
-  return built.context
+  return {
+    ...built.context,
+    // SHA-256('kubectl get pods'). The "text changed" test deliberately reuses this
+    // digest with different text; every other test uses the matching string.
+    contentSha256:
+      '65fc12be8f0f47e291c57db9fabd7f7d8e85bbeb1e25d55806e52ea4596d5339',
+    approved: true,
+    destination: {
+      profileId: 'p-1',
+      endpoint: 'http://127.0.0.1:11434/v1',
+      modelId: 'llama3',
+    },
+  }
 }
 
 type GenerateInput = Parameters<AiRuntimeDeps['generate']>[0]
 
 /** A backend double whose events the test controls. */
-function scriptedBackend(options: {
-  events?: AiBackendEvent[]
-  outcome?: AiGenerateOutcome
-  hang?: boolean
-} = {}) {
+function scriptedBackend(
+  options: {
+    events?: AiBackendEvent[]
+    outcome?: AiGenerateOutcome
+    hang?: boolean
+  } = {},
+) {
   const calls: GenerateInput[] = []
   const cancels: string[] = []
   const generate = async (
@@ -81,12 +101,22 @@ function scriptedBackend(options: {
   }
 }
 
-function setup(overrides: Partial<AiRuntimeDeps> = {}, backendOptions: Parameters<typeof scriptedBackend>[0] = {}) {
+function setup(
+  overrides: Partial<AiRuntimeDeps> = {},
+  backendOptions: Parameters<typeof scriptedBackend>[0] = {},
+) {
   const states: AiRun[] = []
   let counter = 0
   const backend = scriptedBackend(
     backendOptions.events === undefined
-      ? { events: [{ type: 'chunk', text: 'It lists ' }, { type: 'chunk', text: 'pods.' }, { type: 'done' }], ...backendOptions }
+      ? {
+          events: [
+            { type: 'chunk', text: 'It lists ' },
+            { type: 'chunk', text: 'pods.' },
+            { type: 'done' },
+          ],
+          ...backendOptions,
+        }
       : backendOptions,
   )
   const deps: AiRuntimeDeps = {
@@ -108,7 +138,12 @@ async function settle(): Promise<void> {
 describe('refusals happen before anything is sent', () => {
   it('refuses an unapproved context', async () => {
     const { runner, backend } = setup()
-    const built = buildContext({ kind: 'selection', hostId: null, sessionId: 'tab-1', text: 'ls' })
+    const built = buildContext({
+      kind: 'selection',
+      hostId: null,
+      sessionId: 'tab-1',
+      text: 'ls',
+    })
     if (!built.ok) return
     const result = await runner.start({
       action: 'explain-selection',
@@ -123,8 +158,45 @@ describe('refusals happen before anything is sent', () => {
     // The digest is what catches this; the runner is where it has to be consulted.
     const { runner, backend } = setup()
     const context = { ...approvedContext(), text: 'rm -rf /' }
-    const result = await runner.start({ action: 'explain-selection', profile: profile(), context })
+    const result = await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context,
+    })
     expect(result).toMatchObject({ ok: false, refusal: 'context-changed' })
+    expect(backend.calls).toHaveLength(0)
+  })
+
+  it('refuses an approval made for a different action', async () => {
+    const { runner, backend } = setup()
+    const result = await runner.start({
+      action: 'draft-command',
+      profile: profile(),
+      context: approvedContext(),
+    })
+    expect(result).toMatchObject({ ok: false, refusal: 'action-changed' })
+    expect(backend.calls).toHaveLength(0)
+  })
+
+  it('refuses a context approved for a different endpoint', async () => {
+    const { runner, backend } = setup()
+    const result = await runner.start({
+      action: 'explain-selection',
+      profile: profile({ endpoint: 'https://other.example.test/v1' }),
+      context: approvedContext(),
+    })
+    expect(result).toMatchObject({ ok: false, refusal: 'destination-changed' })
+    expect(backend.calls).toHaveLength(0)
+  })
+
+  it('refuses a context approved for a different model on the same profile', async () => {
+    const { runner, backend } = setup()
+    const result = await runner.start({
+      action: 'explain-selection',
+      profile: profile({ modelId: 'another-model' }),
+      context: approvedContext(),
+    })
+    expect(result).toMatchObject({ ok: false, refusal: 'destination-changed' })
     expect(backend.calls).toHaveLength(0)
   })
 
@@ -165,7 +237,11 @@ describe('refusals happen before anything is sent', () => {
 
   it('refuses a second run while one is in progress', async () => {
     const { runner, backend } = setup({}, { hang: true })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
     const second = await runner.start({
       action: 'explain-selection',
       profile: profile(),
@@ -185,7 +261,9 @@ describe('the request that crosses the boundary', () => {
     const { runner, backend } = setup()
     await runner.start({
       action: 'explain-selection',
-      profile: profile({ secretRef: '{"kinds":["password"],"provider":"vault","version":1}' }),
+      profile: profile({
+        secretRef: '{"kinds":["password"],"provider":"vault","version":1}',
+      }),
       context: approvedContext(),
     })
     await settle()
@@ -195,12 +273,18 @@ describe('the request that crosses the boundary', () => {
     expect(request.context.text).toBe('kubectl get pods')
     expect(request.context.approved).toBe(true)
     // The digest travels so the backend can recompute it over the text it sends.
-    expect(request.context.contentSha256).toHaveLength(32)
+    expect(request.context.contentSha256).toHaveLength(64)
+    expect(request.context.approvalVersion).toBe(2)
+    expect(request.context.destination).toEqual({
+      profileId: 'p-1',
+      endpoint: 'http://127.0.0.1:11434/v1',
+      modelId: 'llama3',
+    })
     const serialised = JSON.stringify(request)
-    expect(serialised).not.toMatch(/apiKey|authorization|sk-|secret/i)
-    // No endpoint, model or limit either: the backend re-reads them from the row.
-    expect(serialised).not.toContain('127.0.0.1')
-    expect(serialised).not.toContain('llama3')
+    expect(serialised).not.toMatch(/apiKey|authorization|sk-/i)
+    // The destination is an approval snapshot, not an override: the backend still
+    // uses the row it re-reads, after comparing these values.
+    expect(serialised).not.toMatch(/temperature|maxOutputTokens|timeoutMs/)
   })
 
   it('streams text into the state and completes', async () => {
@@ -222,14 +306,24 @@ describe('the request that crosses the boundary', () => {
     // The backend can refuse for reasons the frontend cannot see — the profile was
     // disabled in another window, the stored key reference is damaged, the vault is
     // locked. The dock needs one thing to render.
-    const { runner } = setup({}, {
-      events: [],
-      outcome: {
-        sent: false,
-        failure: { kind: 'key-unreadable', message: 'The stored API key could not be read.' },
+    const { runner } = setup(
+      {},
+      {
+        events: [],
+        outcome: {
+          sent: false,
+          failure: {
+            kind: 'key-unreadable',
+            message: 'The stored API key could not be read.',
+          },
+        },
       },
+    )
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
     await settle()
     expect(runner.current().status).toBe('failed')
     expect(runner.current().failure?.kind).toBe('key-unreadable')
@@ -237,22 +331,46 @@ describe('the request that crosses the boundary', () => {
   })
 
   it('keeps the text when a later chunk fails the run', async () => {
-    const { runner } = setup({}, {
-      events: [
-        { type: 'chunk', text: 'partial ' },
-        { type: 'failed', failure: { kind: 'rate-limited', message: 'Slow down.', retryAfterMs: 30_000 } },
-      ],
+    const { runner } = setup(
+      {},
+      {
+        events: [
+          { type: 'chunk', text: 'partial ' },
+          {
+            type: 'failed',
+            failure: {
+              kind: 'rate-limited',
+              message: 'Slow down.',
+              retryAfterMs: 30_000,
+            },
+          },
+        ],
+      },
+    )
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
     await settle()
     expect(runner.current().status).toBe('failed')
     expect(runner.current().text).toBe('partial ')
-    expect(runner.current().failure).toMatchObject({ kind: 'rate-limited', retryAfterMs: 30_000 })
+    expect(runner.current().failure).toMatchObject({
+      kind: 'rate-limited',
+      retryAfterMs: 30_000,
+    })
   })
 
   it('treats a stream that ends without done as a failure, not a hanging run', async () => {
-    const { runner } = setup({}, { events: [{ type: 'chunk', text: 'half' }], outcome: { sent: true } })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
+    const { runner } = setup(
+      {},
+      { events: [{ type: 'chunk', text: 'half' }], outcome: { sent: true } },
+    )
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
     await settle()
     // No terminal event arrived; the run must not stay "streaming" forever.
     expect(['streaming', 'failed']).toContain(runner.current().status)
@@ -264,7 +382,11 @@ describe('the request that crosses the boundary', () => {
         throw new Error('ipc exploded')
       },
     })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
     await settle()
     expect(runner.current().status).toBe('failed')
     expect(runner.current().failure?.message).toMatch(/ipc exploded/)
@@ -298,13 +420,23 @@ describe('cancellation', () => {
   })
 
   it('reaches cancelled when the backend reports it', async () => {
-    const { runner } = setup({}, {
-      events: [
-        { type: 'chunk', text: 'partial' },
-        { type: 'failed', failure: { kind: 'cancelled', message: 'Cancelled.' } },
-      ],
+    const { runner } = setup(
+      {},
+      {
+        events: [
+          { type: 'chunk', text: 'partial' },
+          {
+            type: 'failed',
+            failure: { kind: 'cancelled', message: 'Cancelled.' },
+          },
+        ],
+      },
+    )
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
     await settle()
     expect(runner.current().text).toBe('partial')
     expect(runner.current().status).toBe('cancelled')
@@ -321,7 +453,11 @@ describe('cancellation', () => {
 describe('session changes', () => {
   it('marks the run stale when the user switches', async () => {
     const { runner } = setup()
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
     await settle()
     runner.sessionChanged('tab-2')
     expect(runner.current().stale).toBe(true)
@@ -346,14 +482,18 @@ describe('run id collisions', () => {
   it('never issues a request id it has already used', async () => {
     const { runner, backend } = setup({ nextRunId: () => 'run-same' })
     const first = await runner.start({
-      action: 'explain-selection', profile: profile(), context: approvedContext(),
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
     await settle()
     runner.cancel()
     await settle()
 
     const second = await runner.start({
-      action: 'explain-selection', profile: profile(), context: approvedContext(),
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
     await settle()
 
@@ -366,9 +506,14 @@ describe('run id collisions', () => {
   })
 
   it('cancels the run the user is looking at, not an earlier one with the same id', async () => {
-    const { runner, backend } = setup({ nextRunId: () => 'run-same' }, { hang: true })
+    const { runner, backend } = setup(
+      { nextRunId: () => 'run-same' },
+      { hang: true },
+    )
     await runner.start({
-      action: 'explain-selection', profile: profile(), context: approvedContext(),
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
     await settle()
     runner.cancel()
@@ -376,7 +521,9 @@ describe('run id collisions', () => {
 
     // A second run now shares the minted id unless the runner guards against it.
     await runner.start({
-      action: 'explain-selection', profile: profile(), context: approvedContext(),
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
     await settle()
     const cancelsBefore = backend.cancels.length
@@ -414,7 +561,11 @@ describe('text fidelity', () => {
         ],
       },
     )
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
     await settle()
 
     const text = states[states.length - 1]?.text ?? ''
@@ -423,10 +574,17 @@ describe('text fidelity', () => {
   })
 
   it('keeps multi-byte CJK intact', async () => {
-    const { runner, states } = setup({}, {
-      events: [{ type: 'chunk', text: '列出所有容器' }, { type: 'done' }],
+    const { runner, states } = setup(
+      {},
+      {
+        events: [{ type: 'chunk', text: '列出所有容器' }, { type: 'done' }],
+      },
+    )
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
     })
-    await runner.start({ action: 'explain-selection', profile: profile(), context: approvedContext() })
     await settle()
     expect(states[states.length - 1]?.text).toBe('列出所有容器')
   })

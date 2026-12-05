@@ -35,7 +35,7 @@ export function getRouteElement(path: string) {
     case '/sftp':
       return lazyRoute(() => import('@/view/sftp/sftp-container'))
     case '/settings':
-      return lazyRoute(() => import('@/view/settings'))
+      return lazyRoute(() => import('@/view/settings/settings-route'))
     default:
       return lazyRoute(() => import('@/view/hosts'))
   }

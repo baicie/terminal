@@ -14,6 +14,19 @@
  */
 
 import type { CredentialKind, CredentialRef } from './credential-boundary'
+import {
+  isImplementedProvider,
+  isKnownProvider,
+} from './credential-provider-ids'
+
+/** The row types that can own a credential. */
+export type CredentialResourceType = 'host' | 'ssh-key' | 'model'
+
+/** Format of the historical Vault rows: no `formatVersion` field. */
+export const LEGACY_REF_FORMAT_VERSION = 1
+
+/** Highest reference format this build understands. */
+export const CURRENT_REF_FORMAT_VERSION = 2
 
 /**
  * Why a stored reference could not be used.
@@ -24,14 +37,29 @@ import type { CredentialKind, CredentialRef } from './credential-boundary'
  * problem. See `docs/phase10/10-credential-boundary-adr.md` §4.
  */
 export type CredentialRefProblem =
-  /** A provider this build does not have. Not a credential, not "nothing". */
+  /** An id no build has ever written. */
   | { kind: 'unknown-provider', provider: string }
+  /**
+   * A provider id this product knows, but this build did not compile in.
+   *
+   * Distinct from `unknown-provider`: the id is real, so the recovery is "use the
+   * build that supports it / re-bind", not "this data is garbage".
+   */
+  | { kind: 'provider-unavailable', provider: string }
+  /** A reference format written by a newer build. */
+  | { kind: 'unsupported-format', formatVersion: number }
   /** A version this build does not understand (written by a newer build). */
   | { kind: 'unsupported-version', version: number }
   /** Valid JSON, but not a credential reference. */
   | { kind: 'malformed', detail: string }
   /** The kinds list is empty although a reference exists. */
   | { kind: 'empty-kinds' }
+  /** A kind the owning row type cannot store. */
+  | {
+      kind: 'kind-not-allowed'
+      credentialKind: string
+      resourceType: CredentialResourceType
+    }
 
 export type CredentialRefParse =
   | { ok: true; ref: CredentialRef | null, problem: null }
@@ -60,8 +88,33 @@ export type CredentialRefParse =
  */
 export const MAX_SUPPORTED_VERSION = 1_000_000_000
 
-export function parseCredentialRef(raw: unknown): CredentialRefParse {
-  if (raw === null || raw === undefined || raw === '') {
+const ALLOWED_KINDS: Record<
+  CredentialResourceType,
+  readonly CredentialKind[]
+> = {
+  host: ['password', 'privateKey', 'passphrase'],
+  'ssh-key': ['privateKey', 'passphrase'],
+  // An API key is stored under the existing `password` kind; the model profile's
+  // separate parser has always required it.
+  model: ['password'],
+}
+
+const CREDENTIAL_KINDS: readonly CredentialKind[] = [
+  'password',
+  'privateKey',
+  'passphrase',
+]
+
+export function parseCredentialRef(
+  raw: unknown,
+  resourceType?: CredentialResourceType,
+): CredentialRefParse {
+  if (
+    raw === null ||
+    raw === undefined ||
+    raw === '' ||
+    (typeof raw === 'string' && raw.trim() === '')
+  ) {
     return { ok: true, ref: null, problem: null }
   }
   let parsed: unknown
@@ -86,9 +139,35 @@ export function parseCredentialRef(raw: unknown): CredentialRefParse {
     }
   }
   const record = parsed as {
+    formatVersion?: unknown
     kinds?: unknown
     provider?: unknown
     version?: unknown
+  }
+  const formatVersion =
+    record.formatVersion === undefined || record.formatVersion === null
+      ? LEGACY_REF_FORMAT_VERSION
+      : record.formatVersion
+  if (
+    typeof formatVersion !== 'number' ||
+    !Number.isSafeInteger(formatVersion) ||
+    formatVersion < 1
+  ) {
+    return {
+      ok: false,
+      ref: null,
+      problem: {
+        kind: 'malformed',
+        detail: 'the stored reference has an invalid formatVersion',
+      },
+    }
+  }
+  if (formatVersion > CURRENT_REF_FORMAT_VERSION) {
+    return {
+      ok: false,
+      ref: null,
+      problem: { kind: 'unsupported-format', formatVersion },
+    }
   }
   if (typeof record.provider !== 'string' || record.provider === '') {
     return {
@@ -97,13 +176,29 @@ export function parseCredentialRef(raw: unknown): CredentialRefParse {
       problem: { kind: 'malformed', detail: 'the stored reference names no provider' },
     }
   }
-  if (record.provider !== 'vault') {
-    // Not an error in the data: this build simply has no such backend. It is still
-    // a credential the user stored, so it must not read as "nothing stored".
+  if (!isKnownProvider(record.provider)) {
     return {
       ok: false,
       ref: null,
       problem: { kind: 'unknown-provider', provider: record.provider },
+    }
+  }
+  if (!isImplementedProvider(record.provider)) {
+    // The id is real; this build simply did not compile that adapter. It is still a
+    // credential the user stored, so it must not read as "nothing stored".
+    return {
+      ok: false,
+      ref: null,
+      problem: { kind: 'provider-unavailable', provider: record.provider },
+    }
+  }
+  // This build only implements format 1 Vault rows. A format 2 Vault row would
+  // name different key layout, so guessing would read the wrong entry.
+  if (formatVersion !== LEGACY_REF_FORMAT_VERSION) {
+    return {
+      ok: false,
+      ref: null,
+      problem: { kind: 'unsupported-format', formatVersion },
     }
   }
   if (!Array.isArray(record.kinds)) {
@@ -113,17 +208,39 @@ export function parseCredentialRef(raw: unknown): CredentialRefParse {
       problem: { kind: 'malformed', detail: 'the stored reference has no kinds list' },
     }
   }
-  const kinds = record.kinds.filter(
-    (kind): kind is CredentialKind =>
-      kind === 'password' || kind === 'privateKey' || kind === 'passphrase',
-  )
-  if (kinds.length !== record.kinds.length) {
-    return {
-      ok: false,
-      ref: null,
-      problem: { kind: 'malformed', detail: 'the stored reference names an unknown kind' },
+  const parsedKinds: CredentialKind[] = []
+  for (const kind of record.kinds) {
+    if (
+      typeof kind !== 'string' ||
+      !CREDENTIAL_KINDS.includes(kind as CredentialKind)
+    ) {
+      return {
+        ok: false,
+        ref: null,
+        problem: {
+          kind: 'malformed',
+          detail: 'the stored reference names an unknown kind',
+        },
+      }
     }
+    const credentialKind = kind as CredentialKind
+    if (
+      resourceType !== undefined &&
+      !ALLOWED_KINDS[resourceType].includes(credentialKind)
+    ) {
+      return {
+        ok: false,
+        ref: null,
+        problem: {
+          kind: 'kind-not-allowed',
+          credentialKind,
+          resourceType,
+        },
+      }
+    }
+    if (!parsedKinds.includes(credentialKind)) parsedKinds.push(credentialKind)
   }
+  const kinds = parsedKinds
   if (kinds.length === 0) {
     // An empty reference is a contradictory record: it claims a stored credential
     // and names none. Treating it as "nothing" would hide a write bug.

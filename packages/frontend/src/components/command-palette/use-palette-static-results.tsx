@@ -5,6 +5,7 @@ import {
   FolderClosed,
   Search,
   Server,
+  Settings,
   Square,
   Zap,
 } from 'lucide-react'
@@ -17,6 +18,7 @@ import { useWorkspaceStore } from '@/store/workspace'
 import { formatTimeAgo } from './command-palette-utils'
 import { usePaletteQuickActions } from './palette-quick-actions'
 import type { PaletteTabItem } from './command-palette-types'
+import { SETTINGS_TARGETS } from '@/features/settings/settings-catalog'
 
 function getTabTypeLabel(type: string, t: TFunction): string {
   switch (type) {
@@ -80,6 +82,11 @@ export function usePaletteStaticResults() {
         label: t('cmdPalette.actions'),
         icon: <Zap className="size-3" />,
       },
+      {
+        key: 'settings',
+        label: t('cmdPalette.settings'),
+        icon: <Settings className="size-3" />,
+      },
     ],
     [t],
   )
@@ -126,5 +133,25 @@ export function usePaletteStaticResults() {
     [workspaces, t],
   )
   const quickActions = usePaletteQuickActions(t)
-  return { allTabs, openTabs, closedTabs, workspaceResults, quickActions }
+  const settingsResults = useMemo(
+    () =>
+      SETTINGS_TARGETS.map(target => ({
+        id: `settings-${target.id}`,
+        type: 'settings' as const,
+        title: t(target.titleKey),
+        description: t(target.sectionKey),
+        icon: <Settings className="size-4" />,
+        data: target,
+        score: 0,
+      })),
+    [t],
+  )
+  return {
+    allTabs,
+    openTabs,
+    closedTabs,
+    workspaceResults,
+    quickActions,
+    settingsResults,
+  }
 }

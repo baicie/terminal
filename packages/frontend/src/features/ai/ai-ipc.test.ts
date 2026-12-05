@@ -24,10 +24,22 @@ vi.mock('@tauri-apps/api/core', () => ({
   Channel: FakeChannel,
 }))
 
-const { cancelRun, contextForIpc, generate, isAvailable, listProfiles } = await import('./ai-ipc')
+const { cancelRun, contextForIpc, generate, isAvailable, listProfiles } =
+  await import('./ai-ipc')
 
 function context(text = 'kubectl get pods') {
-  return { text, contentSha256: 'abc123', approved: true as const }
+  return {
+    text,
+    contentSha256: 'a'.repeat(64),
+    approved: true as const,
+    approvalVersion: 2,
+    action: 'explain-selection' as const,
+    destination: {
+      profileId: 'p-1',
+      endpoint: 'http://127.0.0.1:11434/v1',
+      modelId: 'llama3',
+    },
+  }
 }
 
 beforeEach(() => {
@@ -38,7 +50,12 @@ beforeEach(() => {
 describe('profiles', () => {
   it('asks the backend for the public list', async () => {
     mocks.invoke.mockResolvedValue([
-      { id: 'p-1', provider: 'local', endpoint: 'http://127.0.0.1:11434/v1', hasKey: false },
+      {
+        id: 'p-1',
+        provider: 'local',
+        endpoint: 'http://127.0.0.1:11434/v1',
+        hasKey: false,
+      },
     ])
     const profiles = await listProfiles()
     expect(mocks.invoke).toHaveBeenCalledWith('ai_profiles_list')
@@ -46,7 +63,9 @@ describe('profiles', () => {
   })
 
   it('reports an empty list — not an error — in a build without AI', async () => {
-    mocks.invoke.mockRejectedValue(new Error('command ai_profiles_list not found'))
+    mocks.invoke.mockRejectedValue(
+      new Error('command ai_profiles_list not found'),
+    )
     expect(await listProfiles()).toEqual([])
   })
 
@@ -82,7 +101,7 @@ describe('generate', () => {
       requestId: 'run-1',
       profileId: 'p-1',
       action: 'explain-selection',
-      context: { text: 'kubectl get pods', contentSha256: 'abc123', approved: true },
+      context: context(),
     })
     // The channel is the only event path, and it is the one the caller handed us.
     expect(args.onEvent).toBe(FakeChannel.instances[0])
@@ -96,7 +115,12 @@ describe('generate', () => {
       failure: { kind: 'context-changed', message: 'The text changed.' },
     })
     const outcome = await generate(
-      { requestId: 'r', profileId: 'p', action: 'explain-summary' as never, context: context() },
+      {
+        requestId: 'r',
+        profileId: 'p',
+        action: 'explain-summary' as never,
+        context: context(),
+      },
       () => undefined,
     )
     expect(outcome.sent).toBe(false)
@@ -106,7 +130,12 @@ describe('generate', () => {
   it('turns an unknown command into a structured "feature disabled" outcome', async () => {
     mocks.invoke.mockRejectedValue(new Error('command ai_generate not found'))
     const outcome = await generate(
-      { requestId: 'r', profileId: 'p', action: 'explain-selection', context: context() },
+      {
+        requestId: 'r',
+        profileId: 'p',
+        action: 'explain-selection',
+        context: context(),
+      },
       () => undefined,
     )
     expect(outcome.sent).toBe(false)
@@ -118,7 +147,12 @@ describe('generate', () => {
     mocks.invoke.mockRejectedValue(new Error('window closed'))
     await expect(
       generate(
-        { requestId: 'r', profileId: 'p', action: 'explain-selection', context: context() },
+        {
+          requestId: 'r',
+          profileId: 'p',
+          action: 'explain-selection',
+          context: context(),
+        },
         () => undefined,
       ),
     ).rejects.toThrow(/window closed/)
@@ -129,7 +163,9 @@ describe('cancel', () => {
   it('cancels by request id', async () => {
     mocks.invoke.mockResolvedValue(true)
     expect(await cancelRun('run-1')).toBe(true)
-    expect(mocks.invoke).toHaveBeenCalledWith('ai_cancel', { requestId: 'run-1' })
+    expect(mocks.invoke).toHaveBeenCalledWith('ai_cancel', {
+      requestId: 'run-1',
+    })
   })
 
   it('is a no-op in a build without AI', async () => {
@@ -146,7 +182,14 @@ describe('the context crossing the boundary', () => {
       hostId: 'h-1',
       sessionId: 'tab-1',
       bytes: 16,
-      contentSha256: 'digest',
+      contentSha256: 'a'.repeat(64),
+      approvalVersion: 2,
+      action: 'explain-selection',
+      destination: {
+        profileId: 'p-1',
+        endpoint: 'http://127.0.0.1:11434/v1',
+        modelId: 'llama3',
+      },
       preview: 'kubectl get pods',
       text: 'kubectl get pods',
       approved: true,
@@ -154,9 +197,23 @@ describe('the context crossing the boundary', () => {
     })
     expect(payload).toEqual({
       text: 'kubectl get pods',
-      contentSha256: 'digest',
+      contentSha256: 'a'.repeat(64),
       approved: true,
+      approvalVersion: 2,
+      action: 'explain-selection',
+      destination: {
+        profileId: 'p-1',
+        endpoint: 'http://127.0.0.1:11434/v1',
+        modelId: 'llama3',
+      },
     })
-    expect(Object.keys(payload).sort()).toEqual(['approved', 'contentSha256', 'text'])
+    expect(Object.keys(payload).sort()).toEqual([
+      'action',
+      'approvalVersion',
+      'approved',
+      'contentSha256',
+      'destination',
+      'text',
+    ])
   })
 })

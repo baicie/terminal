@@ -1,32 +1,32 @@
 /**
- * The AI dock's body.
+ * The AI dock's body: profile/action, the approved text, and the result.
  *
- * A presentational shell over `AiRunner`: the runner owns the checks and the state,
- * this renders them. Same split as the Snippet Dock — an extension or feature that
- * owned a React component would have render access, and the runner's guarantees would
- * then depend on what the component chose to call.
- *
- * ## What the UI must show, and why each is not optional
- *
- * - **Which profile, which endpoint, which action.** The design requires the user to
- *   see where their text is going; a dock that says "AI" and sends to whatever is
- *   selected is the failure mode the endpoint rules exist to prevent.
- * - **The context preview, before sending.** The user approves text, not a request.
- * - **`N/A`-style honesty for an empty answer.** An empty completion is shown as
- *   empty, never as a spinner that resolves to nothing.
- * - **Draft risk.** A `draft-command` result carries its risk flags visibly.
+ * `AiRunner` owns every check and every state transition; this component only renders
+ * them. The destination is always visible, the preview is never implied by selection,
+ * an empty answer is shown as empty, and a generated command carries its risk flags.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import type { AiAction, AiRun } from '@/features/ai/ai-run-state'
-import { buildContext, type ApprovedContext, type ContextKind } from '@/features/ai/context-review'
-import { profileProblem, type ModelProfilePublic } from '@/features/ai/model-profile'
-import type { AiRunner, StartResult } from '@/features/ai/ai-runner'
+import { toast } from '@/components/ui/sonner'
+import {
+  isRunning,
+  type AiAction,
+  type AiRun,
+} from '@/features/ai/ai-run-state'
+import {
+  profileProblem,
+  type ModelProfilePublic,
+} from '@/features/ai/model-profile'
+import type { AiRunner } from '@/features/ai/ai-runner'
+import { useAiDockReview } from '@/features/ai/use-ai-dock-review'
 import { AiDockResult } from './ai-dock-result'
 import { AiDockConfig } from './ai-dock-config'
+import { AiDockContextEditor } from './ai-dock-context-editor'
+import { AiSaveSnippetDialog } from './ai-save-snippet-dialog'
+import { AiDockHeader, AiDockNotice } from './ai-dock-chrome'
+import { AiDockFeatureOff } from './ai-dock-feature-off'
 
 interface AiDockProps {
   runner: AiRunner
@@ -41,14 +41,8 @@ interface AiDockProps {
   onClose: () => void
   /** Called when the user asks to save a draft as a snippet. */
   onSaveSnippet?: (text: string) => void
-}
-
-/** Which context kind each action consumes. */
-const ACTION_CONTEXT: Record<AiAction, ContextKind> = {
-  'explain-selection': 'selection',
-  'explain-error': 'error',
-  'summarize-output': 'output',
-  'draft-command': 'selection',
+  /** `false` when this build was compiled without the AI transport. */
+  available?: boolean | null
 }
 
 export function AiDock({
@@ -60,66 +54,72 @@ export function AiDock({
   hostId,
   onClose,
   onSaveSnippet,
+  available = null,
 }: AiDockProps) {
   const { t } = useTranslation()
   const [run, setRun] = useState<AiRun>(() => runner.current())
+  const [savingText, setSavingText] = useState<string | null>(null)
   // The runner owns the state; this only mirrors it for rendering.
   useEffect(() => runner.subscribe(setRun), [runner])
-  const [profileId, setProfileId] = useState<string>(() => profiles[0]?.id ?? '')
+  // Closing the dock is a cancel gesture for a request that is still in flight. The
+  // terminal state stays per run id, so opening the dock again can say what happened.
+  useEffect(
+    () => () => {
+      if (isRunning(runner.current())) runner.cancel()
+    },
+    [runner],
+  )
+  const [profileId, setProfileId] = useState<string>(
+    () => profiles[0]?.id ?? '',
+  )
   const [action, setAction] = useState<AiAction>('explain-selection')
-  const [approved, setApproved] = useState<ApprovedContext | null>(null)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
 
   const profile = useMemo(
     () => profiles.find(candidate => candidate.id === profileId) ?? null,
     [profiles, profileId],
   )
 
-  // Build the candidate context whenever the selection or action changes. It stays
-  // unapproved until the user presses the button: selecting text is not consent.
-  const candidate = useMemo(() => {
-    if (!selectedText) return null
-    const built = buildContext({
-      kind: ACTION_CONTEXT[action],
-      hostId,
-      sessionId,
-      backendSessionId,
-      text: selectedText,
-    })
-    return built.ok ? built.context : null
-  }, [selectedText, action, hostId, sessionId, backendSessionId])
-
-  // A new selection invalidates a previous approval — the user must see the text they
-  // are about to send, and the old approval was for different text.
-  useEffect(() => {
-    setApproved(null)
-    setRefusal(null)
-    setCopied(false)
-  }, [selectedText, action, profileId])
-
-  const start = useCallback(async () => {
-    if (!profile || !candidate) return
-    const approvedContext: ApprovedContext = { ...candidate, approved: true }
-    setApproved(approvedContext)
-    const result: StartResult = await runner.start({ action, profile, context: approvedContext })
-    if (!result.ok) {
-      setRefusal(result.message)
-      return
-    }
-    setRefusal(null)
-  }, [action, candidate, profile, runner])
+  const {
+    draft,
+    setDraft,
+    approved,
+    refusal,
+    copied,
+    setCopied,
+    sending,
+    digesting,
+    candidate,
+    contextProblem,
+    start,
+    restore,
+    retry,
+  } = useAiDockReview({
+    runner,
+    selectedText,
+    sessionId,
+    backendSessionId,
+    hostId,
+    action,
+    profile,
+  })
 
   const profileIssue = profile ? profileProblem(profile) : t('ai.noProfile')
 
+  if (available === false) {
+    return <AiDockFeatureOff onClose={onClose} />
+  }
+
+  const saveSnippet = (text: string) => {
+    if (onSaveSnippet) {
+      onSaveSnippet(text)
+      return
+    }
+    setSavingText(text)
+  }
+
   return (
     <div className="flex h-full flex-col" data-testid="ai-dock">
-      <div className="flex items-center justify-between border-b px-3 py-2">
-        <h2 className="text-sm font-medium">{t('ai.title')}</h2>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t('common.close')}
-        </Button>
-      </div>
+      <AiDockHeader onClose={onClose} />
 
       <AiDockConfig
         profiles={profiles}
@@ -134,27 +134,34 @@ export function AiDock({
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-3">
           {!candidate && (
-            <p className="text-sm text-muted-foreground" data-testid="ai-no-selection">
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="ai-no-selection"
+            >
               {t('ai.selectSomething')}
             </p>
           )}
 
-          {candidate && !approved && (
-            <div className="space-y-2" data-testid="ai-context-preview">
-              <p className="text-xs text-muted-foreground">
-                {t('ai.contextPreview', { bytes: candidate.bytes })}
-              </p>
-              <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
-                {candidate.preview}
-              </pre>
-              <Button size="sm" onClick={() => void start()} disabled={Boolean(profileIssue)}>
-                {t('ai.approveAndSend')}
-              </Button>
-            </div>
+          {selectedText && !approved && (
+            <AiDockContextEditor
+              originalText={selectedText}
+              draft={draft}
+              problem={contextProblem}
+              disabled={Boolean(profileIssue)}
+              sending={sending}
+              digesting={digesting}
+              onDraftChange={setDraft}
+              onRestore={restore}
+              onSend={() => void start()}
+            />
           )}
 
           {refusal && (
-            <p className="text-sm text-destructive" role="alert" data-testid="ai-refusal">
+            <p
+              className="text-sm text-destructive"
+              role="alert"
+              data-testid="ai-refusal"
+            >
               {refusal}
             </p>
           )}
@@ -165,16 +172,26 @@ export function AiDock({
               run={run}
               copied={copied}
               onCopied={() => setCopied(true)}
-              onSaveSnippet={onSaveSnippet}
+              onSaveSnippet={saveSnippet}
+              onRetry={retry}
             />
           )}
         </div>
       </ScrollArea>
 
-      <p className="border-t px-3 py-2 text-xs text-muted-foreground">
-        {/* Stated once, always visible: nothing here runs anything. */}
-        {t('ai.neverRuns')}
-      </p>
+      <AiDockNotice />
+
+      <AiSaveSnippetDialog
+        open={savingText !== null}
+        text={savingText ?? ''}
+        onOpenChange={open => {
+          if (!open) setSavingText(null)
+        }}
+        onSaved={() => {
+          setSavingText(null)
+          toast.success(t('ai.snippetSaved'))
+        }}
+      />
     </div>
   )
 }
