@@ -168,15 +168,37 @@ async function connectRestoredHostAndRun(token) {
   await goTo('/hosts')
   await waitForText('E2E Local')
   const clicked = await browser.execute(() => {
-    const card = Array.from(document.querySelectorAll('button')).find(button =>
-      (button.textContent ?? '').includes('E2E Local'),
-    )
+    const card = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    ).find(button => (button.textContent ?? '').includes('E2E Local'))
     if (!(card instanceof HTMLElement)) return false
     card.click()
     return true
   })
   if (!clicked)
     throw new Error('the restored E2E Local card could not be clicked')
+  // W2 makes the card open the read-only preview. The explicit Connect action
+  // is the product's connection path; a bare card click no longer opens a tab.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const connect = document.querySelector(
+          '[data-testid="host-details-connect"]',
+        )
+        return connect instanceof HTMLElement
+      }),
+    {
+      timeout: 10_000,
+      interval: 250,
+      timeoutMsg: 'the restored host preview never exposed its Connect action',
+    },
+  )
+  await browser.execute(() => {
+    const connect = document.querySelector(
+      '[data-testid="host-details-connect"]',
+    )
+    if (connect instanceof HTMLElement) connect.click()
+  })
   await browser.waitUntil(
     async () =>
       browser.execute(
