@@ -206,9 +206,9 @@ describe('SFTP Context Dock — real WebView', () => {
       const found = await browser.waitUntil(
         async () =>
           browser.execute(() => {
-            const texts = Array.from(document.querySelectorAll('button')).map(
-              button => button.textContent ?? '',
-            )
+            const texts = Array.from(
+              document.querySelectorAll('button.card-interactive'),
+            ).map(button => button.textContent ?? '')
             return texts.some(text => text.includes('E2E Local'))
           }),
         {
@@ -231,9 +231,9 @@ describe('SFTP Context Dock — real WebView', () => {
         notes.push(`seeded host card never appeared: ${JSON.stringify(seen)}`)
       }
       const opened = await browser.execute(() => {
-        const card = Array.from(document.querySelectorAll('button')).find(button =>
-          button.textContent?.includes('E2E Local'),
-        )
+        const card = Array.from(
+          document.querySelectorAll('button.card-interactive'),
+        ).find(button => button.textContent?.includes('E2E Local'))
         if (!card) return false
         card.click()
         return true
@@ -241,6 +241,26 @@ describe('SFTP Context Dock — real WebView', () => {
       notes.push(`clicked the seeded host card: ${opened}`)
 
       if (opened) {
+        // W2 made the card click a read-only preview. The sheet's Connect button is
+        // the explicit connection action; click it once it mounts.
+        await browser.waitUntil(
+          async () =>
+            browser.execute(() => {
+              const connect = document.querySelector(
+                '[data-testid="host-details-connect"]',
+              )
+              if (connect) {
+                connect.click()
+                return true
+              }
+              return false
+            }),
+          {
+            timeout: 10_000,
+            interval: 100,
+            timeoutMsg: 'the host preview never exposed its Connect action',
+          },
+        )
         // A second tab is the connect succeeding. Counting `tab-connection-connected`
         // would not work: the restored *local* tab carries the same marker, so the
         // count starts at one and the assertion would pass before the SSH session
@@ -675,7 +695,9 @@ async function connectHostByName(label, port) {
       async () =>
         browser.execute(
           wanted =>
-            Array.from(document.querySelectorAll('button')).some(button =>
+            Array.from(
+              document.querySelectorAll('button.card-interactive'),
+            ).some(button =>
               (button.textContent ?? '').includes(wanted),
             ),
           label,
@@ -716,13 +738,25 @@ async function connectHostByName(label, port) {
   )
 
   return browser.executeAsync(async (wanted, wantedPort, baselineRemote, done) => {
-    const cards = Array.from(document.querySelectorAll('button'))
+    const cards = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    )
     const card = cards.find(button => (button.textContent ?? '').includes(wanted))
     if (!card) {
       done({ connected: false, reason: `the card vanished before the click`, port: wantedPort })
       return
     }
     card.click()
+    // W2: clicking the card opens the read-only detail sheet. Its Connect button is
+    // the explicit action that starts a session. Wait for it to mount, then click it.
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const connect = document.querySelector('[data-testid="host-details-connect"]')
+      if (connect) {
+        connect.click()
+        break
+      }
+    }
     /*
      * Wait for the remote tab to appear — counted by `data-tab-type`, not by label.
      *
@@ -2078,13 +2112,11 @@ function readDockBinding() {
     //
     // A stale NOT_RUN entry is not harmless: it tells the next reader a claim is
     // unverified when it is verified, and the layer's `covers` count stops matching.
-    const needsTransfer = [
-      'upload survives closing the dock (this spec starts no upload — the transfer ' +
-        'queue is exercised by the upload/download cases in `sftp-transfer-queue.test.ts` ' +
-        'and the 24 MiB real-server harness, not by a GUI drag)',
-      'refresh lands only for the right session + directory (no transfer to refresh)',
-    ]
-    notes.push(`NOT_RUN: ${needsTransfer.join('; ')}`)
+    //
+    // The two transfer entries that used to be here are gone because they are now
+    // asserted elsewhere: an upload started before closing the dock lands byte-exact
+    // in `e2e-06` (`e2e-06-dock-close.bin`, 6 MiB, remote SHA match), and the
+    // session/directory write path is the mkdir/rename/delete case above.
     if (!process.env.GUI_E2E_SSH_PORT) {
       notes.push(
         'NOT_RUN: every case that reads a remote directory — no SSH fixture this run',
@@ -2125,15 +2157,15 @@ function readDockBinding() {
          * written, and no longer true: `before()` connects the seeded host, and the
          * two-host and write cases drive real sessions.
          *
-         * What is genuinely still not exercised is narrower — the *network transfer*
-         * paths. This spec opens dialogs and reads listings; it does not pick a local
-         * file for upload or a destination for download, because the file picker is a
-         * native dialog WebDriver cannot drive here. An upload case that faked a
-         * `File` would test the fake.
+         * What is genuinely still not exercised is narrower — the *native* file
+         * picker. This spec opens dialogs and reads listings; the E2E-only path
+         * source in e2e-06/e2e-10 drives the real upload/download code after the
+         * picker boundary, but the OS dialog itself is not driven here.
          *
-         * So there is exactly one gap, it names that, and it covers the two cases that
-         * record it. The count is what keeps this a declaration rather than a blanket
-         * excuse: a third unexplained NOT_RUN fails the layer.
+         * This spec no longer records a NOT_RUN for it (the transfer cases live in
+         * e2e-06), so the gap carries `covers: 0`: it is a declaration for readers,
+         * not a quota. A NOT_RUN that reappears here without a matching `covers`
+         * still fails the layer.
          */
         gaps: [
           {
@@ -2144,7 +2176,7 @@ function readDockBinding() {
               'upload are covered by sftp-transfer-queue.test.ts and ' +
               'scripts/verify-install/sftp-staged-upload-e2e.mjs; real two-host bytes are ' +
               'covered by e2e-06 and e2e-10 with a substituted path source',
-            covers: 2,
+            covers: 0,
             classification: 'HARNESS_UNSUPPORTED',
             coveredBy: ['e2e-06-sftp-real-bytes', 'e2e-10-sftp-two-host-isolation'],
           },

@@ -16,10 +16,10 @@ use sqlx::sqlite::{SqliteArguments, SqliteConnection};
 use sqlx::{query::Query, Pool, Sqlite};
 use tokio::sync::Mutex;
 
-use super::payload::{parse_bound_ref, ImportPayload, PayloadError};
+use super::payload::{parse_bound_ref_for, ImportPayload, PayloadError};
 use super::secrets::{
-    host_presence, imported_credential_ref, ssh_key_presence, ImportSecretReport,
-    ImportedCredentialRef,
+    host_presence, imported_credential_ref, imported_credential_ref_for, ssh_key_presence,
+    ImportSecretReport, ImportedCredentialRef,
 };
 
 /// Serializes imports across windows and entry points inside this process.
@@ -50,6 +50,25 @@ pub struct ImportReport {
     /// NULL looked identical to one that left it alone: the row was rewritten, the
     /// report said "hosts: 1", and the credential was simply gone.
     pub preserved_credentials: u64,
+    /// Existing local references the user explicitly unbound by accepting a
+    /// replace whose same ID now names a different target.
+    pub cleared_references: u64,
+    /// Rows whose credential was explicitly rebound to this device during the
+    /// import (the `migrate` policy's verified bound reference).
+    pub rebound_credentials: u64,
+    /// Rows whose ID already existed for a different target identity. Replace mode
+    /// must not keep the local credential pointer in that case.
+    pub identity_conflicts: Vec<IdentityConflict>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityConflict {
+    pub resource: &'static str,
+    pub id: String,
+    pub name: String,
+    pub local_target: String,
+    pub imported_target: String,
 }
 
 /// One host or key the user has to fix after an import.
@@ -112,8 +131,11 @@ const GROUP_INSERT: &str = "INSERT INTO groups (id, name, parent_id, color, inhe
 const GROUP_UPDATE: &str = "UPDATE groups SET name = ?, parent_id = ?, color = ?, inherit_settings = ?, settings = ?, \"order\" = ? WHERE id = ?";
 
 const HOST_EXISTS: &str = "SELECT id FROM hosts WHERE id = ?";
+const HOST_IDENTITY: &str =
+    "SELECT hostname, port, username, credential_ref FROM hosts WHERE id = ?";
 const HOST_INSERT: &str = "INSERT INTO hosts (id, name, hostname, port, username, auth_type, password, private_key, certificate, credential_ref, group_id, is_favorite, color, tags, port_forwards, startup_command, environment, jump_host_id, jump_host_auth_type, agent_forwarding, shell_integration, identity_file_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 const HOST_UPDATE: &str = "UPDATE hosts SET name = ?, hostname = ?, port = ?, username = ?, auth_type = ?, password = NULL, private_key = NULL, certificate = ?, credential_ref = COALESCE(?, credential_ref), group_id = ?, is_favorite = ?, color = ?, tags = ?, port_forwards = ?, startup_command = ?, environment = ?, jump_host_id = ?, jump_host_auth_type = ?, agent_forwarding = ?, shell_integration = ?, identity_file_path = COALESCE(?, identity_file_path), updated_at = ? WHERE id = ?";
+const HOST_UPDATE_IDENTITY_CHANGED: &str = "UPDATE hosts SET name = ?, hostname = ?, port = ?, username = ?, auth_type = ?, password = NULL, private_key = NULL, certificate = ?, credential_ref = ?, group_id = ?, is_favorite = ?, color = ?, tags = ?, port_forwards = ?, startup_command = ?, environment = ?, jump_host_id = ?, jump_host_auth_type = ?, agent_forwarding = ?, shell_integration = ?, identity_file_path = COALESCE(?, identity_file_path), updated_at = ? WHERE id = ?";
 
 const SNIPPET_PACKAGE_EXISTS: &str = "SELECT id FROM snippet_packages WHERE id = ?";
 const SNIPPET_PACKAGE_INSERT: &str =
@@ -127,8 +149,11 @@ const SNIPPET_UPDATE: &str =
     "UPDATE snippets SET name = ?, description = ?, script = ?, package_id = ?, tags = ?, variables = ? WHERE id = ?";
 
 const SSH_KEY_EXISTS: &str = "SELECT id FROM ssh_keys WHERE id = ?";
+const SSH_KEY_IDENTITY: &str =
+    "SELECT key_type, public_key, credential_ref FROM ssh_keys WHERE id = ?";
 const SSH_KEY_INSERT: &str = "INSERT INTO ssh_keys (id, name, key_type, private_key, public_key, certificate, passphrase, credential_ref, is_encrypted, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, ?)";
 const SSH_KEY_UPDATE: &str = "UPDATE ssh_keys SET name = ?, key_type = ?, private_key = NULL, public_key = ?, certificate = ?, passphrase = NULL, credential_ref = COALESCE(?, credential_ref), is_encrypted = ?, updated_at = ? WHERE id = ?";
+const SSH_KEY_UPDATE_IDENTITY_CHANGED: &str = "UPDATE ssh_keys SET name = ?, key_type = ?, private_key = NULL, public_key = ?, certificate = ?, passphrase = NULL, credential_ref = ?, is_encrypted = ?, updated_at = ? WHERE id = ?";
 
 const KNOWN_HOST_EXISTS: &str = "SELECT id FROM known_hosts WHERE hostname = ? AND port = ?";
 const KNOWN_HOST_INSERT: &str =
@@ -259,23 +284,27 @@ async fn upsert(
     preserved: &mut u64,
     replace: bool,
     plan: Upsert,
-) -> Result<(), ImportError> {
+) -> Result<bool, ImportError> {
     if exists(conn, plan.exists_sql, &plan.exists_args).await? {
         if replace {
             // `COALESCE(?, credential_ref)` keeps the target's own reference when
             // the file has none. Count that, so the report cannot claim a complete
             // replacement while a credential was quietly carried over.
-            if plan.credential_arg_is_null() {
+            if plan.credential_arg_is_null()
+                && (plan.update_sql == HOST_UPDATE || plan.update_sql == SSH_KEY_UPDATE)
+            {
                 *preserved += 1;
             }
             execute(conn, plan.update_sql, &plan.update_args).await?;
             *counter += 1;
+            return Ok(true);
         }
+        Ok(false)
     } else {
         execute(conn, plan.insert_sql, &plan.insert_args).await?;
         *counter += 1;
+        Ok(true)
     }
-    Ok(())
 }
 
 impl Upsert {
@@ -337,13 +366,105 @@ fn imported_ref_arg(row: &super::payload::HostRow) -> SqlArg {
 }
 
 fn imported_key_ref_arg(row: &super::payload::SshKeyRow) -> SqlArg {
-    match super::payload::parse_bound_ref(row.bound_credential_ref.as_ref()) {
+    match parse_bound_ref_for(
+        row.bound_credential_ref.as_ref(),
+        crate::credential_ref::CredentialResourceType::SshKey,
+    ) {
         Some(reference) => SqlArg::Text(reference),
         None => SqlArg::Null,
     }
 }
 
-fn host_plan(row: &super::payload::HostRow, now: i64) -> Upsert {
+fn value_text(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn imported_kinds(value: Option<&Value>, resource: &str) -> Vec<String> {
+    let parsed = if resource == "ssh-key" {
+        imported_credential_ref_for(value, crate::credential_ref::CredentialResourceType::SshKey)
+    } else {
+        imported_credential_ref(value)
+    };
+    match parsed {
+        ImportedCredentialRef::NeedsRebind { kinds } => kinds,
+        ImportedCredentialRef::None => Vec::new(),
+    }
+}
+
+fn target_label(hostname: &str, port: &str, username: &str) -> String {
+    format!("{username}@{hostname}:{port}")
+}
+
+fn has_local_reference(raw: Option<String>) -> bool {
+    raw.is_some_and(|value| !value.trim().is_empty())
+}
+
+fn report_needs_rebind(report: &mut ImportReport, row: NeedsRebind) {
+    if report
+        .credentials_needing_rebind
+        .iter()
+        .any(|existing| existing.resource == row.resource && existing.id == row.id)
+    {
+        return;
+    }
+    report.credentials_needing_rebind.push(row);
+}
+
+async fn host_identity_conflict(
+    conn: &mut SqliteConnection,
+    row: &super::payload::HostRow,
+) -> Result<Option<(String, String, bool)>, ImportError> {
+    let id = row_arg_string(row.id.as_ref());
+    let existing: Option<(String, i64, String, Option<String>)> = sqlx::query_as(HOST_IDENTITY)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some((hostname, port, username, credential_ref)) = existing else {
+        return Ok(None);
+    };
+    let imported = target_label(
+        &value_text(row.hostname.as_ref()),
+        &value_text(row.port.as_ref()),
+        &value_text(row.username.as_ref()),
+    );
+    let local = target_label(&hostname, &port.to_string(), &username);
+    if imported == local || value_text(row.hostname.as_ref()).is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some((local, imported, has_local_reference(credential_ref))))
+    }
+}
+
+async fn ssh_key_identity_conflict(
+    conn: &mut SqliteConnection,
+    row: &super::payload::SshKeyRow,
+) -> Result<Option<(String, String, bool)>, ImportError> {
+    let id = row_arg_string(row.id.as_ref());
+    let existing: Option<(Option<String>, Option<String>, Option<String>)> =
+        sqlx::query_as(SSH_KEY_IDENTITY)
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((key_type, public_key, credential_ref)) = existing else {
+        return Ok(None);
+    };
+    let imported_public = value_text(row.public_key.as_ref());
+    let local_public = public_key.unwrap_or_default();
+    if imported_public.is_empty() || local_public.is_empty() || imported_public == local_public {
+        return Ok(None);
+    }
+    Ok(Some((
+        key_type.unwrap_or_else(|| "stored key".into()),
+        value_text(row.key_type.as_ref()),
+        has_local_reference(credential_ref),
+    )))
+}
+
+fn host_plan(row: &super::payload::HostRow, now: i64, drop_local_ref: bool) -> Upsert {
     let shared = || {
         vec![
             arg(row.name.as_ref()),
@@ -375,6 +496,11 @@ fn host_plan(row: &super::payload::HostRow, now: i64) -> Upsert {
     insert_args.push(arg(row.created_at.as_ref()));
     insert_args.push(arg(row.updated_at.as_ref()));
     let mut update_args = shared();
+    if drop_local_ref {
+        // An identity conflict must never inherit any credential pointer, even
+        // when a crafted file supplied a local-looking `bound_credential_ref`.
+        update_args[6] = SqlArg::Null;
+    }
     update_args.push(SqlArg::Int(now));
     update_args.push(arg(row.id.as_ref()));
     Upsert {
@@ -384,7 +510,11 @@ fn host_plan(row: &super::payload::HostRow, now: i64) -> Upsert {
         exists_args: vec![arg(row.id.as_ref())],
         insert_sql: HOST_INSERT,
         insert_args,
-        update_sql: HOST_UPDATE,
+        update_sql: if drop_local_ref {
+            HOST_UPDATE_IDENTITY_CHANGED
+        } else {
+            HOST_UPDATE
+        },
         update_args,
     }
 }
@@ -435,7 +565,7 @@ fn snippet_plan(row: &super::payload::SnippetRow) -> Upsert {
     }
 }
 
-fn ssh_key_plan(row: &super::payload::SshKeyRow, now: i64) -> Upsert {
+fn ssh_key_plan(row: &super::payload::SshKeyRow, now: i64, drop_local_ref: bool) -> Upsert {
     let shared = || {
         vec![
             arg(row.name.as_ref()),
@@ -451,16 +581,23 @@ fn ssh_key_plan(row: &super::payload::SshKeyRow, now: i64) -> Upsert {
     insert_args.push(arg(row.created_at.as_ref()));
     insert_args.push(arg(row.updated_at.as_ref()));
     let mut update_args = shared();
+    if drop_local_ref {
+        update_args[4] = SqlArg::Null;
+    }
     update_args.push(SqlArg::Int(now));
     update_args.push(arg(row.id.as_ref()));
     Upsert {
-        // `imported_key_ref_arg` is the 6th element of the ssh key arg list.
-        credential_arg_index: Some(5),
+        // `imported_key_ref_arg` is the 5th element of the ssh key arg list.
+        credential_arg_index: Some(4),
         exists_sql: SSH_KEY_EXISTS,
         exists_args: vec![arg(row.id.as_ref())],
         insert_sql: SSH_KEY_INSERT,
         insert_args,
-        update_sql: SSH_KEY_UPDATE,
+        update_sql: if drop_local_ref {
+            SSH_KEY_UPDATE_IDENTITY_CHANGED
+        } else {
+            SSH_KEY_UPDATE
+        },
         update_args,
     }
 }
@@ -549,14 +686,44 @@ async fn apply(
         .await?;
     }
     for row in &payload.hosts {
-        upsert(
+        let conflict = if replace {
+            host_identity_conflict(conn, row).await?
+        } else {
+            None
+        };
+        if let Some((local_target, imported_target, had_local_ref)) = &conflict {
+            report.identity_conflicts.push(IdentityConflict {
+                resource: "host",
+                id: row_arg_string(row.id.as_ref()),
+                name: row_arg_string(row.name.as_ref()),
+                local_target: local_target.clone(),
+                imported_target: imported_target.clone(),
+            });
+            if *had_local_ref {
+                report.cleared_references += 1;
+            }
+            report_needs_rebind(
+                &mut report,
+                NeedsRebind {
+                    resource: "host",
+                    id: row_arg_string(row.id.as_ref()),
+                    name: row_arg_string(row.name.as_ref()),
+                    kinds: imported_kinds(row.credential_ref.as_ref(), "host"),
+                },
+            );
+        }
+        let rebound = conflict.is_none() && matches!(imported_ref_arg(row), SqlArg::Text(_));
+        let applied = upsert(
             conn,
             &mut report.hosts,
             &mut report.preserved_credentials,
             replace,
-            host_plan(row, now),
+            host_plan(row, now, conflict.is_some()),
         )
         .await?;
+        if applied && rebound {
+            report.rebound_credentials += 1;
+        }
     }
     for row in &payload.snippet_packages {
         upsert(
@@ -579,14 +746,44 @@ async fn apply(
         .await?;
     }
     for row in &payload.ssh_keys {
-        upsert(
+        let conflict = if replace {
+            ssh_key_identity_conflict(conn, row).await?
+        } else {
+            None
+        };
+        if let Some((local_target, imported_target, had_local_ref)) = &conflict {
+            report.identity_conflicts.push(IdentityConflict {
+                resource: "sshKey",
+                id: row_arg_string(row.id.as_ref()),
+                name: row_arg_string(row.name.as_ref()),
+                local_target: local_target.clone(),
+                imported_target: imported_target.clone(),
+            });
+            if *had_local_ref {
+                report.cleared_references += 1;
+            }
+            report_needs_rebind(
+                &mut report,
+                NeedsRebind {
+                    resource: "sshKey",
+                    id: row_arg_string(row.id.as_ref()),
+                    name: row_arg_string(row.name.as_ref()),
+                    kinds: imported_kinds(row.credential_ref.as_ref(), "ssh-key"),
+                },
+            );
+        }
+        let rebound = conflict.is_none() && matches!(imported_key_ref_arg(row), SqlArg::Text(_));
+        let applied = upsert(
             conn,
             &mut report.ssh_keys,
             &mut report.preserved_credentials,
             replace,
-            ssh_key_plan(row, now),
+            ssh_key_plan(row, now, conflict.is_some()),
         )
         .await?;
+        if applied && rebound {
+            report.rebound_credentials += 1;
+        }
     }
     for row in &payload.known_hosts {
         upsert(
@@ -660,7 +857,12 @@ fn rebind_list(payload: &ImportPayload) -> Vec<NeedsRebind> {
         // device's vault; the host is ready to connect and must not be reported as
         // needing anything. Checked first, because under `migrate` the file's own
         // reference is still present as the record of what the source device had.
-        if parse_bound_ref(row.bound_credential_ref.as_ref()).is_some() {
+        if parse_bound_ref_for(
+            row.bound_credential_ref.as_ref(),
+            crate::credential_ref::CredentialResourceType::Host,
+        )
+        .is_some()
+        {
             continue;
         }
         // `NeedsRebind` is the report, not the kind list. An unknown provider or a
@@ -703,16 +905,22 @@ fn rebind_list(payload: &ImportPayload) -> Vec<NeedsRebind> {
     }
 
     for row in &payload.ssh_keys {
-        if parse_bound_ref(row.bound_credential_ref.as_ref()).is_some() {
+        if parse_bound_ref_for(
+            row.bound_credential_ref.as_ref(),
+            crate::credential_ref::CredentialResourceType::SshKey,
+        )
+        .is_some()
+        {
             continue;
         }
         // A key that describes a stored credential must be reported even when the
         // file carries no plaintext: the whole point of the vault is that the
         // secret is not in the file, so `presence` is empty for exactly the rows
         // that need rebinding. Checking only the plaintext columns dropped them.
-        if let ImportedCredentialRef::NeedsRebind { kinds } =
-            imported_credential_ref(row.credential_ref.as_ref())
-        {
+        if let ImportedCredentialRef::NeedsRebind { kinds } = imported_credential_ref_for(
+            row.credential_ref.as_ref(),
+            crate::credential_ref::CredentialResourceType::SshKey,
+        ) {
             rebind.push(NeedsRebind {
                 resource: "sshKey",
                 id: row_arg_string(row.id.as_ref()),

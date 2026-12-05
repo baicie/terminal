@@ -1,6 +1,8 @@
-import { Check, Merge, Replace, Upload } from 'lucide-react'
+import { Check, Merge, Replace, Upload, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import type { ImportSecretsDiagnosis } from '@/service/sync'
 import { ImportSecretsPanel } from './import-secrets-panel'
@@ -48,6 +50,12 @@ export function ImportPreviewCard({
   onCancelSecrets: () => void
 }) {
   const { t } = useTranslation()
+  const [acknowledged, setAcknowledged] = useState(false)
+  useEffect(() => {
+    setAcknowledged(false)
+  }, [preview])
+  const conflictsBlockReplace =
+    importMode === 'replace' && preview.conflicts.length > 0 && !acknowledged
   return (
     <div className="space-y-3 p-3 bg-muted rounded-lg">
       <p className="text-sm font-medium">{t('settings.importPreview')}</p>
@@ -90,6 +98,53 @@ export function ImportPreviewCard({
             : t('settings.replaceDesc')}
         </p>
       </div>
+      {preview.conflicts.length > 0 && (
+        <div className="space-y-2 rounded border border-warning/40 bg-warning/5 p-2">
+          <p className="flex items-center gap-1 text-xs font-medium">
+            <TriangleAlert className="size-3" />
+            {t('settings.importConflicts', {
+              count: preview.conflicts.length,
+            })}
+          </p>
+          <ul className="space-y-1 text-xs text-muted-foreground">
+            {preview.conflicts.slice(0, 5).map(conflict => (
+              <li key={`${conflict.resource}:${conflict.id}`}>
+                {conflict.name}: {conflict.localTarget} → {conflict.importedTarget}
+              </li>
+            ))}
+          </ul>
+          {importMode === 'replace' && (
+            <div className="flex items-start gap-2 text-xs">
+              <Checkbox
+                id="import-conflict-acknowledge"
+                checked={acknowledged}
+                onCheckedChange={value => setAcknowledged(value === true)}
+              />
+              <Label
+                htmlFor="import-conflict-acknowledge"
+                className="text-xs leading-tight"
+              >
+                {t('settings.importConflictAcknowledge')}
+              </Label>
+            </div>
+          )}
+        </div>
+      )}
+      {secrets && !secrets.needsDecision && secrets.sourceCredentialRefs.length > 0 ? (
+        <div
+          className="rounded border border-warning/40 bg-warning/5 p-2 text-xs space-y-1"
+          data-testid="import-source-credentials"
+        >
+          <p className="font-medium">
+            {t('settings.importNeedsRebind', {
+              count: secrets.sourceCredentialRefs.length,
+            })}
+          </p>
+          <p className="text-muted-foreground">
+            {t('settings.importNeedsRebindDesc')}
+          </p>
+        </div>
+      ) : null}
       <div className="flex gap-2 pt-2">
         <Button variant="outline" size="sm" onClick={onReset} className="flex-1">
           {t('common.cancel')}
@@ -97,7 +152,12 @@ export function ImportPreviewCard({
         <Button
           size="sm"
           onClick={onImport}
-          disabled={!content || Boolean(secrets?.needsDecision)}
+          data-testid="import-confirm"
+          disabled={
+            !content ||
+            Boolean(secrets?.needsDecision) ||
+            conflictsBlockReplace
+          }
           className="flex-1"
         >
           <Upload className="size-3 mr-1" />

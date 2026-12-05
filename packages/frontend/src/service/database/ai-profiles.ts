@@ -14,11 +14,20 @@
  * that could touch a secret, and it delegates immediately.
  */
 
-import type { ModelProfilePublic, AiProvider } from '@/features/ai/model-profile'
+import type {
+  ModelProfilePublic,
+  AiProvider,
+} from '@/features/ai/model-profile'
 import { modelSecretResource } from '@/features/ai/model-profile'
-import { refVersion, serializeCredentialRef } from '@/service/credential-boundary'
+import {
+  parseCredentialRef,
+  refVersion,
+  serializeCredentialRef,
+} from '@/service/credential-boundary'
 import type { CredentialRef } from '@/service/credential-boundary'
 import { vaultSecretProvider } from '@/service/vault-secret-provider'
+import { currentPlatformProviderId } from '@/service/credential-provider-ids'
+import type { ProviderId } from '@/service/credential-provider-ids'
 import { executeQuery, select } from './connection'
 
 /** The row shape, as SQLite returns it. */
@@ -40,20 +49,45 @@ interface ProfileRow {
 
 /** Read the reference a row stores, tolerating a damaged one. */
 function parseRef(raw: string | null): CredentialRef | null {
-  if (!raw) return null
+  const parsed = parseCredentialRef(raw, 'model')
+  return parsed.ok ? parsed.ref : null
+}
+
+/**
+ * The full state of a profile's `secret_ref`, for callers that must distinguish
+ * "no key" from "a key this build cannot read". `hasProfileSecret` keeps its old
+ * boolean meaning; settings can use this when it needs to explain a damaged row.
+ */
+export function modelProfileSecretState(raw: string | null) {
+  const parsed = parseCredentialRef(raw, 'model')
+  if (parsed.ok) return parsed
+  if (
+    parsed.problem.kind !== 'provider-unavailable' ||
+    parsed.problem.provider !== currentPlatformProviderId() ||
+    raw === null
+  ) {
+    return parsed
+  }
+  // The renderer cannot read OS secrets, so the shared parser calls this provider
+  // unavailable. On its own platform Rust can read it; validate the shape through
+  // the same parser with a vault provider, then restore the real provider id.
   try {
-    const parsed = JSON.parse(raw) as { kinds?: unknown, provider?: unknown, version?: unknown }
-    if (!Array.isArray(parsed.kinds) || parsed.kinds.length === 0) return null
+    const value = JSON.parse(raw) as Record<string, unknown>
+    const provider = value.provider as ProviderId
+    const validated = parseCredentialRef(
+      // Validate the shared kinds/version rules with the one format the frontend
+      // parser implements for vault rows, then restore the real provider id.
+      JSON.stringify({ ...value, provider: 'vault', formatVersion: 1 }),
+      'model',
+    )
+    if (!validated.ok || validated.ref === null) return parsed
     return {
-      kinds: parsed.kinds as CredentialRef['kinds'],
-      provider: 'vault',
-      ...(typeof parsed.version === 'number' ? { version: parsed.version } : {}),
+      ok: true as const,
+      ref: { ...validated.ref, provider },
+      problem: null,
     }
   } catch {
-    // A damaged reference is reported as "no usable reference" here; the *profile*
-    // stays usable for a local endpoint that needs no key, and the UI can offer a
-    // re-save. Throwing would make one bad row break the whole settings page.
-    return null
+    return parsed
   }
 }
 
@@ -83,7 +117,9 @@ export async function listModelProfiles(): Promise<ModelProfilePublic[]> {
   return rows.map(toProfile)
 }
 
-export async function getModelProfile(id: string): Promise<ModelProfilePublic | null> {
+export async function getModelProfile(
+  id: string,
+): Promise<ModelProfilePublic | null> {
   const rows = await select<ProfileRow>(
     'SELECT * FROM ai_model_profiles WHERE id = ?',
     [id],
@@ -104,9 +140,10 @@ export async function upsertModelProfile(
 ): Promise<void> {
   const now = Date.now()
   const existing = await getModelProfile(profile.id)
-  const secretRef = options.preserveSecretRef && existing
-    ? existing.secretRef
-    : profile.secretRef
+  const secretRef =
+    options.preserveSecretRef && existing
+      ? existing.secretRef
+      : profile.secretRef
 
   if (existing) {
     await executeQuery(
@@ -164,7 +201,10 @@ export async function upsertModelProfile(
  * leaves the profile with its previous reference rather than a pointer to a key that
  * was never written.
  */
-export async function setProfileSecret(profileId: string, apiKey: string): Promise<void> {
+export async function setProfileSecret(
+  profileId: string,
+  apiKey: string,
+): Promise<void> {
   const existing = await getModelProfile(profileId)
   if (!existing) throw new Error('That model profile does not exist.')
 

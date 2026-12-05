@@ -21,52 +21,63 @@
  *
  * ## Why detection is a separate step
  *
- * The probe command differs per platform, and running the Linux command against a BSD
- * host produces errors that look like permission problems. `uname -s` is read first
- * (a command that exists everywhere), and an unknown platform produces a result with
- * `platform: 'unknown'` and no metrics rather than a guess.
+ * Running Linux commands on a BSD host produces errors that look like permission
+ * problems. A fixed detection intent picks the command set; an unknown platform is
+ * reported as `unsupported-platform`, never guessed.
  */
 
-import type { ProbePlatform, ProbeResult } from './server-inspector'
+import type {
+  InspectorProbeKind,
+  ProbePlatform,
+  ProbeResult,
+} from './server-inspector'
 import {
-  PROBE_COMMANDS,
+  METRIC_SOURCES,
   PROBE_TTL_MS,
   emptyMetrics,
   parseProbeOutput,
   platformFor,
 } from './server-inspector'
+import {
+  classifyFailure,
+  errorText,
+  isCancelledError,
+  type ProbeFailure,
+} from './inspector-failure'
 
 /** What one probe attempt produced, including why it produced nothing. */
-export type InspectorOutcome =
-  | { ok: true; result: ProbeResult }
-  | {
-      ok: false
-      reason: 'unsupported-platform' | 'disconnected' | 'timeout' | 'denied' | 'failed'
-      message: string
-      /** Set when the platform was identified but the probe still produced nothing. */
-      platform?: string
-    }
-
+export type InspectorOutcome = { ok: true; result: ProbeResult } | ProbeFailure
 /** The slice of the exec command this module needs, injected so it is testable. */
+export interface InspectorExecResult {
+  stdout: string
+  stderr: string
+  exitCode: number | null
+  /** The fixed command Rust actually ran, shown as provenance. */
+  command: string
+}
+
 export interface InspectorExec {
   exec(
     sessionId: string,
-    command: string,
+    requestId: string,
+    probeKind: InspectorProbeKind,
     timeoutMs: number,
-  ): Promise<{ stdout: string; stderr: string; exitCode: number | null }>
+  ): Promise<InspectorExecResult>
   /**
-   * Stop the exec in flight, if there is one.
+   * Stop the exec belonging to this request, if it is still in flight.
    *
-   * Optional because the interface is also satisfied by test doubles that never block.
-   * A transport without it still works — the probe keeps its own timeout — it just
-   * cannot stop early, which is the behaviour this exists to improve on.
+   * Optional because the interface is also satisfied by test doubles that never
+   * block. A transport without it still works — the probe keeps its own timeout —
+   * it just cannot stop early.
    */
-  cancelLast?(): Promise<void>
+  cancel?(requestId: string): Promise<void>
 }
 
 export interface ProbeOptions {
   hostId: string
   sessionId: string
+  /** One id per refresh, so cancellation can target exactly this probe. */
+  requestId: string
   /** Injected clock, so a test can assert `observedAt` without waiting. */
   now?: () => number
   /** How long the platform detection gets before the probe is abandoned. */
@@ -79,41 +90,9 @@ const DEFAULT_DETECT_TIMEOUT_MS = 4_000
 const DEFAULT_PROBE_TIMEOUT_MS = 8_000
 
 /**
- * Recognise the failure shapes a probe actually produces.
- *
- * A missing `uname` is impossible on any Unix host, so a failure there means the
- * session is gone. A `Permission denied` from a probe command is the server refusing,
- * which the UI shows differently from a network drop.
- */
-/** The failure branch only — a classification never succeeds. */
-type ProbeFailure = Extract<InspectorOutcome, { ok: false }>
-
-function classifyFailure(stderr: string, exitCode: number | null): ProbeFailure {
-  const text = stderr.toLowerCase()
-  if (text.includes('permission denied') || text.includes('operation not permitted')) {
-    return {
-      ok: false,
-      reason: 'denied',
-      message: 'The server denied the probe commands for this account.',
-    }
-  }
-  if (exitCode === 127 || text.includes('command not found') || text.includes('not found')) {
-    // Some tools are genuinely absent (`free` on a minimal image); that is a gap in
-    // the data, not a failed probe, and the parser already reports it as nulls. Only a
-    // *completely* empty result reaches here.
-    return {
-      ok: false,
-      reason: 'failed',
-      message: 'The probe commands are not available on this server.',
-    }
-  }
-  return { ok: false, reason: 'failed', message: 'The probe did not produce output.' }
-}
-
-/**
  * Run one probe.
  *
- * Two exec calls: `uname -s` to pick the command set, then the probe itself. Two round
+ * Two exec calls: detection to pick the command set, then the probe itself. Two round
  * trips rather than one because running the wrong platform's commands is worse than an
  * extra hop — it produces errors that read like permission problems.
  */
@@ -125,20 +104,58 @@ export async function runInspectorProbe(
   const detectTimeout = options.detectTimeoutMs ?? DEFAULT_DETECT_TIMEOUT_MS
   const probeTimeout = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
 
-  let detected: { stdout: string, stderr: string, exitCode: number | null }
+  let detected: InspectorExecResult | null = null
+  let detectError: unknown = null
   try {
-    detected = await exec.exec(options.sessionId, 'uname -s', detectTimeout)
+    detected = await exec.exec(
+      options.sessionId,
+      options.requestId,
+      'detect',
+      detectTimeout,
+    )
   } catch (error) {
-    return {
-      ok: false,
-      reason: 'disconnected',
-      message: error instanceof Error ? error.message : String(error),
+    if (isCancelledError(error)) {
+      return { ok: false, reason: 'cancelled', message: errorText(error) }
+    }
+    detectError = error
+  }
+
+  let detectedOutput = detected?.stdout.trim() ?? ''
+  if (detectedOutput === '') {
+    // Windows OpenSSH often starts cmd.exe, where `uname` does not exist. The
+    // fallback is a second fixed intent, not a shell `||` chain that PowerShell
+    // 5.1 cannot parse.
+    try {
+      const windowsDetect = await exec.exec(
+        options.sessionId,
+        options.requestId,
+        'detect-windows',
+        detectTimeout,
+      )
+      if (windowsDetect.stdout.trim() !== '') {
+        detected = windowsDetect
+        detectedOutput = windowsDetect.stdout.trim()
+      }
+    } catch (error) {
+      if (isCancelledError(error)) {
+        return { ok: false, reason: 'cancelled', message: errorText(error) }
+      }
+      // Keep the original empty-answer diagnosis.
+      detectError ??= error
     }
   }
 
-  const platform: ProbePlatform | null = platformFor(detected.stdout.trim())
+  if (detected === null) {
+    return {
+      ok: false,
+      reason: 'disconnected',
+      message: detectError ? errorText(detectError) : 'The session did not answer.',
+    }
+  }
+
+  const platform: ProbePlatform | null = platformFor(detectedOutput)
   if (platform === null) {
-    const os = detected.stdout.trim()
+    const os = detectedOutput
     // An unknown OS is reported, not guessed at. Running Linux commands against a BSD
     // host produces errors that look like permission problems, and telling the user
     // the wrong thing is worse than telling them nothing.
@@ -152,14 +169,27 @@ export async function runInspectorProbe(
     }
   }
 
-  let probed: { stdout: string, stderr: string, exitCode: number | null }
+  let probed: InspectorExecResult
   try {
-    probed = await exec.exec(options.sessionId, PROBE_COMMANDS[platform], probeTimeout)
+    probed = await exec.exec(
+      options.sessionId,
+      options.requestId,
+      platform,
+      probeTimeout,
+    )
   } catch (error) {
+    if (isCancelledError(error)) {
+      return {
+        ok: false,
+        reason: 'cancelled',
+        message: errorText(error),
+        platform,
+      }
+    }
     return {
       ok: false,
       reason: 'timeout',
-      message: error instanceof Error ? error.message : String(error),
+      message: errorText(error),
       platform,
     }
   }
@@ -183,11 +213,13 @@ export async function runInspectorProbe(
     result: {
       hostId: options.hostId,
       sessionId: options.sessionId,
+      platform,
       observedAt: now(),
       ttlMs: PROBE_TTL_MS,
       // Which commands produced this, so the user can see the method rather than
       // trusting a number with no provenance.
-      source: ['uname -s', PROBE_COMMANDS[platform]],
+      source: [detected.command, probed.command],
+      metricSources: METRIC_SOURCES[platform],
       // This version reads instantaneous counters; CPU utilisation would need two
       // samples over a window, so it stays null rather than being invented.
       samplingWindowMs: null,

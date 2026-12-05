@@ -10,7 +10,11 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from 'react-i18next'
-import { isRunning, type AiRun } from '@/features/ai/ai-run-state'
+import {
+  isRetryableFailure,
+  isRunning,
+  type AiRun,
+} from '@/features/ai/ai-run-state'
 import { draftRisk } from '@/features/ai/ai-prompt'
 import type { AiRunner } from '@/features/ai/ai-runner'
 
@@ -20,12 +24,22 @@ interface AiDockResultProps {
   copied: boolean
   onCopied(): void
   onSaveSnippet?: (text: string) => void
+  /** Re-open the review surface; the next Send mints a new request id. */
+  onRetry?: () => void
 }
 
-export function AiDockResult({ runner, run, copied, onCopied, onSaveSnippet }: AiDockResultProps) {
+export function AiDockResult({
+  runner,
+  run,
+  copied,
+  onCopied,
+  onSaveSnippet,
+  onRetry,
+}: AiDockResultProps) {
   const { t } = useTranslation()
   const hasText = run.text.length > 0
-  const risk = run.action === 'draft-command' && hasText ? draftRisk(run.text) : null
+  const risk =
+    run.action === 'draft-command' && hasText ? draftRisk(run.text) : null
 
   return (
     <>
@@ -41,7 +55,26 @@ export function AiDockResult({ runner, run, copied, onCopied, onSaveSnippet }: A
             {t('ai.cancel')}
           </Button>
         )}
+        {onRetry &&
+          (run.status === 'cancelled' ||
+            (run.failure && isRetryableFailure(run.failure.kind))) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onRetry}
+              data-testid="ai-retry"
+            >
+              {t('ai.retry')}
+            </Button>
+          )}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        {t('ai.resultTarget', {
+          action: t(`ai.action.${run.action}`),
+          target: run.hostId ?? run.sessionId ?? t('ai.unknownTarget'),
+        })}
+      </p>
 
       {run.failure && (
         <p className="text-sm text-destructive" role="alert">
@@ -79,7 +112,11 @@ export function AiDockResult({ runner, run, copied, onCopied, onSaveSnippet }: A
               {copied ? t('ai.copied') : t('ai.copy')}
             </Button>
             {onSaveSnippet && run.action === 'draft-command' && (
-              <Button size="sm" variant="outline" onClick={() => onSaveSnippet(run.text)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onSaveSnippet(run.text)}
+              >
                 {t('ai.saveSnippet')}
               </Button>
             )}

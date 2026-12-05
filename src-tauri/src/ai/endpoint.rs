@@ -49,6 +49,15 @@ pub fn check_endpoint(endpoint: &str) -> EndpointVerdict {
     let Ok(url) = Url::parse(endpoint) else {
         return EndpointVerdict::Refused("the endpoint is not a valid URL");
     };
+    if !url.username().is_empty() || url.password().is_some() {
+        return EndpointVerdict::Refused("the endpoint must not contain user information");
+    }
+    if url.fragment().is_some() {
+        return EndpointVerdict::Refused("the endpoint must not contain a fragment");
+    }
+    if has_secret_query(&url) {
+        return EndpointVerdict::Refused("the endpoint must not carry secrets in its query");
+    }
     match url.scheme() {
         "https" => EndpointVerdict::Allowed,
         "http" => {
@@ -63,6 +72,40 @@ pub fn check_endpoint(endpoint: &str) -> EndpointVerdict {
         }
         _ => EndpointVerdict::Refused("only https and loopback http are supported"),
     }
+}
+
+/// Query keys that commonly carry credentials. Matching is case-insensitive.
+fn has_secret_query(url: &Url) -> bool {
+    const SECRET_KEYS: [&str; 10] = [
+        "key",
+        "api_key",
+        "apikey",
+        "token",
+        "access_token",
+        "secret",
+        "password",
+        "sig",
+        "signature",
+        "auth",
+    ];
+    url.query_pairs().any(|(key, _)| {
+        let key = key.to_ascii_lowercase();
+        SECRET_KEYS.contains(&key.as_str())
+    })
+}
+
+/// The form used to compare an approved endpoint with the stored row.
+///
+/// Trailing slashes and default ports are formatting, not destinations. Path case
+/// and query parameters are kept: they can address a different resource.
+pub fn canonical_endpoint(endpoint: &str) -> Option<String> {
+    let mut url = Url::parse(endpoint).ok()?;
+    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    let path = url.path().trim_end_matches('/').to_string();
+    url.set_path(if path.is_empty() { "/" } else { &path });
+    Some(url.to_string())
 }
 
 /// The URL a profile's endpoint resolves to.
@@ -141,6 +184,46 @@ mod tests {
             check_endpoint("not a url"),
             EndpointVerdict::Refused(_)
         ));
+    }
+
+    #[test]
+    fn endpoints_with_credentials_or_secret_query_parameters_are_refused() {
+        for endpoint in [
+            "https://user:x@api.example.com/v1",
+            "https://user@api.example.com/v1",
+            "https://api.example.com/v1?api_key=sk-live",
+            "https://api.example.com/v1?access_token=abc",
+            "https://api.example.com/v1#fragment",
+        ] {
+            assert!(
+                matches!(check_endpoint(endpoint), EndpointVerdict::Refused(_)),
+                "{endpoint} should be refused"
+            );
+        }
+        assert_eq!(
+            check_endpoint("https://api.example.com/v1?api-version=2024-01-01"),
+            EndpointVerdict::Allowed
+        );
+    }
+
+    #[test]
+    fn canonical_endpoint_ignores_trailing_slash_but_not_path_or_query() {
+        assert_eq!(
+            canonical_endpoint("https://API.example.com/v1/"),
+            canonical_endpoint("https://api.example.com/v1")
+        );
+        assert_ne!(
+            canonical_endpoint("https://api.example.com/v1"),
+            canonical_endpoint("https://api.example.com/v2")
+        );
+        assert_ne!(
+            canonical_endpoint("https://api.example.com/v1?x=1"),
+            canonical_endpoint("https://api.example.com/v1?x=2")
+        );
+        assert_eq!(
+            canonical_endpoint("https://user:x@api.example.com/v1"),
+            None
+        );
     }
 
     #[test]

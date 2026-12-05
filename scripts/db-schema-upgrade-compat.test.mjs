@@ -18,9 +18,15 @@
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { register } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+
+// The product schema modules use Vite-style extensionless imports and read
+// `import.meta.env`. Register the compatibility loader before importing them so
+// this gate runs the real migration source under plain `node --test`.
+register(new URL('./db-compat-loader.mjs', import.meta.url).href)
 
 // `node:sqlite` needs a flag before Node 22.18 and the migration sources are
 // TypeScript, which needs type stripping. Both are present on the pinned

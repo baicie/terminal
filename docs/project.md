@@ -16,6 +16,19 @@
 
 ## 当前进度与当前目标
 
+2026-12-03，基线 `main@f0bdfb04`。Phase VI 已交付内部 RC；正式资格以 [Phase VI 验收报告](design/terminal-next/57-phase-vi-release-delivery.md) 中绑定候选的记录为准。当前工作转入完整蓝图实施设计，交接范围覆盖终端工作台、日志、凭据、扩展和可选智能。
+
+本轮 ds4.1-f 实施状态见 [Terminal Next 实施进度](design/terminal-next/63-implementation-progress-2026-12-03.md)。Phase VII 详细落地、上一批次复审、修复后进度和实现 1 复审分别见 [64](design/terminal-next/64-phase-vii-detailed-design.md)、[65](design/terminal-next/65-previous-batch-implementation-review.md)、[66](design/terminal-next/66-phase-vii-implementation-progress.md) 与 [67](design/terminal-next/67-implementation-1-review.md)。正式 qualification 当前仍为旧 fingerprint 绑定的 `STALE`，不得把本机当前源码报告替代为正式 CI evidence。
+
+| 项目 | 当前入口 |
+| --- | --- |
+| 产品与架构 | [Terminal Next 统一设计](design/terminal-next/README.md) |
+| 实施状态与设计基线 | [现有生产入口、待补行为与决策](design/terminal-next/58-implementation-handoff.md) |
+| 实现顺序 | [Phase VII 详细落地](design/terminal-next/64-phase-vii-detailed-design.md) → [上批次复审](design/terminal-next/65-previous-batch-implementation-review.md) → [Phase VII 实施进度](design/terminal-next/66-phase-vii-implementation-progress.md) → [实现 1 复审](design/terminal-next/67-implementation-1-review.md) → [ds4.1-f 任务与验收](design/terminal-next/62-delivery-plan.md) |
+| 最近候选 | 正式矩阵 27/33；8 小时运行、Windows 安装升级、安装器身份、签名与两项人工验收仍需取证 |
+
+### 历史快照（以下记录按原日期解读）
+
 > 快照日期：2026-11-16；事实基线：`main=5f248631e6fff10e824de34cd73b2291fc8ab416`；远端：`https://github.com/baicie/terminal.git`。
 >
 > Terminal Next 唯一产品与工程设计入口是 [`docs/design/terminal-next/README.md`](design/terminal-next/README.md)。本文件继续记录项目结构、实现状态和历史验收，不复制新的 UX 规范。后文旧 Phase/Release 段落是带日期的历史快照；当前证据、权限和源码计数以 canonical 现状审计及对应 CI/evidence 文件为准。
@@ -181,6 +194,23 @@ src-tauri/
 ---
 
 ## 实现状态
+
+### Terminal Next ds4.1-f 实施 🔄 进行中
+
+基线 `main@f0bdfb04`，任务表见 [62](design/terminal-next/62-delivery-plan.md)，逐项证据见 [63](design/terminal-next/63-implementation-progress-2026-12-03.md)。
+
+| 能力线 | 当前状态 |
+| --- | --- |
+| Logs L1–L4 | ✅ keyset 分页、四来源、Session 显式只读、虚拟列表/Follow、详情/复制/固定快照导出、Rust 原子文件导出 |
+| Workspace W1–W4 | 🟡 旧候选 fingerprint `e3afa319…` 的 W1 e2e-02 5/5、e2e-03、e2e-10 与 W4 26 图可作为诊断，但源码已更新到 `659f1b3d…`，必须整轮重采后才能恢复候选 PASS。新资格规则拒绝把 12 个独立单 spec invocation 拼成一次资格；Windows/Linux GUI 与缩放仍在 D2 外部验证；W2/W3 已完成 |
+| Credentials C1–C8 | ✅ 试连（真实 GUI Test Connection PASS）、macOS 隔离 Keychain（roundtrip/reopen/锁定拒绝/解锁恢复）PASS、共享 CredentialRef、迁移 journal、macOS/Windows/Linux 适配器、Host/Key/Model/Jump 的 Rust 消费链与双向迁移、导入冲突/备份恢复/降级拒绝 |
+| Extensions X1–X2 | ✅ Snippet 链路回归；扩展上下文边界审计，无通用 SQL/FS/Secret/PTY IPC |
+| AI A1–A3 | ✅ 可编辑审批、真 SHA-256 + destination/action 绑定、四类动作/取消/重试/Snippet 保存/feature-off |
+| Inspector I1–I2 | ✅ 固定 probe 意图、面板来源/缺项、Windows 远端固定采样代码；真实 Windows 远端未运行 |
+| D1 兼容矩阵 | 🟡 自动化覆盖通过，旧库升级 harness 4/4 PASS、当前源码单实例 4 场景 PASS；**macOS 本机 dev.1→当前源码正常/降级/corrupt/read-only 四场景 PASS**：B `0.0.1-dev.9-local`，binary `638c1439…`、DMG `bd6febb7…`，四份报告的 manifest/二进制绑定一致（证据 `docs/verification/2026-12-04-macos-upgrade-current/`）；qualification evidence 旧指纹、候选 hosted-runner 复跑与 Linux/Windows 安装/签名未闭合 |
+| D2/D3 候选与签名 | 🟡/⛔ 旧候选 fingerprint `e3afa319…` 的本机 GUI/W4、第一终端 n=20（median 1.458 s、p95 2.660 s、max 3.068 s）与 100 轮 RSS 只能作为旧诊断；67 的 F-01～F-04 已修复，源码 fingerprint 变为 `659f1b3d…`，尚未重采整轮 GUI/冷启动证据。三平台候选冻结、Windows/Linux GUI、缩放与真人试用未运行；签名/公证/updater 缺外部身份 |
+
+当前门禁（修复后）：`pnpm typecheck`、`pnpm lint`、source-size（898 文件）、`build:budget`（initial 132.55/240 KB、total 709.12/712 KB）、脚本与 GUI fixture 1363 项（1354 pass / 9 skipped / 0 fail）、全量前端 394 文件/3487 项、全量 Rust 665 lib + 6 integration（34 ignored，`pnpm verify:rust`）通过。源码 fingerprint 为 `659f1b3d…`；旧 `e3afa319…` 的 GUI/W4/冷启动证据不能继续引用。旧 GUI artifacts 的 12 个 case 来自 12 个独立单 spec `runId`，新 qualification 正确返回 `FAIL` 与退出码 1，需整轮 suite 重采。Windows/Linux GUI、缩放下限、系统凭据、签名/公证/updater、8h soak 与七天试用仍为 NOT_RUN/BLOCKED_EXTERNAL。
 
 ### Phase 1 - MVP ✅ 已完成
 

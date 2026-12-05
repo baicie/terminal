@@ -1,5 +1,13 @@
 import type { Host } from '@/types'
-import { ChevronRight, Copy, Pencil, Server, Star, Trash2, Users } from 'lucide-react'
+import {
+  ChevronRight,
+  Copy,
+  Pencil,
+  Server,
+  Star,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
@@ -17,6 +25,7 @@ interface MobileHostCardProps {
   }
   onSheetOpenChange: (open: boolean) => void
   onConnect: (host: Host) => void
+  onPreview?: (host: Host) => void
   onShare?: (host: Host) => void
   onCopySsh: () => void
   onDelete: () => void
@@ -31,6 +40,7 @@ export function MobileHostCard({
   labels,
   onSheetOpenChange,
   onConnect,
+  onPreview,
   onShare,
   onCopySsh,
   onDelete,
@@ -46,7 +56,7 @@ export function MobileHostCard({
           'active:scale-[0.98] active:bg-accent/40',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         )}
-        onClick={() => onConnect(host)}
+        onClick={() => (onPreview ?? onConnect)(host)}
         onContextMenu={e => {
           e.preventDefault()
           onSheetOpenChange(true)

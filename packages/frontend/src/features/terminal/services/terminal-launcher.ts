@@ -68,6 +68,9 @@ export async function withResolvedCredential(host: Host): Promise<Host> {
 
   const ref = host.credentialRef ?? null
   if (ref === null || ref.kinds.length === 0) return host
+  // A system-provider ref is resolved by Rust from the saved row. Reading it here
+  // would pull a secret into the WebView and defeat that boundary.
+  if (ref.provider !== 'vault') return host
 
   // One implementation, shared with the script/batch path, so a change to the
   // resolution rule cannot apply to the terminal and miss the exec path.
@@ -97,6 +100,15 @@ export async function withResolvedCredential(host: Host): Promise<Host> {
     password: resolved.password,
     privateKey: resolved.privateKey,
   }
+}
+
+function usesSystemCredential(host: Host | undefined): boolean {
+  if (!host || host.password || host.privateKey) return false
+  return Boolean(
+    host.credentialRef &&
+      host.credentialRef.kinds.length > 0 &&
+      host.credentialRef.provider !== 'vault',
+  )
 }
 
 export function profileForHost(host: Host): TerminalProfilePayload | undefined {
@@ -169,6 +181,38 @@ async function createTerminalShell(
 
   if (tabType === 'remote') {
     if (!host) throw new Error('Host info required for remote connection')
+    const systemTarget = usesSystemCredential(host)
+    const systemJump = usesSystemCredential(jumpHost)
+    if (systemTarget || systemJump) {
+      if (!host.id) {
+        throw new CredentialFailure(
+          'credential-not-bound',
+          'This host uses device credential storage but has not been saved yet.',
+        )
+      }
+      if (
+        systemJump &&
+        !systemTarget &&
+        (host.password || host.privateKey)
+      ) {
+        throw new CredentialFailure(
+          'credential-not-bound',
+          'The jump host uses device credential storage, but the target uses a one-time secret. Save the target credential before connecting through this jump host.',
+        )
+      }
+      const profile = profileForHost(host)
+      return invoke<string>('session_create_ssh_saved', {
+        hostId: host.id,
+        ...(expectedHostKey === undefined ? {} : { expectedHostKey }),
+        ...(expectedJumpHostKey === undefined ? {} : { expectedJumpHostKey }),
+        agentForwarding: host.agentForwarding ?? false,
+        cols,
+        rows,
+        ...(profile ? { profile } : {}),
+        ...(attemptId ? { attemptId } : {}),
+        ...(connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs }),
+      })
+    }
     // Both sides of a jump connection resolve their own secrets: they are
     // different hosts and may store different kinds.
     host = await withResolvedCredential(host)

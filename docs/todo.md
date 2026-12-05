@@ -1,11 +1,30 @@
 # Terminal 项目待办事项
 
+## Terminal Next 实施交接（2026-12-03）
+
+### 2026-12-04 Phase VII 设计与上批次复审
+
+- [x] 完成 [Phase VII 详细落地设计](design/terminal-next/64-phase-vii-detailed-design.md)，覆盖候选保护、D1、W4、凭据、Inspector、D2、D3、正式 evidence 和停止条件。
+- [x] 完成 [上批次实现审查](design/terminal-next/65-previous-batch-implementation-review.md)，确认迁移 conflict 结果传播、升级构建契约复用和 W4/evidence 身份元数据三个优先修复项。
+- [x] 完成 [67 · 实现 1 对应实现审查](design/terminal-next/67-implementation-1-review.md) 的 F-01～F-04：命令层 journal 优先与幂等恢复、workflow 当前 step 环境、GUI 候选 tuple/W4 交叉校验、PARTIAL/BLOCKED 失败闭环与阻塞聚合 job。
+- [x] 在旧 fingerprint `e3afa319…` 上重新执行本机 D1（4/4）、W4（26 图 PASS）与冷启动 n=20（20/20）；对应证据只能作为旧候选诊断，源码更新后必须重采。
+- [ ] 以整轮 `run-gui-e2e.mjs` 在新 fingerprint 上重采 12-case GUI/W4（旧 12 个单 spec runId 已被新资格门禁正确判为 FAIL），并重建 smoke 证据。
+- [ ] 正式 qualification 仍为 `STALE`：六份 evidence 与 `evidence-manifest.json` 绑定旧 fingerprint `044155f1…`。需要在 clean candidate 上获得授权并 dispatch macOS 证据 job 后重采，不能以本机证据冒充 CI provenance。
+- [ ] Windows/Linux 原生 GUI、真实系统凭据、Windows Inspector、安装升级、签名/公证/updater、8h soak 与七天真人试用保持 `NOT_RUN` / `BLOCKED_EXTERNAL`。
+
+- [x] 将完整蓝图对应到 `f0bdfb04` 的生产入口，完成 [详细实施设计](design/terminal-next/58-implementation-handoff.md)。
+- [ ] 按 [ds4.1-f 任务表](design/terminal-next/62-delivery-plan.md) 逐项实现与验证。首次领取 L1，系统存储和签名验收按平台分别取证。
+  - 已完成并记录在 [实施进度](design/terminal-next/63-implementation-progress-2026-12-03.md)：L1–L4、W1（macOS GUI）、W2–W3、**W4 macOS PASS**、C1–C8、X1–X2、A1–A3、I1–I2；W4 26 张截图、Focus 172×47/120×39、notRun/failures 空，PNG 已在采集时脱敏本机身份。
+  - 待完成：Windows/Linux GUI、100/125/150% 缩放与 01/10 已记录的 9 条视觉 deviations；D1 的 qualification 证据重采（需授权提交并 dispatch macOS 证据 job）与候选 hosted-runner 复跑（本机当前源码 A/B、降级、corrupt、read-only 已 PASS）；D2/D3 三平台候选、签名/公证/updater 与真人试用（macOS 本机第一终端 n=20 与 100 轮 RSS 已 PASS）。
+
+下列条目保留各日期的实施与验证状态。候选发布进度见 [Phase VI 报告](design/terminal-next/57-phase-vi-release-delivery.md)。
+
+### 2026-11-16 及更早的交接记录
+
 > 历史待办与实现记录；新的 Terminal Next 产品/工程设计以 [`docs/design/terminal-next/README.md`](design/terminal-next/README.md) 为准。
 > 更新时间：2026-11-16（当前事实基线 `main=5f248631e6fff10e824de34cd73b2291fc8ab416`；主线 CI `43814394847`、Upgrade E2E `43814394934` 成功；最近 Native GUI E2E SHA `71542f5`，不替代当前 HEAD 证据）
 
 > 最新一次落盘的 6 份证据来自 CI run `41077965521`（源码指纹 `99b0879d…`，debug 冷启动 7207/4105/3740 ms、release gate 3691/3309/3548 ms、debug 认证矩阵 11/11、release 8/8、shell 交互 14+7）。此后 `aba82ed..3c147e4` 的 7 个提交再次改动了 fingerprinted 路径（`packages/frontend/src`、`src-tauri/src`、`scripts/*`、工作流），**当前工作树指纹需要重新计算，证据需要按 Phase 6.107 的 runbook 重采**；在重采完成前不得声称证据有效。
-
----
 
 ## Terminal Next 当前复审待办（2026-11-16）
 
@@ -18,7 +37,7 @@
 
 闭合 PR #97 记录的三处设计偏离（`07-ux4-ai-inspector.md` §4）。
 
-- [x] `src-tauri/src/ai/`：`profile`（后端按 id 重读行）、`prompt`（指令 + 不可信块分隔符）、`endpoint`（HTTPS / 回环 HTTP / 其余拒绝）、`transport`（reqwest + SSE + 取消 + 超时）、`digest`（UTF-16 KAT，与前端逐位一致）。
+- [x] `src-tauri/src/ai/`：`profile`（后端按 id 重读行）、`prompt`（指令 + 不可信块分隔符）、`endpoint`（HTTPS / 回环 HTTP / 其余拒绝、userinfo/秘密 query/跨源重定向拒绝）、`transport`（reqwest + SSE + 取消 + 超时）、`digest`（真 SHA-256 UTF-8 KAT，与前端一致；A2 已替换旧 128 位摘要并绑定 action/destination）。
 - [x] 四个 typed IPC 命令 `ai_available` / `ai_profiles_list` / `ai_generate` / `ai_cancel`；**没有** `read_secret` 一类通用命令。
 - [x] 非默认 feature `ai`；`tauri.conf.json` 的产品构建打开它；`scripts/check-ai-isolation.mjs` 用两份独立 target 目录构建开/关两种库并断言标记字符串的去留。
 - [x] 删除 WebView 内的 `fetch` 路径：`openai-compatible-driver.ts`、`model-driver.ts`、`ai-prompt.ts` 的 payload 构造、`getProfileSecret()`。

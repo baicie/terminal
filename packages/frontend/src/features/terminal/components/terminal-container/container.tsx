@@ -30,6 +30,8 @@ import { useTabTitle } from './use-tab-title'
 import '@baicie/xterm/css/xterm.css'
 import { isTerminalPath } from '@/router/terminal-route'
 import { usePublishTerminalSelection } from './use-publish-terminal-selection'
+import { usePublishTerminalOutput } from './use-publish-terminal-output'
+import { useResetPaneUiWhenInactive } from './use-reset-pane-ui-when-inactive'
 
 export interface TerminalContainerProps {
   tabId: string
@@ -134,6 +136,11 @@ export function TerminalContainer({
   // `backendSessionId` binds an approval to the session that produced the text, not to
   // the tab still open after a reconnect.
   usePublishTerminalSelection({ tabId, isActive: terminalIsActive, term: terminal.termInstance, backendSessionId: sessionId })
+  usePublishTerminalOutput({
+    tabId,
+    term: terminal.termInstance,
+    sessionId,
+  })
   // The layout back-computes the cell width from this; see `use-panel-layout.ts`.
   usePublishTerminalSize({
     tabId,
@@ -144,14 +151,7 @@ export function TerminalContainer({
     sessionType: tab?.type ?? 'local',
     measureWidth: () => measureElementWidth(terminal.containerRef.current),
   })
-  useEffect(() => {
-    if (terminalIsActive) return
-    ui.setIsFullscreen(false)
-    ui.setSearchOpen(false)
-    ui.setMobileMenuOpen(false)
-    // `ui` keeps its identity across renders that do not change pane UI state
-    // (see useTerminalPaneUi), so this does not re-run every frame.
-  }, [terminalIsActive, ui])
+  useResetPaneUiWhenInactive(terminalIsActive, ui)
 
   const longPress = usePaneShortcuts({
     active: terminalIsActive,

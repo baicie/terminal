@@ -92,7 +92,7 @@ async function connectHost(label) {
     async () =>
       browser.execute(
         wanted =>
-          Array.from(document.querySelectorAll('button')).some(button =>
+          Array.from(document.querySelectorAll('button.card-interactive')).some(button =>
             (button.textContent ?? '').includes(wanted),
           ),
         label,
@@ -104,14 +104,29 @@ async function connectHost(label) {
     },
   )
   const clicked = await browser.execute(wanted => {
-    const card = Array.from(document.querySelectorAll('button')).find(button =>
-      (button.textContent ?? '').includes(wanted),
-    )
+    const card = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    ).find(button => (button.textContent ?? '').includes(wanted))
     if (!(card instanceof HTMLElement)) return false
     card.click()
     return true
   }, label)
   if (!clicked) throw new Error(`the ${label} card could not be clicked`)
+  // W2: the card opens a read-only preview; Connect is the explicit action inside it.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const connect = document.querySelector('[data-testid="host-details-connect"]')
+        if (!(connect instanceof HTMLElement)) return false
+        connect.click()
+        return true
+      }),
+    {
+      timeout: 10_000,
+      interval: 100,
+      timeoutMsg: `the ${label} preview never exposed its Connect action`,
+    },
+  )
 }
 
 async function waitConnectedRemoteCount(count) {

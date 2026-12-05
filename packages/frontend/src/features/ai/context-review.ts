@@ -23,6 +23,11 @@
  */
 
 import { createHashOf } from './content-hash'
+import { canonicalEndpoint } from './endpoint-policy'
+import type { AiAction } from './ai-run-state'
+
+/** Bump when the approval payload changes; stale approvals must be reviewed again. */
+export const APPROVAL_PROTOCOL_VERSION = 2 as const
 
 /** What the user pointed at. */
 export const CONTEXT_KINDS = ['selection', 'error', 'output'] as const
@@ -36,9 +41,18 @@ export interface RedactionEdit {
   replacement: string
 }
 
+/** The exact destination the user saw when they approved the text. */
+export interface ApprovalDestination {
+  profileId: string
+  endpoint: string
+  modelId: string
+}
+
 /** An approved context, ready to send. */
 export interface ApprovedContext {
   kind: ContextKind
+  /** The approval names the action, not only the text. */
+  action: AiAction | null
   hostId: string | null
   /** The tab that published the selection. Identifies *where*, not *what*. */
   sessionId: string | null
@@ -56,8 +70,12 @@ export interface ApprovedContext {
   backendSessionId?: string | null
   /** Bytes of `text` after redaction, in UTF-8. */
   bytes: number
-  /** SHA-256 of `text` after redaction. Recomputed on every change. */
+  /** SHA-256 of `text` after redaction. Empty until the async seal completes. */
   contentSha256: string
+  /** The approval payload version; a mismatch is refused rather than migrated. */
+  approvalVersion: typeof APPROVAL_PROTOCOL_VERSION
+  /** The profile/endpoint/model shown beside the approve button, or null before seal. */
+  destination: ApprovalDestination | null
   /** What the preview shows — the same string the digest covers. */
   preview: string
   /** The text that will actually be sent. */
@@ -78,6 +96,7 @@ export type ContextProblem =
   | { reason: 'empty' }
   | { reason: 'too-large'; bytes: number; limit: number }
   | { reason: 'invalid-edit'; detail: string }
+  | { reason: 'digest-failed'; detail: string }
 
 /** Apply redaction edits, rejecting overlaps and out-of-range spans. */
 export function applyRedactions(
@@ -123,6 +142,7 @@ export function utf8Bytes(text: string): number {
  */
 export function buildContext(input: {
   kind: ContextKind
+  action?: AiAction
   hostId: string | null
   sessionId: string | null
   /**
@@ -137,10 +157,15 @@ export function buildContext(input: {
   text: string
   redactionEdits?: readonly RedactionEdit[]
   approved?: boolean
-}): { ok: true; context: ApprovedContext } | { ok: false; problem: ContextProblem } {
+}):
+  | { ok: true; context: ApprovedContext }
+  | { ok: false; problem: ContextProblem } {
   const redacted = applyRedactions(input.text, input.redactionEdits ?? [])
   if (!redacted.ok) {
-    return { ok: false, problem: { reason: 'invalid-edit', detail: redacted.detail } }
+    return {
+      ok: false,
+      problem: { reason: 'invalid-edit', detail: redacted.detail },
+    }
   }
   const text = redacted.text
   if (text.length === 0) {
@@ -157,11 +182,14 @@ export function buildContext(input: {
     ok: true,
     context: {
       kind: input.kind,
+      action: input.action ?? null,
       hostId: input.hostId,
       sessionId: input.sessionId,
       backendSessionId: input.backendSessionId ?? null,
       bytes,
-      contentSha256: createHashOf(text),
+      contentSha256: '',
+      approvalVersion: APPROVAL_PROTOCOL_VERSION,
+      destination: null,
       preview: text,
       text,
       approved: input.approved ?? false,
@@ -176,9 +204,32 @@ export function buildContext(input: {
  * Checked immediately before a request is dispatched. An approval that survives a
  * text change is not an approval of what is actually sent.
  */
-export function contextStillApproved(context: ApprovedContext): boolean {
+export async function contextStillApproved(
+  context: ApprovedContext,
+): Promise<boolean> {
   if (!context.approved) return false
-  return createHashOf(context.text) === context.contentSha256
+  if (context.approvalVersion !== APPROVAL_PROTOCOL_VERSION) return false
+  if (!/^[0-9a-f]{64}$/.test(context.contentSha256)) return false
+  return (await createHashOf(context.text)) === context.contentSha256
+}
+
+/**
+ * Does the approval still name the profile the user is looking at?
+ *
+ * The backend repeats this against the row it re-reads. This copy exists so the
+ * renderer can refuse without a round trip when a profile was edited while the dock
+ * stayed open.
+ */
+export function contextDestinationMatches(
+  context: ApprovedContext,
+  profile: { id: string; endpoint: string; modelId: string },
+): boolean {
+  if (!context.destination) return false
+  if (context.destination.profileId !== profile.id) return false
+  if (context.destination.modelId !== profile.modelId) return false
+  const approved = canonicalEndpoint(context.destination.endpoint)
+  const current = canonicalEndpoint(profile.endpoint)
+  return approved !== null && approved === current
 }
 
 /**
@@ -200,7 +251,10 @@ export function contextMatchesSession(
   // Only compared when the context actually recorded one. A selection with no backend
   // session cannot be checked against a real one, and refusing it would break every
   // local-terminal case — where there is no remote host to be wrong about.
-  if (context.backendSessionId === undefined || context.backendSessionId === null) {
+  if (
+    context.backendSessionId === undefined ||
+    context.backendSessionId === null
+  ) {
     return true
   }
   return context.backendSessionId === visibleBackendSessionId

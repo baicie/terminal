@@ -163,6 +163,66 @@ test('every smoke build command passes the feature', () => {
   }
 })
 
+test('the upgrade E2E smoke build passes smoke-probe with its vault probe', () => {
+  /*
+   * The frontend flag and the Rust feature are two halves of one build. Measured on
+   * this host: `VITE_TERMINAL_SMOKE_BUILD=1` with only `smoke-vault-probe` compiled
+   * an app whose bootstrap called `terminal_smoke_config`, a command the binary did
+   * not have. It rendered `main.tsx evaluated` and stopped, so the upgrade harness
+   * waited for a database the app never opened.
+   */
+  const workflow = readFileSync(
+    path.join(ROOT, '.github/workflows/upgrade-e2e.yml'),
+    'utf8',
+  )
+  assert.doesNotMatch(
+    workflow,
+    /pnpm tauri build/,
+    'the upgrade workflow must not assemble a Tauri build itself',
+  )
+  const wrapper = workflow
+    .split('\n')
+    .find(line => line.includes('node scripts/build-tauri.mjs'))
+  assert.ok(wrapper, 'the upgrade workflow must call the build wrapper')
+  assert.match(
+    workflow,
+    /--mode smoke-evidence/,
+    'the workflow must declare the smoke-evidence mode',
+  )
+  assert.match(
+    workflow,
+    /--extra-feature smoke-vault-probe/,
+    'the workflow must pass the vault probe as an explicit extra feature',
+  )
+  assert.match(
+    workflow,
+    /--frontend-env VITE_TERMINAL_VAULT_PROBE=1/,
+    'the workflow must pass the vault probe frontend flag through the wrapper',
+  )
+})
+
+test('the macOS upgrade harness activates the delayed B window', () => {
+  /*
+   * A background WKWebView throttles the smoke-only between-migration timers. The
+   * measured symptom was a pending marker plus a verified snapshot but no new
+   * columns after 120 s; activating the app completed the same migration quickly.
+   */
+  const harness = readFileSync(
+    path.join(ROOT, 'scripts/verify-install/upgrade-e2e.mjs'),
+    'utf8',
+  )
+  assert.match(
+    harness,
+    /ensureMacProcessFrontmost/,
+    'the upgrade harness must activate the macOS app before waiting for schema',
+  )
+  assert.match(
+    harness,
+    /B window frontmost/,
+    'the report must say whether the window was brought to the front',
+  )
+})
+
 test('the derived commands put --features where cargo can see it', () => {
   // The contract itself is tested in `build-contract.test.mjs`; this asserts the strings
   // the evidence file records carry the same property, because those are what a reader of

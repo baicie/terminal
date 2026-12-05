@@ -29,8 +29,16 @@
 use crate::db_recovery::{self, RecoveryLock, RuntimeInstanceLock};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, Runtime, State};
+
+use crate::credential_commands::platform_provider;
+use crate::credential_migration::MigrationSecretProvider;
+use crate::credential_ref::{parse, CredentialRefParse, CredentialResourceType};
+use crate::credential_session::parse_system_ref;
 
 /// What a backup file on disk is. Written beside the snapshot as
 /// `manual-<epoch>.manifest.json`, and read back before any restore.
@@ -51,6 +59,12 @@ pub struct BackupManifest {
     pub created_at: u64,
     pub tables: u64,
     pub rows: i64,
+    /// Present on backups taken after OS providers were introduced. Older
+    /// manifests default to no external references.
+    #[serde(default)]
+    pub local_profile_id: Option<String>,
+    #[serde(default)]
+    pub external_credential_refs: u64,
 }
 
 const MANIFEST_SCHEMA: &str = "v1";
@@ -219,6 +233,8 @@ pub fn write_manifest(
             .unwrap_or_default(),
         tables: report.tables,
         rows: report.rows,
+        local_profile_id: report.local_profile_id.clone(),
+        external_credential_refs: report.external_credential_refs,
     };
     let path = manifest_path_for(snapshot);
     let text = serde_json::to_string_pretty(&manifest)
@@ -227,6 +243,181 @@ pub fn write_manifest(
         .map_err(|error| format!("could not write {}: {error}", path.display()))?;
     let _ = directory;
     Ok(path)
+}
+
+/// One credential pointer read from a backup snapshot.
+#[derive(Debug, Clone)]
+struct BackupCredentialRef {
+    resource_type: CredentialResourceType,
+    resource_id: String,
+    raw: String,
+}
+
+/// What the backup's credential pointers can actually reach on this device.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct RestoreCredentialScan {
+    external_credential_refs: u64,
+    missing_external_credential_refs: u64,
+    credentials_need_rebind: bool,
+}
+
+/// Read the owner rows from the *backup* database, not the live one.
+///
+/// The manifest's external count is a hint written at backup time. A restore
+/// decides what it needs from the bytes it is about to apply, so an older
+/// manifest without the field cannot hide a system reference.
+async fn referenced_credentials(database: &Path) -> Result<Vec<BackupCredentialRef>, String> {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .filename(database)
+                .read_only(true),
+        )
+        .await
+        .map_err(|error| format!("could not read the backup database: {error}"))?;
+
+    let mut refs = Vec::new();
+    for (table, column, resource_type) in [
+        ("hosts", "credential_ref", CredentialResourceType::Host),
+        ("ssh_keys", "credential_ref", CredentialResourceType::SshKey),
+        (
+            "ai_model_profiles",
+            "secret_ref",
+            CredentialResourceType::Model,
+        ),
+    ] {
+        if !table_has_column(&pool, table, column).await? {
+            continue;
+        }
+        // Table and column names are static constants in this function; values
+        // never reach SQL text.
+        let sql = format!(
+            "SELECT id, {column} FROM {table} \
+             WHERE {column} IS NOT NULL AND trim({column}) <> ''"
+        );
+        let rows: Vec<(String, String)> = sqlx::query_as(&sql)
+            .fetch_all(&pool)
+            .await
+            .map_err(|error| format!("could not read {table} credentials: {error}"))?;
+        refs.extend(
+            rows.into_iter()
+                .map(|(resource_id, raw)| BackupCredentialRef {
+                    resource_type,
+                    resource_id,
+                    raw,
+                }),
+        );
+    }
+    pool.close().await;
+    Ok(refs)
+}
+
+async fn table_has_column(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    table: &str,
+    column: &str,
+) -> Result<bool, String> {
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .bind(table)
+            .fetch_optional(pool)
+            .await
+            .map_err(|error| format!("could not inspect the backup schema: {error}"))?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    let columns: Vec<(String,)> = sqlx::query_as("SELECT name FROM pragma_table_info(?)")
+        .bind(table)
+        .fetch_all(pool)
+        .await
+        .map_err(|error| format!("could not inspect {table} columns: {error}"))?;
+    Ok(columns.iter().any(|(name,)| name == column))
+}
+
+/// Verify the external entries a backup points at without returning their bytes.
+///
+/// Vault references are covered by the copied `vault.json`. System-provider
+/// references are not: they name entries that live outside the backup. On this
+/// device we probe each entry (same profile, correct generation and every kind)
+/// so a restore can distinguish "the OS entries still exist" from "the backup
+/// only contains a pointer". A missing entry, a different profile, a damaged
+/// reference or an unavailable provider all produce the same safe answer: the
+/// user must rebind.
+async fn scan_restore_credentials<F>(
+    database: &Path,
+    current_profile_id: Option<&str>,
+    provider_for: F,
+) -> Result<RestoreCredentialScan, String>
+where
+    F: Fn(&str) -> Option<Arc<dyn MigrationSecretProvider>>,
+{
+    let refs = referenced_credentials(database).await?;
+    let mut providers: HashMap<String, Option<Arc<dyn MigrationSecretProvider>>> = HashMap::new();
+    let mut scan = RestoreCredentialScan::default();
+
+    for reference in refs {
+        if matches!(
+            parse(Some(&reference.raw), reference.resource_type),
+            CredentialRefParse::Valid(parsed) if parsed.provider == "vault"
+        ) {
+            continue;
+        }
+        scan.external_credential_refs += 1;
+        let Some(current_profile_id) = current_profile_id else {
+            scan.missing_external_credential_refs += 1;
+            continue;
+        };
+
+        let system = match parse_system_ref(&reference.raw) {
+            Ok(system) => system,
+            Err(_) => {
+                scan.missing_external_credential_refs += 1;
+                continue;
+            }
+        };
+        if system
+            .profile_id
+            .as_deref()
+            .is_none_or(|bound| bound != current_profile_id)
+        {
+            scan.missing_external_credential_refs += 1;
+            continue;
+        }
+        let provider = providers
+            .entry(system.provider.clone())
+            .or_insert_with(|| provider_for(&system.provider))
+            .clone();
+        let Some(provider) = provider else {
+            scan.missing_external_credential_refs += 1;
+            continue;
+        };
+
+        let mut complete = true;
+        for kind in &system.kinds {
+            match provider
+                .read(
+                    reference.resource_type,
+                    &reference.resource_id,
+                    system.version,
+                    kind,
+                )
+                .await
+            {
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if !complete {
+            scan.missing_external_credential_refs += 1;
+        }
+    }
+
+    scan.credentials_need_rebind = scan.missing_external_credential_refs > 0;
+    Ok(scan)
 }
 
 /// What a restore would do, without doing it.
@@ -244,6 +435,11 @@ pub struct RestorePreview {
     /// Where the pre-restore snapshot will be written. Named up front so the user can see
     /// that the state being replaced is being kept.
     pub pre_restore_snapshot: String,
+    pub external_credential_refs: u64,
+    pub missing_external_credential_refs: u64,
+    pub source_local_profile_id: Option<String>,
+    pub current_local_profile_id: Option<String>,
+    pub credentials_need_rebind: bool,
 }
 
 /// One backup directory entry, as the restore list shows it.
@@ -339,18 +535,31 @@ pub fn user_backup_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<BackupEntry
 /// first, so the confirmation dialog is only ever shown for a backup that would actually
 /// apply.
 #[tauri::command]
-pub fn user_backup_inspect(manifest_path: String) -> Result<RestorePreview, String> {
+pub async fn user_backup_inspect<R: Runtime>(
+    app: AppHandle<R>,
+    manifest_path: String,
+) -> Result<RestorePreview, String> {
     let manifest_file = PathBuf::from(&manifest_path);
     let manifest = read_and_verify_manifest(&manifest_file).map_err(|error| error.to_string())?;
     let directory = manifest_file
         .parent()
         .ok_or_else(|| "the manifest has no parent directory".to_string())?;
+    let current_local_profile_id = crate::credential_keychain::local_profile_id(&app).ok();
+    let source_database = directory.join(&manifest.database_file);
+    let provider_profile = current_local_profile_id.clone();
+    let credential_scan = scan_restore_credentials(
+        &source_database,
+        current_local_profile_id.as_deref(),
+        |provider| {
+            provider_profile
+                .as_deref()
+                .and_then(|profile| platform_provider(provider, profile).ok())
+        },
+    )
+    .await?;
     Ok(RestorePreview {
         manifest_path: manifest_path.clone(),
-        database_path: directory
-            .join(&manifest.database_file)
-            .display()
-            .to_string(),
+        database_path: source_database.display().to_string(),
         database_sha256: manifest.database_sha256.clone(),
         vault_path: manifest
             .vault_file
@@ -364,6 +573,11 @@ pub fn user_backup_inspect(manifest_path: String) -> Result<RestorePreview, Stri
             .join(format!("pre-restore-{}.db", manifest.created_at))
             .display()
             .to_string(),
+        external_credential_refs: credential_scan.external_credential_refs,
+        missing_external_credential_refs: credential_scan.missing_external_credential_refs,
+        credentials_need_rebind: credential_scan.credentials_need_rebind,
+        source_local_profile_id: manifest.local_profile_id.clone(),
+        current_local_profile_id,
     })
 }
 
@@ -433,6 +647,9 @@ pub struct RestoreOutcome {
     pub pre_restore_snapshot: String,
     pub pre_restore_vault: Option<String>,
     pub stages: Vec<String>,
+    pub external_credential_refs: u64,
+    pub missing_external_credential_refs: u64,
+    pub credentials_need_rebind: bool,
 }
 
 /// Tauri command: apply a verified backup over the live data.
@@ -510,6 +727,17 @@ pub async fn user_backup_restore<R: Runtime>(
                 .to_string(),
         );
     }
+    // This probes OS entries and can prompt. Do it only after the command is
+    // already allowed to proceed, not before a refusal that will not restore.
+    let current_profile = crate::credential_keychain::local_profile_id(&app).ok();
+    let provider_profile = current_profile.clone();
+    let credential_scan =
+        scan_restore_credentials(&source_database, current_profile.as_deref(), |provider| {
+            provider_profile
+                .as_deref()
+                .and_then(|profile| platform_provider(provider, profile).ok())
+        })
+        .await?;
     db_recovery::ensure_lock(&lock, &data_directory)?;
 
     let result = apply_restore(
@@ -528,7 +756,11 @@ pub async fn user_backup_restore<R: Runtime>(
         Ok(_) => db_recovery::release_lock(&lock),
         Err(_) => db_recovery::release_lock(&lock),
     }
-    result
+    let mut outcome = result?;
+    outcome.external_credential_refs = credential_scan.external_credential_refs;
+    outcome.missing_external_credential_refs = credential_scan.missing_external_credential_refs;
+    outcome.credentials_need_rebind = credential_scan.credentials_need_rebind;
+    Ok(outcome)
 }
 
 struct ApplyRestoreArgs<'a> {
@@ -674,6 +906,9 @@ async fn apply_restore(
         pre_restore_snapshot: pre_restore.display().to_string(),
         pre_restore_vault: pre_restore_vault.as_ref().map(|p| p.display().to_string()),
         stages,
+        external_credential_refs: manifest.external_credential_refs,
+        missing_external_credential_refs: 0,
+        credentials_need_rebind: false,
     })
 }
 

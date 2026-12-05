@@ -101,6 +101,7 @@ async function inspectMacos(installer) {
     if (!existsSync(binary)) throw new Error('CFBundleExecutable does not exist: ' + binary)
     const arch = (await run('lipo', ['-archs', binary])).stdout.trim()
     checks.push('plist identity and executable read')
+    checks.push('payload executable sha256=' + sha256File(binary))
     return {
       platform: 'darwin',
       bundleName: appName,
@@ -108,6 +109,8 @@ async function inspectMacos(installer) {
       version,
       arch,
       executable: executableName,
+      executablePath: binary,
+      executableSha256: sha256File(binary),
       checks,
       status: 'PASS',
     }

@@ -3,6 +3,7 @@ import {
   importResources,
   importWithSecretPolicy,
 } from './sync-import'
+import type { ImportReport } from './sync-import'
 import type {
   ImportSecretsDiagnosis,
   ImportSecretsPolicy,
@@ -45,15 +46,24 @@ export async function importDataWithSecretPolicy(
   content: string,
   mergeMode: MergeMode,
   options: { policy: ImportSecretsPolicy },
-): Promise<{ stats: ImportStats, diagnosis: ImportSecretsDiagnosis }> {
+): Promise<{
+  stats: ImportStats
+  diagnosis: ImportSecretsDiagnosis
+  report: ImportReport
+}> {
   const data = JSON.parse(content) as ExportData
   if (!data.version || !data.exportedAt)
     throw new Error('Invalid export file format')
   const stats = createImportStats()
-  const { diagnosis } = await importWithSecretPolicy(data, mergeMode, stats, {
-    policy: options.policy,
-  })
-  return { stats, diagnosis }
+  const { diagnosis, report } = await importWithSecretPolicy(
+    data,
+    mergeMode,
+    stats,
+    {
+      policy: options.policy,
+    },
+  )
+  return { stats, diagnosis, report }
 }
 
 export function previewImportData(content: string): ExportData | null {

@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   CPU_SAMPLE_MS,
-  PROBE_COMMANDS,
   PROBE_TTL_MS,
   emptyMetrics,
   formatBytes,
@@ -18,30 +17,6 @@ import {
   ratioPercent,
   type ProbeResult,
 } from './server-inspector'
-
-describe('the probe commands are a fixed allowlist', () => {
-  it('uses only literals, with no interpolation point', () => {
-    // A probe runs shell commands on someone's server. Nothing in this feature may
-    // build a command from data — that is the line between reading facts and running
-    // whatever a model suggested.
-    for (const [platform, command] of Object.entries(PROBE_COMMANDS)) {
-      expect(typeof command, platform).toBe('string')
-      // No template placeholders or shell substitution of variables.
-      expect(command).not.toMatch(/\$\{/)
-      expect(command).not.toMatch(/\$[A-Za-z_]/)
-    }
-  })
-
-  it('covers linux and darwin, and nothing else', () => {
-    expect(Object.keys(PROBE_COMMANDS).sort()).toEqual(['darwin', 'linux'])
-  })
-
-  it('suppresses missing tools rather than surfacing their errors', () => {
-    // `2>/dev/null` per line: a host without `free` should produce a gap, not an
-    // error string the parser has to absorb.
-    expect(PROBE_COMMANDS.linux).toContain('2>/dev/null')
-  })
-})
 
 describe('linux output', () => {
   it('parses a complete result', () => {
@@ -86,7 +61,6 @@ describe('linux output', () => {
     expect(metrics.cpuPercent).toBeNull()
   })
 })
-
 describe('darwin output', () => {
   it('computes uptime from the boot timestamp', () => {
     const boot = Math.floor(Date.now() / 1000) - 3600
@@ -108,6 +82,34 @@ describe('darwin output', () => {
   it('rejects a boot timestamp that is not a number', () => {
     const { metrics } = parseProbeOutput('uptime={ sec = abc, usec = 0 }\n', 'darwin')
     expect(metrics.uptimeSeconds).toBeNull()
+  })
+})
+
+describe('windows output', () => {
+  it('parses the fixed PowerShell reading', () => {
+    const output = [
+      'os=Microsoft Windows 11 Pro',
+      'uptime=86400',
+      'mem=17179869184 8589934592',
+      'disk=512110190592 256055095296',
+    ].join('\n')
+    const { metrics, notes } = parseProbeOutput(output, 'windows')
+    expect(metrics).toMatchObject({
+      os: 'Microsoft Windows 11 Pro',
+      uptimeSeconds: 86400,
+      memoryTotalBytes: 17179869184,
+      memoryUsedBytes: 8589934592,
+      diskTotalBytes: 512110190592,
+      diskUsedBytes: 256055095296,
+      load1: null,
+    })
+    expect(notes).toEqual([])
+  })
+
+  it('keeps load null because Windows has no Unix load averages', () => {
+    const { metrics } = parseProbeOutput('os=Windows\n', 'windows')
+    expect(metrics.load1).toBeNull()
+    expect(metrics.cpuPercent).toBeNull()
   })
 })
 
@@ -178,16 +180,21 @@ describe('formatting never invents a value', () => {
 })
 
 describe('platform detection', () => {
-  it('recognises the two platforms with probes', () => {
+  it('recognises the three platforms with probes', () => {
     expect(platformFor('Linux')).toBe('linux')
     expect(platformFor('Darwin')).toBe('darwin')
+    expect(platformFor('Windows_NT')).toBe('windows')
+    expect(platformFor('MINGW64_NT-10.0-19045')).toBe('windows')
+    expect(platformFor('CYGWIN_NT-10.0')).toBe('windows')
+    expect(platformFor('Microsoft Windows [Version 10.0.19045.3803]')).toBe(
+      'windows',
+    )
   })
 
   it('returns null for anything else rather than guessing', () => {
     // Running Linux commands against a BSD host produces errors that look like
     // permission problems; telling the user the wrong thing is worse than nothing.
     expect(platformFor('FreeBSD')).toBeNull()
-    expect(platformFor('Windows_NT')).toBeNull()
     expect(platformFor(null)).toBeNull()
   })
 })
@@ -198,46 +205,5 @@ describe('an all-null metric set is the starting point', () => {
     for (const [key, value] of Object.entries(metrics)) {
       expect(value, key).toBeNull()
     }
-  })
-})
-
-// ---------------------------------------------------------------------------
-// The macOS uptime probe must read `sec`, not `usec`.
-//
-// Measured on a real SSH session: the dock showed `Uptime 20767d 18h` — 56 years.
-// The command was
-//
-//     sed 's/.*sec = \([0-9]*\).*/\1/'
-//
-// and `kern.boottime` is `{ sec = 1795089539, usec = 761765 } …`. `.*` is greedy, so
-// it matched through to the *last* `= ` and returned the microseconds field.
-// ---------------------------------------------------------------------------
-
-describe('the darwin uptime probe command', () => {
-  it('anchors on the sec field so usec cannot be selected', () => {
-    // `PROBE_COMMANDS.darwin` is already the joined shell script.
-    const command = String(PROBE_COMMANDS.darwin)
-    const uptimeLine = command
-      .split('; ')
-      .find(part => part.includes('kern.boottime'))
-    expect(uptimeLine, 'the darwin probe must read kern.boottime').toBeTruthy()
-    // A leading `.*` is what allowed usec to win: `[^0-9]*` cannot cross a digit,
-    // so the match stops at the first `sec = `.
-    expect(
-      uptimeLine,
-      'a greedy leading .* selects the usec field',
-    ).not.toMatch(/s\/\.\*sec/)
-    expect(uptimeLine).toMatch(/s\/\[\^0-9\]\*sec/)
-  })
-
-  it('extracts the seconds field from a real kern.boottime line', () => {
-    // The parser side is already covered; this pins the field the command must yield.
-    const { metrics } = parseProbeOutput('os=Darwin\nuptime=1795089539\n', 'darwin')
-    const age = Math.round(Date.now() / 1000) - 1795089539
-    expect(metrics.uptimeSeconds).toBeGreaterThan(0)
-    expect(
-      age,
-      'a plausible uptime, not the ~56 years a microsecond field produces',
-    ).toBeLessThan(60 * 60 * 24 * 365 * 30)
   })
 })

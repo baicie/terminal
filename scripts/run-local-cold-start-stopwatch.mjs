@@ -5,6 +5,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseShellProbeResult } from './run-terminal-shell-probe.mjs'
+import { computeSourceFingerprint } from './check-verification-evidence.mjs'
+import { execFileSync } from 'node:child_process'
 import {
   MEASUREMENT_DIRECTORY_CLEANUP_OPTIONS,
   runColdStartStopwatch,
@@ -40,6 +42,20 @@ function absolute(value, label) {
 
 export function createLocalColdStartNonce() {
   return `local_${randomBytes(12).toString('hex')}`
+}
+
+/**
+ * A stable commit SHA when git is unavailable or HEAD is not a full SHA.
+ *
+ * The provenance contract requires 40 lowercase hex characters. Returning an
+ * abbreviated value, a symbolic ref, or `null` makes the report look complete
+ * while failing the very binding it exists for, so an unresolved value stays
+ * `null` and the summarizer's `--expected-source-sha` check refuses it.
+ */
+export function fullSourceSha(value) {
+  return typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
+    ? value
+    : null
 }
 
 function parseArguments(argv) {
@@ -82,6 +98,18 @@ export async function runLocalColdStartStopwatch({
     )
   }
   const executable = absolute(appPath, 'local cold-start stopwatch app path')
+  const sourceFingerprint = await computeSourceFingerprint()
+  let sourceSha = null
+  try {
+    sourceSha = fullSourceSha(
+      execFileSync('git', ['rev-parse', 'HEAD'], {
+        cwd: PROJECT_ROOT,
+        encoding: 'utf8',
+      }).trim(),
+    )
+  } catch {
+    sourceSha = null
+  }
   const runDirectory = await dependencies.mkdtemp(
     path.join(dependencies.tempDirectory, 'terminal-local-cold-'),
   )
@@ -119,7 +147,11 @@ export async function runLocalColdStartStopwatch({
       nonce,
       environment: probeEnvironment,
       unsetEnvironmentKeys: PROBE_ENVIRONMENT_KEYS,
-      dependencies,
+      dependencies: {
+        ...dependencies,
+        sourceSha,
+        sourceFingerprint,
+      },
     })
     const probeResult = parseShellProbeResult(
       await dependencies.readFile(resultPath, 'utf8'),

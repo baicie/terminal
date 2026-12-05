@@ -52,6 +52,7 @@ function reportFor(scenario, overrides = {}) {
   return {
     provider: 'upgrade-e2e',
     contractVersion: CONTRACT_VERSION,
+    candidateSource: scenario === 'normal' || scenario === 'downgrade',
     sourceSha: 'c'.repeat(40),
     runId: 'run-1',
     scenario,
@@ -75,11 +76,20 @@ function reportFor(scenario, overrides = {}) {
       version: '0.0.1-dev.2',
       installer: '/tmp/B.dmg',
       sha256: 'b'.repeat(64),
+      manifestSha256: 'e'.repeat(64),
       identifier: 'com.baicie.termius',
       arch: 'arm64',
       status: 'PASS',
       problems: [],
       expected: { sha256: 'b'.repeat(64) },
+      executableSha256: 'd'.repeat(64),
+    },
+    bBuild: {
+      buildMode: 'smoke-evidence',
+      manifestSha256: 'e'.repeat(64),
+      sourceCommit: 'c'.repeat(40),
+      sourceFingerprint: 'f'.repeat(64),
+      artifactBinarySha256: 'd'.repeat(64),
     },
     schema: {
       beforeHostColumns: ['id', 'name'],

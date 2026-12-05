@@ -31,6 +31,10 @@ export default {
     'Sélectionnez un fichier JSON précédemment exporté pour importer des données.',
   'settings.selectImportFile': 'Sélectionner le fichier',
   'settings.importPreview': "Aperçu de l'importation :",
+  'settings.importConflicts':
+    "{{count}} élément(s) utilisent un ID existant avec une cible différente. Le remplacement supprimera la référence locale et exigera un rebinding.",
+  'settings.importConflictAcknowledge':
+    'Je comprends que ces justificatifs locaux ne seront plus utilisés par les lignes importées.',
   'settings.hosts': '{{count}} hôte(s)',
   'settings.groups': '{{count}} groupe(s)',
   'settings.snippets': '{{count}} snippet(s)',
@@ -44,6 +48,9 @@ export default {
     'Les éléments existants avec le même ID seront écrasés.',
   'settings.importing': 'Importation...',
   'settings.importSuccess': 'Importation réussie !',
+  'settings.importPreservedReferences': '{{count}} référence(s) d’identifiant locale(s) ont été conservées car la cible de l’hôte n’a pas changé.',
+  'settings.importClearedReferences': '{{count}} référence(s) d’identifiant locale(s) ont été explicitement dissociées car la cible a changé ; ces hôtes doivent être re-liés.',
+  'settings.importReboundCredentials': '{{count}} identifiant(s) ont été explicitement liés à cet appareil.',
   'settings.securityWarning':
     "Le fichier exporté ne contient aucun mot de passe ni clé privée. Chaque hôte ne conserve qu'une description des identifiants qu'il avait ; une restauration sur un autre appareil vous demandera de les redéfinir.",
   'settings.importSecretsTitle': 'Cette sauvegarde contient des identifiants en clair',
@@ -281,6 +288,10 @@ export default {
   'settings.ai.keyHint': 'Stockée chiffrée dans le coffre. Elle n’est jamais écrite dans la base, les journaux ou les erreurs.',
   'settings.ai.keyStored': 'Clé enregistrée',
   'settings.ai.noKey': 'Aucune clé enregistrée',
+  'settings.ai.keyUnreadable':
+    "Cette version ne peut pas lire la référence de clé stockée. Saisissez à nouveau la clé ou rebindez-la sur une version qui prend en charge son fournisseur.",
+  'settings.ai.keyUnreadableHint':
+    'Saisissez une clé pour remplacer la référence illisible',
   'settings.ai.maxTokens': 'Tokens de sortie max.',
   'settings.ai.timeout': 'Délai (ms)',
   'settings.ai.streaming': 'Réponse en flux',

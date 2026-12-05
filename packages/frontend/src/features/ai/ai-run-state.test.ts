@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canStartRun,
   idleRun,
+  isRetryableFailure,
   isRunning,
   isTerminalFailure,
   reduceRun,
@@ -12,7 +13,11 @@ import {
 
 function started(runId = 'r1'): AiRun {
   let state = reduceRun(idleRun(), {
-    type: 'prepare', runId, action: 'explain-selection', sessionId: 'tab-1', hostId: 'h-1',
+    type: 'prepare',
+    runId,
+    action: 'explain-selection',
+    sessionId: 'tab-1',
+    hostId: 'h-1',
   })
   state = reduceRun(state, { type: 'start', runId })
   return state
@@ -21,7 +26,11 @@ function started(runId = 'r1'): AiRun {
 describe('a normal run', () => {
   it('goes prepare → start → chunk → complete', () => {
     let state = reduceRun(idleRun(), {
-      type: 'prepare', runId: 'r1', action: 'explain-selection', sessionId: 'tab-1', hostId: 'h-1',
+      type: 'prepare',
+      runId: 'r1',
+      action: 'explain-selection',
+      sessionId: 'tab-1',
+      hostId: 'h-1',
     })
     expect(state.status).toBe('preparing')
     state = reduceRun(state, { type: 'start', runId: 'r1' })
@@ -44,7 +53,11 @@ describe('a normal run', () => {
 
   it('allows a context-approval pause', () => {
     let state = reduceRun(idleRun(), {
-      type: 'prepare', runId: 'r1', action: 'draft-command', sessionId: 'tab-1', hostId: null,
+      type: 'prepare',
+      runId: 'r1',
+      action: 'draft-command',
+      sessionId: 'tab-1',
+      hostId: null,
     })
     state = reduceRun(state, { type: 'await-context', runId: 'r1' })
     expect(state.status).toBe('awaiting-context')
@@ -61,7 +74,11 @@ describe('the late-chunk rule', () => {
     state = reduceRun(state, { type: 'chunk', runId: 'r1', text: 'old' })
     // A second run begins.
     state = reduceRun(state, {
-      type: 'prepare', runId: 'r2', action: 'explain-error', sessionId: 'tab-1', hostId: null,
+      type: 'prepare',
+      runId: 'r2',
+      action: 'explain-error',
+      sessionId: 'tab-1',
+      hostId: null,
     })
     state = reduceRun(state, { type: 'start', runId: 'r2' })
     // r1's stream is still delivering.
@@ -83,7 +100,11 @@ describe('the late-chunk rule', () => {
   it('drops a completion from a previous run', () => {
     let state = started('r1')
     state = reduceRun(state, {
-      type: 'prepare', runId: 'r2', action: 'explain-error', sessionId: null, hostId: null,
+      type: 'prepare',
+      runId: 'r2',
+      action: 'explain-error',
+      sessionId: null,
+      hostId: null,
     })
     state = reduceRun(state, { type: 'start', runId: 'r2' })
     state = reduceRun(state, { type: 'complete', runId: 'r1' })
@@ -105,7 +126,9 @@ describe('cancel', () => {
 
   it('cannot cancel a finished run', () => {
     const completed = reduceRun(started(), { type: 'complete', runId: 'r1' })
-    expect(reduceRun(completed, { type: 'cancel', runId: 'r1' }).status).toBe('completed')
+    expect(reduceRun(completed, { type: 'cancel', runId: 'r1' }).status).toBe(
+      'completed',
+    )
   })
 
   it('blocks starting a new run while cancelling', () => {
@@ -117,7 +140,8 @@ describe('cancel', () => {
 describe('failure', () => {
   it('records a structured failure', () => {
     const state = reduceRun(started(), {
-      type: 'fail', runId: 'r1',
+      type: 'fail',
+      runId: 'r1',
       failure: { kind: 'unauthorized', message: 'The API key was rejected.' },
     })
     expect(state.status).toBe('failed')
@@ -129,7 +153,9 @@ describe('failure', () => {
     // failed one.
     let state = reduceRun(started(), { type: 'complete', runId: 'r1' })
     state = reduceRun(state, {
-      type: 'fail', runId: 'r1', failure: { kind: 'offline', message: 'gone' },
+      type: 'fail',
+      runId: 'r1',
+      failure: { kind: 'offline', message: 'gone' },
     })
     expect(state.status).toBe('completed')
   })
@@ -152,8 +178,12 @@ describe('failure', () => {
     state = reduceRun(state, { type: 'chunk', runId: 'r1', text: 'It lists ' })
     state = reduceRun(state, { type: 'chunk', runId: 'r1', text: 'pods' })
     state = reduceRun(state, {
-      type: 'fail', runId: 'r1',
-      failure: { kind: 'incomplete', message: 'The provider stopped mid-answer.' },
+      type: 'fail',
+      runId: 'r1',
+      failure: {
+        kind: 'incomplete',
+        message: 'The provider stopped mid-answer.',
+      },
     })
 
     expect(state.status).toBe('failed')
@@ -179,7 +209,10 @@ describe('session changes', () => {
     // The design's rule: an old response must not be presented as the new session's.
     let state = started()
     state = reduceRun(state, { type: 'chunk', runId: 'r1', text: 'answer' })
-    state = reduceRun(state, { type: 'session-changed', visibleSessionId: 'tab-2' })
+    state = reduceRun(state, {
+      type: 'session-changed',
+      visibleSessionId: 'tab-2',
+    })
     expect(state.stale).toBe(true)
     // The text is kept so the user can still read it; only its framing changes.
     expect(state.text).toBe('answer')
@@ -187,20 +220,34 @@ describe('session changes', () => {
 
   it('clears stale when the user returns to the original session', () => {
     let state = started()
-    state = reduceRun(state, { type: 'session-changed', visibleSessionId: 'tab-2' })
+    state = reduceRun(state, {
+      type: 'session-changed',
+      visibleSessionId: 'tab-2',
+    })
     expect(state.stale).toBe(true)
-    state = reduceRun(state, { type: 'session-changed', visibleSessionId: 'tab-1' })
+    state = reduceRun(state, {
+      type: 'session-changed',
+      visibleSessionId: 'tab-1',
+    })
     expect(state.stale).toBe(false)
   })
 
   it('does nothing to an idle run', () => {
-    expect(reduceRun(idleRun(), { type: 'session-changed', visibleSessionId: 'tab-9' }).stale).toBe(false)
+    expect(
+      reduceRun(idleRun(), {
+        type: 'session-changed',
+        visibleSessionId: 'tab-9',
+      }).stale,
+    ).toBe(false)
   })
 })
 
 describe('reset', () => {
   it('returns to idle from any state', () => {
-    for (const state of [started(), reduceRun(started(), { type: 'cancel', runId: 'r1' })]) {
+    for (const state of [
+      started(),
+      reduceRun(started(), { type: 'cancel', runId: 'r1' }),
+    ]) {
       expect(reduceRun(state, { type: 'reset' }).status).toBe('idle')
     }
   })
@@ -227,10 +274,17 @@ describe('reset', () => {
  * saying so here is more useful than a comment claiming the behaviour is enforced.
  */
 describe('a rejected API key ends the run', () => {
-  const rejected = { kind: 'unauthorized' as const, message: 'The API key was rejected.' }
+  const rejected = {
+    kind: 'unauthorized' as const,
+    message: 'The API key was rejected.',
+  }
 
   it('leaves the run failed and does not restart it', () => {
-    let state = reduceRun(started(), { type: 'fail', runId: 'r1', failure: rejected })
+    let state = reduceRun(started(), {
+      type: 'fail',
+      runId: 'r1',
+      failure: rejected,
+    })
     expect(state.status).toBe('failed')
 
     /*
@@ -244,7 +298,9 @@ describe('a rejected API key ends the run', () => {
       { type: 'complete', runId: 'r1' } as const,
     ]) {
       state = reduceRun(state, event)
-      expect(state.status, `event ${event.type} revived a failed run`).toBe('failed')
+      expect(state.status, `event ${event.type} revived a failed run`).toBe(
+        'failed',
+      )
     }
     expect(state.failure).toMatchObject({ kind: 'unauthorized' })
   })
@@ -253,7 +309,11 @@ describe('a rejected API key ends the run', () => {
     // `canStartRun` is the gate the runtime consults before accepting a new request.
     // It answers "yes" for a failed run — that is the *user* retrying, which is the
     // behaviour we want, and it is a different thing from an automatic retry.
-    const failed = reduceRun(started(), { type: 'fail', runId: 'r1', failure: rejected })
+    const failed = reduceRun(started(), {
+      type: 'fail',
+      runId: 'r1',
+      failure: rejected,
+    })
     expect(canStartRun(failed)).toBe(true)
     expect(canStartRun({ ...failed, status: 'running' })).toBe(false)
   })
@@ -261,5 +321,12 @@ describe('a rejected API key ends the run', () => {
   it('the predicate agrees, for whoever wires a retry loop next', () => {
     expect(isTerminalFailure('unauthorized')).toBe(true)
     expect(isTerminalFailure('rate-limited')).toBe(false)
+    expect(isRetryableFailure('unauthorized')).toBe(false)
+    expect(isRetryableFailure('context-changed')).toBe(false)
+    expect(isRetryableFailure('rate-limited')).toBe(true)
+    expect(isRetryableFailure('offline')).toBe(true)
+    expect(isRetryableFailure('timeout')).toBe(true)
+    expect(isRetryableFailure('bad-response')).toBe(true)
+    expect(isRetryableFailure('incomplete')).toBe(true)
   })
 })

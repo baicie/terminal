@@ -3,6 +3,7 @@ import app from './app'
 import inspector from './inspector'
 import common from './common'
 import cmdPalette from './cmdPalette'
+import credentialStorage from './credentialStorage'
 import explorer from './explorer'
 import extensions from './extensions'
 import home from './home'
@@ -13,6 +14,7 @@ import logs from './logs'
 import portForward from './portForward'
 import serial from './serial'
 import settings from './settings'
+import settingsSections from './settingsSections'
 import sftp from './sftp'
 import snippets from './snippets'
 import startup from './startup'
@@ -30,6 +32,7 @@ export default {
   ...inspector,
   ...common,
   ...cmdPalette,
+  ...credentialStorage,
   ...explorer,
   ...extensions,
   ...home,
@@ -40,6 +43,7 @@ export default {
   ...portForward,
   ...serial,
   ...settings,
+  ...settingsSections,
   ...sftp,
   ...snippets,
   ...startup,

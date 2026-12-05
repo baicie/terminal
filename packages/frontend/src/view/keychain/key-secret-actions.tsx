@@ -7,7 +7,32 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ClearKeyCredentialAction } from './clear-key-credential-action'
+import { CredentialRebindAction } from '@/components/credential-storage/credential-rebind-action'
+import { isKnownProvider, type ProviderId } from '@/service/credential-provider-ids'
 import { toast } from '@/components/ui/sonner'
+
+function storedProvider(raw: string | null | undefined): ProviderId | null {
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw) as {
+      provider?: unknown
+      formatVersion?: unknown
+      version?: unknown
+      kinds?: unknown
+    }
+    if (
+      value.formatVersion !== 2 ||
+      typeof value.version !== 'number' ||
+      !Array.isArray(value.kinds) ||
+      !isKnownProvider(value.provider)
+    ) {
+      return null
+    }
+    return value.provider
+  } catch {
+    return null
+  }
+}
 
 /**
  * On-demand access to a stored key's private half.
@@ -42,7 +67,7 @@ export function KeySecretActions({
   const parsedRef =
     selectedKey?.credential_ref === null || selectedKey?.credential_ref === undefined
       ? null
-      : parseCredentialRef(selectedKey.credential_ref)
+      : parseCredentialRef(selectedKey.credential_ref, 'ssh-key')
   const refProblem = parsedRef && !parsedRef.ok ? parsedRef.problem : null
 
   const readSecret = useCallback(async (): Promise<string | null> => {
@@ -103,6 +128,23 @@ export function KeySecretActions({
   // like an empty one.
   if (!selectedKey || selectedKey.credential_ref === null || selectedKey.credential_ref === undefined) {
     return null
+  }
+
+  const provider = storedProvider(selectedKey.credential_ref)
+  if (provider !== null && provider !== 'vault') {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-muted-foreground">
+          {t('keychain.systemStored')}
+        </p>
+        <CredentialRebindAction
+          resourceType="ssh-key"
+          resourceId={selectedKey.id}
+          currentProvider={provider}
+          onMigrated={() => void onCleared?.()}
+        />
+      </div>
+    )
   }
 
   return (

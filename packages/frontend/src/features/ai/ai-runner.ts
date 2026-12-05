@@ -30,14 +30,24 @@ import {
   type AiFailure,
   type AiRun,
 } from './ai-run-state'
+import { REFUSAL_MESSAGES, type StartRefusal } from './ai-runner-refusal'
 import {
+  contextDestinationMatches,
   contextMatchesSession,
   contextStillApproved,
   type ApprovedContext,
 } from './context-review'
-import { checkEndpoint, profileProblem, type ModelProfilePublic } from './model-profile'
+import {
+  checkEndpoint,
+  profileProblem,
+  type ModelProfilePublic,
+} from './model-profile'
 import { RunIdIssuer } from './run-id-issuer'
-import { contextForIpc, type AiBackendEvent, type AiGenerateOutcome } from './ai-ipc'
+import {
+  contextForIpc,
+  type AiBackendEvent,
+  type AiGenerateOutcome,
+} from './ai-ipc'
 
 /** What the orchestration needs from the app, injected so it is testable. */
 export interface AiRuntimeDeps {
@@ -63,25 +73,12 @@ export interface AiRuntimeDeps {
   nextRunId(): string
 }
 
-/** The outcome of asking to start a run. */
-export type StartRefusal =
-  | 'no-profile'
-  | 'profile-unusable'
-  | 'context-not-approved'
-  | 'context-changed'
-  | 'session-changed'
-  | 'run-in-progress'
+export type { StartRefusal } from './ai-runner-refusal'
+export { failureForRefusal } from './ai-runner-refusal'
 
-export type StartResult = { ok: true; runId: string } | { ok: false; refusal: StartRefusal; message: string }
-
-const REFUSAL_MESSAGES: Record<StartRefusal, string> = {
-  'no-profile': 'Choose a model profile first.',
-  'profile-unusable': 'That model profile cannot be used right now.',
-  'context-not-approved': 'Review and approve the text before sending it.',
-  'context-changed': 'The text changed after you approved it. Review it again.',
-  'session-changed': 'You switched sessions. Re-select the text in this one.',
-  'run-in-progress': 'A request is already running. Cancel it or wait.',
-}
+export type StartResult =
+  | { ok: true; runId: string }
+  | { ok: false; refusal: StartRefusal; message: string }
 
 /**
  * The orchestrator.
@@ -136,7 +133,15 @@ export class AiRunner {
     const problem = profileProblem(input.profile)
     if (problem) return this.refuse('profile-unusable', problem)
     if (!input.context.approved) return this.refuse('context-not-approved')
-    if (!contextStillApproved(input.context)) return this.refuse('context-changed')
+    if (input.context.action !== input.action) {
+      return this.refuse('action-changed')
+    }
+    if (!contextDestinationMatches(input.context, input.profile)) {
+      return this.refuse('destination-changed')
+    }
+    if (!(await contextStillApproved(input.context))) {
+      return this.refuse('context-changed')
+    }
     if (
       !contextMatchesSession(
         input.context,
@@ -167,15 +172,12 @@ export class AiRunner {
 
     // Not awaited: the caller gets the run id immediately and observes progress
     // through `onState`. Waiting here would make the UI block for the whole answer.
-    void this.pump(
-      runId,
-      {
-        requestId: runId,
-        profileId: input.profile.id,
-        action: input.action,
-        context: ipcContext,
-      },
-    )
+    void this.pump(runId, {
+      requestId: runId,
+      profileId: input.profile.id,
+      action: input.action,
+      context: ipcContext,
+    })
     return { ok: true, runId }
   }
 
@@ -213,7 +215,11 @@ export class AiRunner {
       // this run, with the backend's sentence, so the dock has one thing to render.
       if (!outcome.sent && outcome.failure && this.state.runId === runId) {
         const status = this.state.status
-        if (status === 'running' || status === 'streaming' || status === 'cancelling') {
+        if (
+          status === 'running' ||
+          status === 'streaming' ||
+          status === 'cancelling'
+        ) {
           this.transition({ type: 'fail', runId, failure: outcome.failure })
         }
       }
@@ -255,7 +261,7 @@ export class AiRunner {
       // backend can be the one that ends the run though (its own cancel flag, or a
       // stop request from another surface), so record the cancel first rather than
       // dropping the event and leaving the dock streaming forever.
-      if (this.state.runId === runId && !this.isCancelling()) {
+      if (this.state.runId === runId && this.state.status !== 'cancelling') {
         this.transition({ type: 'cancel', runId })
       }
       this.transition({ type: 'cancelled', runId })
@@ -264,11 +270,8 @@ export class AiRunner {
     }
   }
 
-  private isCancelling(): boolean {
-    return this.state.status === 'cancelling'
-  }
-
-  private transition(event: Parameters<typeof reduceRun>[1]): void {    const next = reduceRun(this.state, event)
+  private transition(event: Parameters<typeof reduceRun>[1]): void {
+    const next = reduceRun(this.state, event)
     if (next === this.state) return
     this.state = next
     this.deps.onState(next)
@@ -285,9 +288,4 @@ export class AiRunner {
   private refuse(refusal: StartRefusal, message?: string): StartResult {
     return { ok: false, refusal, message: message ?? REFUSAL_MESSAGES[refusal] }
   }
-}
-
-/** A failure the UI can render without inventing one. */
-export function failureForRefusal(refusal: StartRefusal): AiFailure {
-  return { kind: 'no-profile', message: REFUSAL_MESSAGES[refusal] }
 }

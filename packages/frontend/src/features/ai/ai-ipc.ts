@@ -8,9 +8,10 @@
  * must never see a key, so the transport moved to Rust and this file is what is left
  * — `invoke`, a channel of events, and nothing secret.
  *
- * Note what is **not** in the request: endpoint, model, limits, key. They are read
- * from the stored profile on the backend, so a request cannot carry a value that
- * differs from what Settings last wrote. `profileId` is the only reference.
+ * The request carries an approval snapshot (endpoint and model the user saw). It is
+ * not an override: the backend re-reads the profile row, compares the snapshot to
+ * that row, and builds the network request only from the row. Limits and the key
+ * never cross this boundary.
  *
  * ## Why a missing command is a state, not a thrown error
  *
@@ -22,7 +23,7 @@
 
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { AiAction, AiFailure } from './ai-run-state'
-import type { ApprovedContext } from './context-review'
+import type { ApprovalDestination, ApprovedContext } from './context-review'
 
 /** A profile as the backend reports it: public fields only. */
 export interface AiProfilePublic {
@@ -57,6 +58,9 @@ export interface ApprovedContextForIpc {
   text: string
   contentSha256: string
   approved: boolean
+  approvalVersion: number
+  action: AiAction
+  destination: ApprovalDestination
 }
 
 /** True when the running binary has no AI transport. */
@@ -124,7 +128,10 @@ export async function cancelRun(requestId: string): Promise<boolean> {
   }
 }
 
-/** What `generate` needs. Deliberately no endpoint, model, limits or key. */
+/**
+ * What `generate` needs. The context names the destination the user approved, but
+ * the backend still uses the stored row; limits and the key never travel here.
+ */
 export interface GenerateInput {
   requestId: string
   profileId: string
@@ -172,9 +179,18 @@ export async function generate(
 
 /** Build the context payload the backend expects, from an approved context. */
 export function contextForIpc(context: ApprovedContext): ApprovedContextForIpc {
+  if (!context.destination) {
+    throw new Error('an approved context must name its destination')
+  }
+  if (!context.action) {
+    throw new Error('an approved context must name its action')
+  }
   return {
     text: context.text,
     contentSha256: context.contentSha256,
     approved: context.approved,
+    approvalVersion: context.approvalVersion,
+    action: context.action,
+    destination: { ...context.destination },
   }
 }

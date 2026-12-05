@@ -79,6 +79,81 @@ describe('a host with a usable reference', () => {
   })
 })
 
+describe('a system-provider reference is a portable hint, not a binding', () => {
+  const raw = JSON.stringify({
+    formatVersion: 2,
+    kinds: ['privateKey', 'passphrase'],
+    profileId: '11111111-1111-4111-8111-111111111111',
+    provider: 'system-keychain',
+    version: 7,
+  })
+
+  it('drops the local profile id and keeps only provider, generation and kinds', () => {
+    const out = sanitizeHostRow(hostRow({ credential_ref: raw }))
+    expect(out.credential_ref).toEqual({
+      kinds: ['privateKey', 'passphrase'],
+      provider: 'system-keychain',
+      version: 7,
+    })
+    const serialised = JSON.stringify(out)
+    expect(serialised).not.toContain('profileId')
+    expect(serialised).not.toContain('11111111-1111-4111-8111-111111111111')
+    expect(serialised).not.toContain('formatVersion')
+  })
+
+  it('does the same for an ssh key and never carries secret columns', () => {
+    const out = sanitizeSshKeyRow({
+      id: 'k1',
+      name: 'key',
+      key_type: 'ed25519',
+      public_key: 'pub',
+      certificate: null,
+      is_encrypted: 1,
+      created_at: 1,
+      updated_at: 2,
+      private_key: '-----BEGIN OPENSSH PRIVATE KEY-----',
+      passphrase: 'secret',
+      credential_ref: raw,
+    }) as unknown as Record<string, unknown>
+    expect(out.credential_ref).toEqual({
+      kinds: ['privateKey', 'passphrase'],
+      provider: 'system-keychain',
+      version: 7,
+    })
+    expect(out.private_key).toBeUndefined()
+    expect(out.passphrase).toBeUndefined()
+    expect(JSON.stringify(out)).not.toContain('BEGIN OPENSSH')
+  })
+
+  it('refuses a future system format or a missing local binding', () => {
+    expect(() =>
+      sanitizeHostRow(
+        hostRow({
+          credential_ref: JSON.stringify({
+            formatVersion: 3,
+            kinds: ['password'],
+            profileId: 'profile-a',
+            provider: 'secret-service',
+            version: 1,
+          }),
+        }),
+      ),
+    ).toThrow(ExportIntegrityError)
+    expect(() =>
+      sanitizeHostRow(
+        hostRow({
+          credential_ref: JSON.stringify({
+            formatVersion: 2,
+            kinds: ['password'],
+            provider: 'secret-service',
+            version: 1,
+          }),
+        }),
+      ),
+    ).toThrow(ExportIntegrityError)
+  })
+})
+
 describe('a reference this build cannot read must stop the export', () => {
   // Fail-closed. A backup that silently under-describes its source is worse than
   // no backup: the user restores it believing the file is complete.

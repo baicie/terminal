@@ -77,19 +77,29 @@ async function openDataTab() {
   await browser.waitUntil(
     async () =>
       browser.execute(() => {
+        /*
+         * The tab is active one render before its panel is mounted, and the panel is
+         * lazy. Requiring the panel's own control in the same predicate is what makes
+         * "open" mean "the thing we came for is here"; measured on the macOS CI runner,
+         * the tab reached `data-state="active"` while `restore-refresh` was still absent.
+         */
         const tab = Array.from(document.querySelectorAll('[role="tab"]')).find(
           node => /Data|数据|Données/i.test(node.textContent ?? ''),
         )
         if (!(tab instanceof HTMLElement)) return false
-        tab.dispatchEvent(
-          new MouseEvent('mousedown', {
-            bubbles: true,
-            cancelable: true,
-            button: 0,
-          }),
+        if (tab.getAttribute('data-state') !== 'active') {
+          tab.dispatchEvent(
+            new MouseEvent('mousedown', {
+              bubbles: true,
+              cancelable: true,
+              button: 0,
+            }),
+          )
+          tab.click()
+        }
+        return Boolean(
+          document.querySelector('[data-testid="restore-refresh"]'),
         )
-        tab.click()
-        return tab.getAttribute('data-state') === 'active'
       }),
     {
       timeout: 20_000,

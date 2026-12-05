@@ -1,0 +1,239 @@
+//! Fixed, read-only Server Inspector probe intents.
+//!
+//! The Inspector must not be a generic command runner. The renderer names one of
+//! three known intents; the command string is selected here, in Rust, from a
+//! compile-time allowlist. There is no user-controlled command, path, or shell
+//! fragment in this path.
+//!
+//! The probe still runs through `session_exec`, which opens a separate exec
+//! channel. That is deliberate: the inspector's channel must never carry the
+//! interactive shell's bytes or participate in OUTPUT ACK accounting.
+
+use serde::{Deserialize, Serialize};
+
+use crate::session::{ExecResult, SessionError};
+
+/// The only probe intents the renderer may request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InspectorProbeKind {
+    /// `uname -s`, used to select a platform probe.
+    Detect,
+    /// `cmd /c ver`, tried only when `uname -s` produced no output. Windows
+    /// OpenSSH commonly starts cmd.exe, where `uname` does not exist.
+    DetectWindows,
+    Linux,
+    Darwin,
+    Windows,
+}
+
+/// `uname -s` is the platform gate. It exists on every Unix host the product
+/// supports.
+pub(crate) const DETECT_COMMAND: &str = "uname -s";
+
+/// The Windows fallback detection, tried after an empty `uname -s` result.
+pub(crate) const DETECT_WINDOWS_COMMAND: &str = "cmd /c ver";
+
+/// The Linux reading. Every command is a literal; the joined script has no
+/// interpolation point.
+pub(crate) const LINUX_PROBE_COMMAND: &str = concat!(
+    r#"echo "os=$(uname -s)""#,
+    "; ",
+    r#"echo "uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)""#,
+    "; ",
+    r#"echo "load=$(cat /proc/loadavg 2>/dev/null | cut -d" " -f1-3)""#,
+    "; ",
+    r#"echo "mem=$(free -b 2>/dev/null | awk '/^Mem:/ {print $2" "$3}')""#,
+    "; ",
+    r#"echo "disk=$(df -B1 / 2>/dev/null | awk 'NR==2 {print $2" "$3}')""#,
+);
+
+/// The macOS reading. `uptime` is a boot timestamp; the parser converts it to
+/// seconds. `[^0-9]*sec` anchors the first `sec` field so the later `usec`
+/// field cannot win the greedy match.
+pub(crate) const DARWIN_PROBE_COMMAND: &str = concat!(
+    r#"echo "os=$(uname -s)""#,
+    "; ",
+    r#"echo "load=$(sysctl -n vm.loadavg 2>/dev/null | tr -d "{}" | xargs)""#,
+    "; ",
+    r#"echo "uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/[^0-9]*sec = \([0-9]*\).*/\1/')""#,
+    "; ",
+    r#"echo "mem=$(vm_stat 2>/dev/null | head -3 | tr "\n" " ")""#,
+    "; ",
+    r#"echo "disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024" "$3*1024}')""#,
+);
+
+/// The Windows reading.
+///
+/// `-EncodedCommand` takes UTF-16LE/base64, so the command survives both cmd.exe and
+/// PowerShell default shells without a quoting layer. The PowerShell script is a
+/// fixed constant; the renderer only names the intent.
+pub(crate) const WINDOWS_PROBE_COMMAND: &str = concat!(
+    "powershell -NoProfile -NonInteractive -EncodedCommand ",
+    "JABvAHMAPQBHAGUAdAAtAEMAaQBtAEkAbgBzAHQAYQBuAGMAZQAgAFcAaQBuADMAMgBfAE8AcABlAHIAYQB0AGkAbgBnAFMAeQBzAHQAZQBtAAoAVwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAoACcAbwBzAD0AJwAgACsAIAAkAG8AcwAuAEMAYQBwAHQAaQBvAG4AKQAKAFcAcgBpAHQAZQAtAE8AdQB0AHAAdQB0ACAAKAAnAHUAcAB0AGkAbQBlAD0AJwAgACsAIABbAG0AYQB0AGgAXQA6ADoAUgBvAHUAbgBkACgAKAAoAEcAZQB0AC0ARABhAHQAZQApAC0AJABvAHMALgBMAGEAcwB0AEIAbwBvAHQAVQBwAFQAaQBtAGUAKQAuAFQAbwB0AGEAbABTAGUAYwBvAG4AZABzACkAKQAKAFcAcgBpAHQAZQAtAE8AdQB0AHAAdQB0ACAAKAAnAG0AZQBtAD0AJwAgACsAIAAoACQAbwBzAC4AVABvAHQAYQBsAFYAaQBzAGkAYgBsAGUATQBlAG0AbwByAHkAUwBpAHoAZQAqADEAMAAyADQAKQAgACsAIAAnACAAJwAgACsAIAAoACgAJABvAHMALgBUAG8AdABhAGwAVgBpAHMAaQBiAGwAZQBNAGUAbQBvAHIAeQBTAGkAegBlAC0AJABvAHMALgBGAHIAZQBlAFAAaAB5AHMAaQBjAGEAbABNAGUAbQBvAHIAeQApACoAMQAwADIANAApACkACgAkAGQAPQBHAGUAdAAtAFAAUwBEAHIAaQB2AGUAIABDAAoAaQBmACAAKAAkAGQAKQAgAHsAIABXAHIAaQB0AGUALQBPAHUAdABwAHUAdAAgACgAJwBkAGkAcwBrAD0AJwAgACsAIAAoACQAZAAuAFUAcwBlAGQAKwAkAGQALgBGAHIAZQBlACkAIAArACAAJwAgACcAIAArACAAJABkAC4AVQBzAGUAZAApACAAfQAKAA=="
+);
+
+/// Resolve an intent to its fixed command. Exhaustive by construction: adding a
+/// variant without a command is a compile error.
+pub(crate) fn probe_command(kind: InspectorProbeKind) -> &'static str {
+    match kind {
+        InspectorProbeKind::Detect => DETECT_COMMAND,
+        InspectorProbeKind::DetectWindows => DETECT_WINDOWS_COMMAND,
+        InspectorProbeKind::Linux => LINUX_PROBE_COMMAND,
+        InspectorProbeKind::Darwin => DARWIN_PROBE_COMMAND,
+        InspectorProbeKind::Windows => WINDOWS_PROBE_COMMAND,
+    }
+}
+
+/// What the renderer receives for one fixed probe exec.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectorExecResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+    /// The exact fixed command that ran. The panel shows this as provenance.
+    pub command: String,
+}
+
+fn validate_request_id(request_id: &str) -> Result<(), SessionError> {
+    let valid = !request_id.is_empty()
+        && request_id.len() <= 128
+        && request_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'));
+    if valid {
+        Ok(())
+    } else {
+        Err(SessionError::InvalidInput(
+            "inspector request id is invalid".to_string(),
+        ))
+    }
+}
+
+fn internal_exec_id(request_id: &str) -> String {
+    // Namespaced so a renderer-supplied request id cannot collide with another
+    // feature's exec id. Cancellation uses the same derivation.
+    format!("inspector:{request_id}")
+}
+
+#[tauri::command]
+pub async fn inspector_exec(
+    session_id: String,
+    request_id: String,
+    probe_kind: InspectorProbeKind,
+    timeout_ms: Option<u64>,
+) -> Result<InspectorExecResult, SessionError> {
+    validate_request_id(&request_id)?;
+    let command = probe_command(probe_kind);
+    let result: ExecResult = crate::commands::session_exec(
+        session_id,
+        command.to_string(),
+        timeout_ms,
+        Some(internal_exec_id(&request_id)),
+    )
+    .await?;
+    Ok(InspectorExecResult {
+        stdout: result.stdout,
+        stderr: result.stderr,
+        exit_code: result.exit_code,
+        command: command.to_string(),
+    })
+}
+
+/// Cancel the exec belonging to one request. A second request on the same
+/// session cannot cancel the first by accident.
+#[tauri::command]
+pub async fn inspector_exec_cancel(request_id: String) -> Result<bool, SessionError> {
+    validate_request_id(&request_id)?;
+    crate::commands::session_exec_cancel(internal_exec_id(&request_id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_intent_resolves_to_a_fixed_literal() {
+        for kind in [
+            InspectorProbeKind::Detect,
+            InspectorProbeKind::DetectWindows,
+            InspectorProbeKind::Linux,
+            InspectorProbeKind::Darwin,
+            InspectorProbeKind::Windows,
+        ] {
+            let command = probe_command(kind);
+            assert!(!command.is_empty());
+            // Command substitution is intentional; renderer substitution is not.
+            assert!(!command.contains("${"), "{kind:?}: {command}");
+            assert!(
+                !command
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|part| part.len() == 1 && part.chars().all(|c| c.is_ascii_uppercase())),
+                "the probe must not reference shell variables: {kind:?}: {command}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_linux_probe_suppresses_missing_tools() {
+        assert!(LINUX_PROBE_COMMAND.contains("2>/dev/null"));
+        for line in ["os=", "uptime=", "load=", "mem=", "disk="] {
+            assert!(LINUX_PROBE_COMMAND.contains(line), "missing {line}");
+        }
+    }
+
+    #[test]
+    fn the_darwin_uptime_probe_cannot_select_the_usec_field() {
+        let uptime_line = DARWIN_PROBE_COMMAND
+            .split("; ")
+            .find(|part| part.contains("kern.boottime"))
+            .expect("darwin probe must read kern.boottime");
+        assert!(!uptime_line.contains("s/.*sec"));
+        assert!(uptime_line.contains("s/[^0-9]*sec"));
+    }
+
+    #[test]
+    fn unknown_probe_kinds_are_rejected_by_deserialization() {
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"linux\"").is_ok());
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"windows\"").is_ok());
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"detect-windows\"").is_ok());
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"rm -rf /\"").is_err());
+    }
+
+    #[test]
+    fn the_windows_command_is_fixed_and_decodes_to_the_expected_script() {
+        use base64::Engine;
+        assert!(DETECT_WINDOWS_COMMAND == "cmd /c ver");
+        let encoded = WINDOWS_PROBE_COMMAND
+            .strip_prefix("powershell -NoProfile -NonInteractive -EncodedCommand ")
+            .expect("windows probe must use an encoded command");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("encoded command must be base64");
+        assert!(bytes.len().is_multiple_of(2));
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        let script = String::from_utf16(&units).expect("script must be valid UTF-16");
+        for fragment in [
+            "Win32_OperatingSystem",
+            "LastBootUpTime",
+            "TotalVisibleMemorySize",
+            "FreePhysicalMemory",
+            "Get-PSDrive C",
+        ] {
+            assert!(script.contains(fragment), "missing {fragment}");
+        }
+    }
+
+    #[test]
+    fn request_ids_are_bounded_and_character_checked() {
+        assert!(validate_request_id("inspector-1").is_ok());
+        assert!(validate_request_id("").is_err());
+        assert!(validate_request_id("bad id").is_err());
+        assert!(validate_request_id("bad;rm").is_err());
+        assert!(validate_request_id(&"a".repeat(129)).is_err());
+    }
+}

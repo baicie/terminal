@@ -174,6 +174,71 @@ export function findOwnedAppProcesses({
 }
 
 /**
+ * The one live process this invocation owns, for tests that must focus it.
+ *
+ * Returns a structured failure instead of a pid when zero or several processes
+ * match: activating a process by binary path alone could focus another run.
+ */
+export function findOwnedAppPid({ binaryPath, ownerId, exec = execFileSync }) {
+  const found = findOwnedAppProcesses({ binaryPath, ownerId, exec })
+  if (!found.supported) {
+    return { ok: false, pid: null, reason: found.reason }
+  }
+  if (found.processes.length === 0) {
+    return { ok: false, pid: null, reason: 'no owned application process is running' }
+  }
+  if (found.processes.length > 1) {
+    return {
+      ok: false,
+      pid: null,
+      reason: `${found.processes.length} owned application processes are running`,
+    }
+  }
+  return { ok: true, pid: found.processes[0].pid, reason: null }
+}
+
+/**
+ * Find the single running process for a binary when the launcher did not add the
+ * owner marker (the WebDriver service starts the app without extra argv).
+ *
+ * This is deliberately stricter than "first match": zero or multiple processes
+ * are both refused, because focusing the wrong app would make a screenshot
+ * describe another invocation.
+ */
+export function findSingleBinaryPid({ binaryPath, exec = execFileSync }) {
+  if (typeof binaryPath !== 'string' || binaryPath === '') {
+    return { ok: false, pid: null, reason: 'no application binary path was given' }
+  }
+  const listing = listProcesses({ exec })
+  if (!listing.supported) {
+    return { ok: false, pid: null, reason: listing.reason }
+  }
+  const requested = normalisePath(binaryPath)
+  const resolved = normalisePath(realpathOrSelf(binaryPath))
+  const matches = listing.rows.filter(row => {
+    const executable = normalisePath(row.executable)
+    const command = normalisePath(row.command)
+    return (
+      executable === requested ||
+      executable === resolved ||
+      command.includes(requested) ||
+      command.includes(resolved)
+    )
+  })
+  if (matches.length === 0) {
+    return { ok: false, pid: null, reason: 'the application binary is not running' }
+  }
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      pid: null,
+      reason: `${matches.length} processes run this binary; refusing to choose one`,
+    }
+  }
+  return { ok: true, pid: matches[0].pid, reason: null }
+}
+
+/**
  * Re-read one process and compare every identity field before signalling it.
  *
  * A missing start time is a failure, not a wildcard: the whole point is to refuse when

@@ -89,7 +89,10 @@ async function localNextVersion(
     )
   }
   const raw = rows.length > 0 ? rows[0].credential_ref : null
-  const parsed = parseCredentialRef(raw)
+  const parsed = parseCredentialRef(
+    raw,
+    resource === 'host' ? 'host' : 'ssh-key',
+  )
   if (!parsed.ok) {
     // Something is stored and this build cannot name it. Treating that as "never
     // stored" would write version 1 over a credential the user still has.

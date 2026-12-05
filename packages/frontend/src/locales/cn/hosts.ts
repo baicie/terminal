@@ -1,4 +1,7 @@
+import hostsManagement from './hosts-management'
+
 export default {
+  ...hostsManagement,
   // Hosts
   'hosts.title': '主机',
   'hosts.count': '{{count}} 台主机',
@@ -113,9 +116,11 @@ export default {
   'hosts.form.privateKey': '私钥',
   'hosts.form.keyPassphrase': '私钥口令（可选）',
   'hosts.form.browse': '浏览',
-  'hosts.form.agentHint': '使用系统 SSH Agent（如 ssh-agent、Pageant、Windows OpenSSH Agent）认证，无需密码或密钥文件。',
+  'hosts.form.agentHint':
+    '使用系统 SSH Agent（如 ssh-agent、Pageant、Windows OpenSSH Agent）认证，无需密码或密钥文件。',
   'hosts.form.certificate': 'SSH 证书',
-  'hosts.form.certificateHint': 'OpenSSH 用户证书（base64 编码，由 CA 密钥签名）',
+  'hosts.form.certificateHint':
+    'OpenSSH 用户证书（base64 编码，由 CA 密钥签名）',
   'hosts.form.signingKey': '签名私钥',
   'hosts.form.signingKeyHint': '用于向服务器出示证书的私钥',
   'hosts.form.passphraseHint': '签名私钥的口令',
@@ -134,6 +139,7 @@ export default {
   'hosts.form.saving': '保存中…',
   'hosts.form.environmentEmpty': '尚未配置环境变量。点击“添加变量”新增一项。',
   'hosts.form.addVariable': '添加变量',
+  'hosts.form.checkFields': '请检查表单',
   'hosts.toast.requiredFields': '请填写必填项（名称、主机名、用户名）',
   'hosts.toast.updated': '主机已更新',
   'hosts.toast.created': '主机已创建',
@@ -166,7 +172,8 @@ export default {
     '这台主机没有存储密码或密钥，没有可共享的凭据。请不共享凭据，或先保存凭据。',
   'hosts.share.referenceUnreadable':
     '这台主机的已存凭据本版本无法读取，因此不能共享。请先重新保存凭据。',
-  'hosts.share.encryptionRequired': '共享的密码或私钥必须加密。请设置加密口令，或不共享凭据。',
+  'hosts.share.encryptionRequired':
+    '共享的密码或私钥必须加密。请设置加密口令，或不共享凭据。',
   'hosts.clearCredential.action': '清除已存凭据',
   'hosts.clearCredential.title': '要清除已存储的凭据吗？',
   'hosts.clearCredential.description':
@@ -190,9 +197,57 @@ export default {
   'hosts.loadFailed': '加载主机失败。',
   'hosts.form.dialogDescription': '配置该主机的连接、认证与高级选项。',
   'hosts.form.discardTitle': '放弃更改？',
-  'hosts.form.discardDescription': '对该主机的修改尚未保存，关闭将丢弃这些修改。',
+  'hosts.form.discardDescription':
+    '对该主机的修改尚未保存，关闭将丢弃这些修改。',
   'hosts.form.discard': '放弃',
   'hosts.form.keepEditing': '继续编辑',
+
+  // Host connection summary and test connection
+  'hosts.testConnection.summaryTitle': '连接摘要',
+  'hosts.testConnection.summaryDescription':
+    '本次测试使用的目标、认证方式和存储位置。',
+  'hosts.testConnection.action': '测试连接',
+  'hosts.testConnection.testing': '测试中...',
+  'hosts.testConnection.target': '目标',
+  'hosts.testConnection.authentication': '认证方式',
+  'hosts.testConnection.jump': '跳板机',
+  'hosts.testConnection.direct': '直连',
+  'hosts.testConnection.credential': '凭据',
+  'hosts.testConnection.agentCredential': 'SSH Agent（无已存秘密）',
+  'hosts.testConnection.temporaryCredential': '未保存输入（仅本次测试）',
+  'hosts.testConnection.notStored': '未存储',
+  'hosts.testConnection.legacyCredential': '存储在此主机中（旧格式）',
+  'hosts.testConnection.unreadableCredential': '已存凭据不可读',
+  'hosts.testConnection.storedAt': '{{provider}} · 版本 {{version}}',
+  'hosts.testConnection.invalidTarget':
+    '测试前请填写主机名、1 到 65535 的端口和用户名。',
+  'hosts.testConnection.credentialRequired':
+    '测试前请输入密码或私钥，或配置已存储的凭据。',
+  'hosts.testConnection.jumpUnavailable': '所选跳板机不可用。',
+  'hosts.testConnection.systemProviderTestUnsupported':
+    '暂不支持用编辑中的草稿测试本机系统存储的凭据。请输入临时凭据，或保存后正式连接。',
+  'hosts.testConnection.invalidTitle': '请检查表单',
+  'hosts.testConnection.phaseHostKey': '正在检查主机密钥',
+  'hosts.testConnection.phaseConnecting': '正在连接并认证',
+  'hosts.testConnection.phaseClosing': '正在关闭测试连接',
+  'hosts.testConnection.successTitle': '连接成功',
+  'hosts.testConnection.success': '认证已在 {{duration}} 内完成。',
+  'hosts.testConnection.failedTitle': '连接测试失败',
+  'hosts.testConnection.cleanupFailedTitle': '已连接，但清理失败',
+  'hosts.testConnection.cleanupFailed':
+    '试连已通过认证，但临时会话未能关闭。请在会话列表中关闭，或重新连接重试。',
+  'hosts.testConnection.timeout': '测试在 {{duration}} 后超时。',
+  'hosts.testConnection.cancelled': '测试连接已取消。',
+  'hosts.testConnection.elapsed': '耗时：{{duration}}',
+  'hosts.testConnection.hostKeyPromptTitle': '确认主机密钥',
+  'hosts.testConnection.hostKeyPromptDescription':
+    '{{role}} {{host}}:{{port}} 提供的密钥尚未被此设备信任。',
+  'hosts.testConnection.hostKeyChangedTitle': '主机密钥已变化',
+  'hosts.testConnection.hostKeyChangedDescription':
+    '{{host}}:{{port}} 提供的密钥与已信任密钥不一致，测试已阻断。',
+  'hosts.testConnection.trustOnce': '仅本次信任',
+  'hosts.testConnection.trustAndSave': '信任并保存',
+  'hosts.testConnection.trusting': '正在保存信任...',
   'hosts.connect.blocked': '这台主机暂时无法连接',
   'hosts.connectCredential.title': '使用密码连接',
   'hosts.connectCredential.description':
@@ -207,7 +262,8 @@ export default {
   'hosts.saveCredential.title': '保存这个凭据？',
   'hosts.saveCredential.description':
     '{{name}}（{{user}}@{{hostname}}）的凭据已验证可用。是否保存，以免下次重新输入？',
-  'hosts.saveCredential.whyNow': '只会在登录成功后询问，不会保存未经证实的凭据。',
+  'hosts.saveCredential.whyNow':
+    '只会在登录成功后询问，不会保存未经证实的凭据。',
   'hosts.saveCredential.save': '保存',
   'hosts.saveCredential.notNow': '暂不保存',
 }

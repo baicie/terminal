@@ -1,4 +1,7 @@
+import hostsManagement from './hosts-management'
+
 export default {
+  ...hostsManagement,
   // Hosts
   'hosts.title': 'Hosts',
   'hosts.count': '{{count}} host(s)',
@@ -116,28 +119,37 @@ export default {
   'hosts.form.privateKey': 'Private Key',
   'hosts.form.keyPassphrase': 'Key Passphrase (optional)',
   'hosts.form.browse': 'Browse',
-  'hosts.form.agentHint': 'Uses your system SSH agent (e.g., ssh-agent, Pageant, Windows OpenSSH Agent) for authentication. No password or key file required.',
+  'hosts.form.agentHint':
+    'Uses your system SSH agent (e.g., ssh-agent, Pageant, Windows OpenSSH Agent) for authentication. No password or key file required.',
   'hosts.form.certificate': 'SSH Certificate',
-  'hosts.form.certificateHint': 'OpenSSH user certificate (base64-encoded, signed by a CA key)',
+  'hosts.form.certificateHint':
+    'OpenSSH user certificate (base64-encoded, signed by a CA key)',
   'hosts.form.signingKey': 'Signing Private Key',
-  'hosts.form.signingKeyHint': 'Private key used to present the certificate to the server',
+  'hosts.form.signingKeyHint':
+    'Private key used to present the certificate to the server',
   'hosts.form.passphraseHint': 'Passphrase for the signing private key',
   'hosts.form.forwardAgent': 'Forward SSH agent',
-  'hosts.form.forwardAgentDesc': 'Allow this host to use identities from your local SSH agent.',
+  'hosts.form.forwardAgentDesc':
+    'Allow this host to use identities from your local SSH agent.',
   'hosts.form.shellIntegration': 'Remote Shell Integration',
   'hosts.form.disabled': 'Disabled',
-  'hosts.form.shellIntegrationDesc': 'Adds cwd and command status markers only when explicitly enabled.',
+  'hosts.form.shellIntegrationDesc':
+    'Adds cwd and command status markers only when explicitly enabled.',
   'hosts.form.startupCommand': 'Startup Command (optional)',
   'hosts.form.environment': 'Environment Variables',
   'hosts.form.configureEnvironment': 'Configure Environment ({{count}})',
   'hosts.form.portForwards': 'Port Forwards',
   'hosts.form.configurePortForwards': 'Configure Port Forwards ({{count}})',
   'hosts.form.deleteHost': 'Delete Host',
-  'hosts.form.deleteConfirm': 'Are you sure you want to delete "{{name}}"? This action cannot be undone.',
+  'hosts.form.deleteConfirm':
+    'Are you sure you want to delete "{{name}}"? This action cannot be undone.',
   'hosts.form.saving': 'Saving...',
-  'hosts.form.environmentEmpty': 'No environment variables configured. Click "Add Variable" to add one.',
+  'hosts.form.environmentEmpty':
+    'No environment variables configured. Click "Add Variable" to add one.',
   'hosts.form.addVariable': 'Add Variable',
-  'hosts.toast.requiredFields': 'Please fill in all required fields (name, hostname, username)',
+  'hosts.form.checkFields': 'Check the form',
+  'hosts.toast.requiredFields':
+    'Please fill in all required fields (name, hostname, username)',
   'hosts.toast.updated': 'Host updated',
   'hosts.toast.created': 'Host created',
   'hosts.toast.saveFailed': 'Failed to save host',
@@ -169,7 +181,8 @@ export default {
     'This host has no stored password or key, so there is nothing to share. Share it without credentials, or save a credential first.',
   'hosts.share.referenceUnreadable':
     'This host has a stored credential that this build cannot read, so it cannot be shared. Re-save the credential first.',
-  'hosts.share.encryptionRequired': 'A shared password or key must be encrypted. Set an encryption password, or share the host without credentials.',
+  'hosts.share.encryptionRequired':
+    'A shared password or key must be encrypted. Set an encryption password, or share the host without credentials.',
   'hosts.clearCredential.action': 'Forget the stored credential',
   'hosts.clearCredential.title': 'Forget the stored credential?',
   'hosts.clearCredential.description':
@@ -192,11 +205,63 @@ export default {
     'Nothing was saved. Check the Vaults page, or connect with an SSH agent or a password typed at connect time instead.',
   'hosts.vault.masterPassword': 'Vault master password',
   'hosts.loadFailed': 'Failed to load hosts.',
-  'hosts.form.dialogDescription': 'Configure the connection, authentication and advanced options for this host.',
+  'hosts.form.dialogDescription':
+    'Configure the connection, authentication and advanced options for this host.',
   'hosts.form.discardTitle': 'Discard changes?',
-  'hosts.form.discardDescription': 'Your edits to this host have not been saved. Closing now discards them.',
+  'hosts.form.discardDescription':
+    'Your edits to this host have not been saved. Closing now discards them.',
   'hosts.form.discard': 'Discard',
   'hosts.form.keepEditing': 'Keep editing',
+
+  // Host connection summary and test connection
+  'hosts.testConnection.summaryTitle': 'Connection summary',
+  'hosts.testConnection.summaryDescription':
+    'Target, authentication and storage used for this test.',
+  'hosts.testConnection.action': 'Test Connection',
+  'hosts.testConnection.testing': 'Testing...',
+  'hosts.testConnection.target': 'Target',
+  'hosts.testConnection.authentication': 'Authentication',
+  'hosts.testConnection.jump': 'Jump host',
+  'hosts.testConnection.direct': 'Direct connection',
+  'hosts.testConnection.credential': 'Credential',
+  'hosts.testConnection.agentCredential': 'SSH agent (no stored secret)',
+  'hosts.testConnection.temporaryCredential': 'Unsaved input (this test only)',
+  'hosts.testConnection.notStored': 'Not stored',
+  'hosts.testConnection.legacyCredential':
+    'Stored on this host (legacy format)',
+  'hosts.testConnection.unreadableCredential':
+    'Stored credential is unreadable',
+  'hosts.testConnection.storedAt': '{{provider}} · version {{version}}',
+  'hosts.testConnection.invalidTarget':
+    'Enter a hostname, a port from 1 to 65535 and a username before testing.',
+  'hosts.testConnection.credentialRequired':
+    'Enter a password or private key, or configure a stored credential, before testing.',
+  'hosts.testConnection.jumpUnavailable':
+    'The selected jump host is unavailable.',
+  'hosts.testConnection.systemProviderTestUnsupported':
+    'Testing an edited draft against a key stored on this device is not supported yet. Enter a temporary credential, or save and connect.',
+  'hosts.testConnection.invalidTitle': 'Check the form',
+  'hosts.testConnection.phaseHostKey': 'Checking the host key',
+  'hosts.testConnection.phaseConnecting': 'Connecting and authenticating',
+  'hosts.testConnection.phaseClosing': 'Closing the test connection',
+  'hosts.testConnection.successTitle': 'Connection succeeded',
+  'hosts.testConnection.success': 'Authentication completed in {{duration}}.',
+  'hosts.testConnection.failedTitle': 'Connection test failed',
+  'hosts.testConnection.cleanupFailedTitle': 'Connected, but cleanup failed',
+  'hosts.testConnection.cleanupFailed':
+    'The test authenticated, but its temporary session could not be closed. Close it from the session list or reconnect to retry.',
+  'hosts.testConnection.timeout': 'The test timed out after {{duration}}.',
+  'hosts.testConnection.cancelled': 'Test connection cancelled.',
+  'hosts.testConnection.elapsed': 'Elapsed: {{duration}}',
+  'hosts.testConnection.hostKeyPromptTitle': 'Verify the host key',
+  'hosts.testConnection.hostKeyPromptDescription':
+    '{{role}} {{host}}:{{port}} presented a key this device has not trusted yet.',
+  'hosts.testConnection.hostKeyChangedTitle': 'Host key changed',
+  'hosts.testConnection.hostKeyChangedDescription':
+    'The key presented by {{host}}:{{port}} no longer matches the trusted key. The test was blocked.',
+  'hosts.testConnection.trustOnce': 'Trust for this test only',
+  'hosts.testConnection.trustAndSave': 'Trust and save',
+  'hosts.testConnection.trusting': 'Saving trust...',
   'hosts.connect.blocked': 'This host cannot connect yet',
   'hosts.connectCredential.title': 'Connect with a password',
   'hosts.connectCredential.description':
@@ -206,7 +271,8 @@ export default {
   'hosts.connectCredential.keyLabel': 'Private key',
   'hosts.connectCredential.keyRequired': 'Paste the private key to connect',
   'hosts.connectCredential.passphraseLabel': 'Passphrase (optional)',
-  'hosts.connectCredential.notSaved': 'This credential is used for this connection only.',
+  'hosts.connectCredential.notSaved':
+    'This credential is used for this connection only.',
   'hosts.connectCredential.connect': 'Connect',
   'hosts.saveCredential.title': 'Save this credential?',
   'hosts.saveCredential.description':

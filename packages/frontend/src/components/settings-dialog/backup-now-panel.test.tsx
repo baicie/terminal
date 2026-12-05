@@ -39,6 +39,7 @@ describe('DDQ15 — a user can take a full backup from the app', () => {
       tables: 12,
       rows: 340,
       vaultCopied: true,
+      externalCredentialRefs: 1,
     })
     render(<BackupNowPanel />)
 
@@ -49,6 +50,7 @@ describe('DDQ15 — a user can take a full backup from the app', () => {
     expect(result.textContent).toContain('/tmp/backups/manual-1.db')
     expect(result.textContent).toContain('12 table(s), 340 row(s)')
     expect(result.textContent).toContain('+ vault')
+    expect(result.textContent).toContain('1 system credential reference(s) not included')
   })
 
   it('says so when the profile has no vault, instead of implying a complete backup', async () => {

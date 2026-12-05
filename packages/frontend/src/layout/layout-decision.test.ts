@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import { USABLE_COLS, terminalColumns } from './terminal-width-budget'
 import { chooseLayout, type LayoutDecision, type LayoutInput } from './layout-decision'
-import { evaluatePresentation, withHysteresis } from './layout-hysteresis'
+import { bandColumns, evaluatePresentation, withHysteresis } from './layout-hysteresis'
 
 /** A 8.4px cell is xterm's default 14px monospace, which is what ships. */
 const CELL = 8.4
@@ -450,5 +450,32 @@ describe('withHysteresis judges the previous presentation on the current width',
     expect(at20.predictedCols).toBeLessThan(at14.predictedCols)
     const stabilized = withHysteresis(at20, at14, { ...narrow, cellWidth: 12 })
     expect(stabilized.predictedCols).toBeGreaterThanOrEqual(USABLE_COLS)
+  })
+
+  it('lets a user-opened panel through even inside the restore band', () => {
+    // Hysteresis damps width edges; it must not overrule a click. Opening the
+    // explorer from `none` adds a column and *reduces* the terminal's columns, which
+    // a "restore only when it buys columns" rule would read as a downgrade and hold
+    // closed. The mode-change branch is what keeps the panel responsive.
+    // 1284px is measured: the opened column layout lands exactly on the floor
+    // (60 cols), inside the floor..floor+band window where a width-only rule would
+    // hold the closed layout. Only the mode-change branch lets the click through.
+    const closedInput = {
+      ...base,
+      leftMode: 'none' as const,
+      shellWidth: 1284,
+    }
+    const closed = chooseLayout(closedInput)
+    expect(closed.leftPresentation).toBe('none')
+
+    const openedInput = { ...closedInput, leftMode: 'explorer' as const }
+    const opened = chooseLayout(openedInput)
+    expect(opened.leftPresentation).toBe('column')
+    expect(opened.predictedCols).toBeLessThan(USABLE_COLS + bandColumns(CELL))
+
+    const stable = withHysteresis(opened, closed, openedInput)
+
+    expect(stable.leftPresentation).toBe(opened.leftPresentation)
+    expect(stable.leftPresentation).not.toBe('none')
   })
 })

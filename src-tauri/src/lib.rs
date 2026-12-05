@@ -8,13 +8,22 @@ mod agent;
 #[cfg(feature = "ai")]
 mod ai;
 mod commands;
+mod credential_commands;
+mod credential_keychain;
+mod credential_migration;
+mod credential_ref;
+mod credential_secret_service;
+mod credential_session;
+mod credential_windows;
 mod db_import;
 mod db_recovery;
 mod errors;
 #[cfg(feature = "smoke-probe")]
 mod input_probe;
+mod inspector;
 #[cfg(test)]
 mod inspector_probe_e2e_tests;
+mod log_export;
 mod path_lock;
 mod port_forward;
 #[cfg(feature = "smoke-probe")]
@@ -69,6 +78,9 @@ use commands::{
     session_create_ssh_jump, session_create_ssh_key, session_create_ssh_password, session_exec,
     session_exec_cancel, session_list, session_resize, session_write, session_write_raw,
 };
+use credential_commands::credential_migrate_resource;
+use credential_keychain::{credential_local_profile_id, credential_provider_status};
+use credential_session::session_create_ssh_saved;
 use db_import::{backup_database_before_migration, database_pool_is_closed, import_backup_data};
 use db_recovery::{
     database_migration_completed, db_recovery_retry, db_recovery_status, runtime_instance_lock_held,
@@ -78,6 +90,7 @@ use input_probe::{
     input_probe_config, input_probe_diag, input_probe_focus, input_probe_ready, input_probe_result,
     InputProbeState,
 };
+use inspector::{inspector_exec, inspector_exec_cancel};
 use port_forward::{port_forward_list, port_forward_start, port_forward_stop};
 #[cfg(feature = "smoke-probe")]
 use raw_input_probe::{raw_input_probe_config, raw_input_probe_result, RawInputProbeState};
@@ -315,7 +328,8 @@ pub fn run() {
             activate_main_window(app);
         }))
         .manage(std::sync::Arc::clone(&shared_state))
-        .manage(storage_manager);
+        .manage(storage_manager)
+        .manage(log_export::LogExportState::default());
     #[cfg(feature = "smoke-probe")]
     let app = app
         .manage(terminal_smoke_state)
@@ -443,6 +457,12 @@ pub fn run() {
             session_list,
             session_exec,
             session_exec_cancel,
+            credential_provider_status,
+            credential_local_profile_id,
+            credential_migrate_resource,
+            session_create_ssh_saved,
+            inspector_exec,
+            inspector_exec_cancel,
             key_generate,
             ssh_host_key_probe,
             ssh_host_key_probe_via_jump,
@@ -463,6 +483,11 @@ pub fn run() {
             port_forward_start,
             port_forward_stop,
             port_forward_list,
+            // Bounded log export (native save dialog + atomic temp)
+            log_export::log_export_begin,
+            log_export::log_export_write,
+            log_export::log_export_finish,
+            log_export::log_export_cancel,
             // Vault commands
             vault_exists,
             vault_create,

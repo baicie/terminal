@@ -157,6 +157,18 @@ export interface ImportReport extends ImportStats {
     hosts: Array<{ id: string, name: string }>
     keys: Array<{ id: string, name: string }>
   }
+  preservedCredentials?: number
+  /** References explicitly unbound because the imported row changed identity. */
+  clearedReferences: number
+  /** Credentials explicitly rebound to this device by the `migrate` policy. */
+  reboundCredentials: number
+  identityConflicts: Array<{
+    resource: 'host' | 'sshKey'
+    id: string
+    name: string
+    localTarget: string
+    importedTarget: string
+  }>
 }
 
 /**

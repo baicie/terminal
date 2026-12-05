@@ -134,19 +134,36 @@ describe('T11 — overlays still behave like overlays without animations', () =>
         .waitUntil(
           async () =>
             browser.execute(() =>
-              Array.from(document.querySelectorAll('button')).some(button =>
-                (button.textContent ?? '').includes('E2E Local'),
-              ),
+              Array.from(
+                document.querySelectorAll('button.card-interactive'),
+              ).some(button => (button.textContent ?? '').includes('E2E Local')),
             ),
           { timeout: 15_000, interval: 200 },
         )
         .catch(() => false)
       if (found) {
         await browser.execute(() => {
-          Array.from(document.querySelectorAll('button'))
-            .find(button => (button.textContent ?? '').includes('E2E Local'))
-            ?.click()
+          const card = Array.from(
+            document.querySelectorAll('button.card-interactive'),
+          ).find(button => (button.textContent ?? '').includes('E2E Local'))
+          if (card instanceof HTMLElement) card.click()
         })
+        // W2: the card is a preview. The explicit Connect action is the only path
+        // that opens a remote tab.
+        await browser
+          .waitUntil(
+            async () =>
+              browser.execute(() => {
+                const connect = document.querySelector(
+                  '[data-testid="host-details-connect"]',
+                )
+                if (!(connect instanceof HTMLElement)) return false
+                connect.click()
+                return true
+              }),
+            { timeout: 10_000, interval: 250 },
+          )
+          .catch(() => false)
         await browser
           .waitUntil(
             async () =>
@@ -158,7 +175,36 @@ describe('T11 — overlays still behave like overlays without animations', () =>
             { timeout: 30_000, interval: 250 },
           )
           .catch(() => notes.push('the SSH host never connected'))
+        await browser
+          .waitUntil(
+            async () =>
+              browser.execute(
+                () =>
+                  document.querySelector(
+                    '[data-testid="tab-connection-connected"]',
+                  ) !== null,
+              ),
+            { timeout: 30_000, interval: 250 },
+          )
+          .catch(() => notes.push('the SSH remote tab never reported connected'))
         await browser.pause(2_000)
+        /*
+         * The connect action lands on the terminal route and the remote tab has to be
+         * the one in front for the dock to bind to its SFTP session. Leaving the tab
+         * list on the restored local tab makes every remote-only control absent.
+         */
+        await browser.execute(() => {
+          window.history.pushState({}, '', '/hosts')
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        })
+        await browser.pause(500)
+        await browser.execute(() => {
+          const remote = Array.from(
+            document.querySelectorAll('[role="tab"][data-tab-type="remote"]'),
+          )[0]
+          if (remote instanceof HTMLElement) remote.click()
+        })
+        await browser.pause(1_000)
       }
     }
     await openDock()

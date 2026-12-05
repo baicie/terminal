@@ -30,39 +30,21 @@
  */
 
 import type { SecretProvider } from './credential-boundary'
+import {
+  CREDENTIAL_PROVIDER_IDS,
+  IMPLEMENTED_PROVIDER_IDS,
+  isImplementedProvider,
+  isKnownProvider,
+  type ProviderId,
+} from './credential-provider-ids'
 
-/**
- * Every provider id a reference may name.
- *
- * `vault` is the only one this build can resolve. The others are named so that a
- * reference written by a future build is recognised as *known but unsupported*
- * rather than as garbage — the two need different messages and different recovery.
- */
-export const CREDENTIAL_PROVIDER_IDS = [
-  'vault',
-  'system-keychain',
-  'windows-credential-manager',
-  'secret-service',
-] as const
-
-export type ProviderId = (typeof CREDENTIAL_PROVIDER_IDS)[number]
-
-/** Providers this build can actually resolve. Exactly one, on purpose. */
-export const IMPLEMENTED_PROVIDER_IDS = ['vault'] as const
-
-export function isKnownProvider(value: unknown): value is ProviderId {
-  return (
-    typeof value === 'string' &&
-    (CREDENTIAL_PROVIDER_IDS as readonly string[]).includes(value)
-  )
+export {
+  CREDENTIAL_PROVIDER_IDS,
+  IMPLEMENTED_PROVIDER_IDS,
+  isImplementedProvider,
+  isKnownProvider,
 }
-
-export function isImplementedProvider(value: unknown): value is ProviderId {
-  return (
-    typeof value === 'string' &&
-    (IMPLEMENTED_PROVIDER_IDS as readonly string[]).includes(value)
-  )
-}
+export type { ProviderId }
 
 /**
  * Why a provider cannot answer.

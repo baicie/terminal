@@ -52,6 +52,34 @@ export function checkUpgradeReport(
     if (typeof report.runId !== 'string' || report.runId.length === 0) {
       fail(label + ' has no CI runId')
     }
+    if (report.candidateSource === true) {
+      const build = report.bBuild
+      if (!isObject(build)) fail(label + ' has no B build identity')
+      if (build.buildMode !== 'smoke-evidence') {
+        fail(label + ' B must come from the smoke-evidence build mode')
+      }
+      if (typeof build.manifestSha256 !== 'string' || !SHA256.test(build.manifestSha256)) {
+        fail(label + ' B has no manifestSha256')
+      }
+      if (build.manifestSha256 !== report.b.manifestSha256) {
+        fail(label + ' B manifest hash differs between report and sidecar')
+      }
+      if (typeof build.artifactBinarySha256 !== 'string') {
+        fail(label + ' B build manifest does not record its artifact binary')
+      }
+      if (build.artifactBinarySha256 !== report.b.executableSha256) {
+        fail(label + ' B payload executable does not match its build manifest')
+      }
+      if (
+        typeof build.sourceFingerprint !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(build.sourceFingerprint)
+      ) {
+        fail(label + ' B has no 64-hex sourceFingerprint')
+      }
+      if (build.sourceCommit !== report.sourceSha) {
+        fail(label + ' B sourceCommit differs from sourceSha')
+      }
+    }
   }
   if (typeof report.platform !== 'string' || report.platform.length === 0) fail(label + ' has no platform')
   if (typeof report.token !== 'string' || report.token.length === 0) fail(label + ' has no fixture token')

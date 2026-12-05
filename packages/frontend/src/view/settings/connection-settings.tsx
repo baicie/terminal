@@ -77,7 +77,9 @@ export const ConnectionSettings: React.FC<ConnectionSettingsProps> = ({
         <h3 className="text-sm font-medium">{t('settings.advanced')}</h3>
         <div className="flex items-center justify-between">
           <div>
-            <Label htmlFor="allowProposedApi">{t('settings.allowProposedApi')}</Label>
+            <Label htmlFor="allowProposedApi">
+              {t('settings.allowProposedApi')}
+            </Label>
             <p className="text-xs text-muted-foreground">
               {t('settings.allowProposedApiDesc')}
             </p>

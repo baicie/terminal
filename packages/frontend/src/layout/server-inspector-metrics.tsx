@@ -11,6 +11,7 @@ import {
   formatBytes,
   formatUptime,
   ratioPercent,
+  type InspectorMetricKey,
   type ProbeResult,
 } from '@/features/inspector/server-inspector'
 
@@ -32,31 +33,79 @@ export function InspectorMetrics({ result }: InspectorMetricsProps) {
           .map(value => (value === null ? 'N/A' : value.toFixed(2)))
           .join(' / ')
 
+  const missingReason = (key: InspectorMetricKey, value: string) => {
+    if (value !== 'N/A') return null
+    if (key === 'cpu') return t('inspector.missingCpu')
+    if (key === 'memory' && result.platform === 'darwin') {
+      return t('inspector.missingMacMemory')
+    }
+    if (key === 'load' && result.platform === 'windows') {
+      return t('inspector.missingWindowsLoad')
+    }
+    return t('inspector.missingReported')
+  }
+
   return (
     <>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-        <Metric label={t('inspector.os')} value={metrics.os ?? 'N/A'} />
-        <Metric label={t('inspector.uptime')} value={formatUptime(metrics.uptimeSeconds)} />
-        <Metric label={t('inspector.load')} value={load} />
         <Metric
-          label={t('inspector.cpu')}
-          value={metrics.cpuPercent === null ? 'N/A' : `${metrics.cpuPercent}%`}
+          metricKey="os"
+          label={t('inspector.os')}
+          value={metrics.os ?? 'N/A'}
+          source={result.metricSources?.os}
+          missingReason={missingReason('os', metrics.os ?? 'N/A')}
         />
         <Metric
+          metricKey="uptime"
+          label={t('inspector.uptime')}
+          value={formatUptime(metrics.uptimeSeconds)}
+          source={result.metricSources?.uptime}
+          missingReason={missingReason('uptime', formatUptime(metrics.uptimeSeconds))}
+        />
+        <Metric
+          metricKey="load"
+          label={t('inspector.load')}
+          value={load}
+          source={result.metricSources?.load}
+          missingReason={missingReason('load', load)}
+        />
+        <Metric
+          metricKey="cpu"
+          label={t('inspector.cpu')}
+          value={metrics.cpuPercent === null ? 'N/A' : `${metrics.cpuPercent}%`}
+          source={result.metricSources?.cpu}
+          missingReason={missingReason(
+            'cpu',
+            metrics.cpuPercent === null ? 'N/A' : `${metrics.cpuPercent}%`,
+          )}
+        />
+        <Metric
+          metricKey="memory"
           label={t('inspector.memory')}
           value={
             metrics.memoryTotalBytes === null
               ? 'N/A'
               : `${formatBytes(metrics.memoryUsedBytes)} / ${formatBytes(metrics.memoryTotalBytes)}`
           }
+          source={result.metricSources?.memory}
+          missingReason={missingReason(
+            'memory',
+            metrics.memoryTotalBytes === null ? 'N/A' : 'measured',
+          )}
         />
         <Metric
+          metricKey="disk"
           label={t('inspector.disk')}
           value={
             metrics.diskTotalBytes === null
               ? 'N/A'
               : `${formatBytes(metrics.diskUsedBytes)} / ${formatBytes(metrics.diskTotalBytes)}`
           }
+          source={result.metricSources?.disk}
+          missingReason={missingReason(
+            'disk',
+            metrics.diskTotalBytes === null ? 'N/A' : 'measured',
+          )}
         />
       </dl>
 
@@ -77,11 +126,37 @@ export function InspectorMetrics({ result }: InspectorMetricsProps) {
  * nothing, so an assertion built on it could never fail — the suite was checking a set
  * that was permanently empty and reporting it as a passing check.
  */
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({
+  metricKey,
+  label,
+  value,
+  source,
+  missingReason,
+}: {
+  metricKey: InspectorMetricKey
+  label: string
+  value: string
+  source?: string | null
+  missingReason: string | null
+}) {
   return (
     <>
-      <dt className="text-muted-foreground" data-metric={label}>{label}</dt>
-      <dd className="tabular-nums">{value}</dd>
+      <dt className="text-muted-foreground" data-metric={label} data-metric-key={metricKey}>
+        {label}
+        {source && (
+          <span className="block font-mono text-[10px] text-muted-foreground/80">
+            {source}
+          </span>
+        )}
+      </dt>
+      <dd className="tabular-nums">
+        {value}
+        {missingReason && (
+          <span className="block text-xs font-normal text-muted-foreground">
+            {missingReason}
+          </span>
+        )}
+      </dd>
     </>
   )
 }

@@ -391,10 +391,10 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
     await browser.pause(1_000)
     step('click the host card')
     const clicked = await browser.execute(name => {
-      const card = Array.from(document.querySelectorAll('button')).find(button =>
-        (button.textContent ?? '').includes(name),
-      )
-      if (card === undefined) return false
+      const card = Array.from(
+        document.querySelectorAll('button.card-interactive'),
+      ).find(button => (button.textContent ?? '').includes(name))
+      if (!(card instanceof HTMLElement)) return false
       card.click()
       return true
     }, label)
@@ -402,6 +402,37 @@ describe('RC TASK 23 — four reconnect scenarios', () => {
       notes.push(`NOT_RUN: the "${label}" card is not in this profile`)
       return false
     }
+    /*
+     * W2 changed the card click into a read-only preview. Connecting from the
+     * preview's explicit Connect action is the real user path now; waiting for a
+     * tab after the card click alone waits for an event the product no longer
+     * produces.
+     */
+    const started = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(() => {
+            const connect = document.querySelector(
+              '[data-testid="host-details-connect"]',
+            )
+            return connect instanceof HTMLElement
+          }),
+        { timeout: 10_000, interval: 250 },
+      )
+      .catch(() => false)
+    if (!started) {
+      notes.push(
+        `connect from the "${label}" preview was not reachable: ` +
+          JSON.stringify(await remoteState()),
+      )
+      return false
+    }
+    await browser.execute(() => {
+      const connect = document.querySelector(
+        '[data-testid="host-details-connect"]',
+      )
+      if (connect instanceof HTMLElement) connect.click()
+    })
     step('wait for the remote tab to report connected')
     await waitForState('connected', 90_000, 'establish').catch(async error => {
       notes.push(`connect diagnostics: ${JSON.stringify(await remoteState())}`)

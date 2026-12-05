@@ -26,7 +26,7 @@ import {
 } from '@/features/ai/model-profile'
 import {
   deleteModelProfile,
-  hasProfileSecret,
+  modelProfileSecretState,
   setProfileSecret,
   upsertModelProfile,
 } from '@/service/database/ai-profiles'
@@ -114,6 +114,14 @@ export function ModelProfileEditor({ profiles, onChanged }: ModelProfileEditorPr
   const needsPlaintextWarning =
     endpointVerdict !== null && !endpointVerdict.ok && endpointVerdict.reason === 'plaintext-remote'
 
+  const keyStatus = (profile: (typeof profiles)[number]): string => {
+    const state = modelProfileSecretState(profile.secretRef)
+    if (!state.ok) return t('settings.ai.keyUnreadable')
+    return state.ref
+      ? t('settings.ai.keyStored')
+      : t('settings.ai.noKey')
+  }
+
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">{t('settings.ai.description')}</p>
@@ -130,7 +138,7 @@ export function ModelProfileEditor({ profiles, onChanged }: ModelProfileEditorPr
                 {candidate.modelId} · {candidate.endpoint}
               </p>
               <p className="text-xs text-muted-foreground">
-                {hasProfileSecret(candidate) ? t('settings.ai.keyStored') : t('settings.ai.noKey')}
+                {keyStatus(candidate)}
               </p>
             </div>
             <div className="flex shrink-0 gap-1">
@@ -154,7 +162,11 @@ export function ModelProfileEditor({ profiles, onChanged }: ModelProfileEditorPr
       </ul>
 
       {!draft && (
-        <Button size="sm" onClick={() => setDraft(blankProfile())}>
+        <Button
+          id="ai-profile-add"
+          size="sm"
+          onClick={() => setDraft(blankProfile())}
+        >
           {t('settings.ai.add')}
         </Button>
       )}

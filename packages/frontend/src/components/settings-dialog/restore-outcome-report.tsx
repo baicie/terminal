@@ -14,6 +14,9 @@ export interface RestoreOutcome {
   preRestoreSnapshot: string
   preRestoreVault: string | null
   stages: string[]
+  externalCredentialRefs: number
+  missingExternalCredentialRefs: number
+  credentialsNeedRebind: boolean
 }
 
 export function RestoreOutcomeReport({ outcome }: { outcome: RestoreOutcome }) {
@@ -28,6 +31,22 @@ export function RestoreOutcomeReport({ outcome }: { outcome: RestoreOutcome }) {
       {/* The running process still holds the previous database; a restart is the next
           honest step and the journal makes it safe. */}
       <p className="text-xs text-muted-foreground">{t('settings.restoreRestartHint')}</p>
+      {outcome.externalCredentialRefs > 0 ? (
+        <p
+          className={
+            outcome.credentialsNeedRebind
+              ? 'text-xs text-destructive'
+              : 'text-xs text-muted-foreground'
+          }
+          data-testid="restore-credential-scope"
+        >
+          {outcome.credentialsNeedRebind
+            ? t('settings.restoreCredentialsNeedRebind', {
+                count: outcome.missingExternalCredentialRefs,
+              })
+            : t('settings.restoreCredentialsVerified')}
+        </p>
+      ) : null}
     </div>
   )
 }

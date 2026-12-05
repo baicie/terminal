@@ -19,6 +19,10 @@ interface RenderListBodyProps {
   onShareHostClick: (host: Host) => void
   onAddHost: () => void
   onEditHost: (host: Host) => void
+  onPreviewHost?: (host: Host) => void
+  selectionMode?: boolean
+  selectedIds?: ReadonlySet<string>
+  onToggleSelected?: (host: Host) => void
 }
 
 export const RenderListBody: React.FC<RenderListBodyProps> = ({
@@ -33,6 +37,10 @@ export const RenderListBody: React.FC<RenderListBodyProps> = ({
   onShareHostClick,
   onAddHost,
   onEditHost,
+  onPreviewHost,
+  selectionMode = false,
+  selectedIds,
+  onToggleSelected,
 }) => {
   const { t } = useTranslation()
 
@@ -44,13 +52,9 @@ export const RenderListBody: React.FC<RenderListBodyProps> = ({
     return (
       <EmptyState
         icon={<Server className="size-12" />}
-        title={
-          searchQuery ? t('hosts.noHosts') : t('hosts.noHostsYet')
-        }
+        title={searchQuery ? t('hosts.noHosts') : t('hosts.noHostsYet')}
         description={
-          searchQuery
-            ? t('hosts.tryDifferentSearch')
-            : t('hosts.addFirstHost')
+          searchQuery ? t('hosts.tryDifferentSearch') : t('hosts.addFirstHost')
         }
         action={
           !searchQuery && (
@@ -78,6 +82,10 @@ export const RenderListBody: React.FC<RenderListBodyProps> = ({
             onConnect={onConnect}
             onShare={onShareHostClick}
             onEdit={onEditHost}
+            onPreview={onPreviewHost}
+            selectionMode={selectionMode}
+            selected={selectedIds?.has(host.id) ?? false}
+            onToggleSelected={onToggleSelected}
           />
         ))}
       </div>
@@ -93,6 +101,10 @@ export const RenderListBody: React.FC<RenderListBodyProps> = ({
       handleConnect={onConnect}
       handleShareHostClick={onShareHostClick}
       onEditHost={onEditHost}
+      onPreviewHost={onPreviewHost}
+      selectionMode={selectionMode}
+      selectedIds={selectedIds}
+      onToggleSelected={onToggleSelected}
       isTeamEnabled={isTeamEnabled}
       currentTeamId={currentTeamId}
     />

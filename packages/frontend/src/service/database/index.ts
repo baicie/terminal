@@ -128,6 +128,7 @@ export {
 // Connection Logs
 export {
   getConnectionLogs,
+  getConnectionLogsPage,
   getConnectionLogsByHost,
   addConnectionLog,
   updateConnectionLog,
@@ -135,6 +136,11 @@ export {
   clearConnectionLogs,
   searchConnectionLogs,
   toggleConnectionLogSaved,
+} from './connection-logs'
+export type {
+  ConnectionLogCursor,
+  ConnectionLogPage,
+  ConnectionLogPageOptions,
 } from './connection-logs'
 
 // Scripts

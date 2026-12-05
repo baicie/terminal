@@ -226,6 +226,7 @@ export async function summarizeColdStartSamples(
     requireProvenance = false,
     expectedBinarySha256,
     expectedSourceSha,
+    expectedSourceFingerprint,
     expectedTimeoutMs,
     requireMount,
   } = {},
@@ -332,6 +333,11 @@ export async function summarizeColdStartSamples(
   const sourceSha = singleSampleValue('sourceSha', 'sourceSha', {
     required: requireProvenance,
   })
+  const sourceFingerprint = singleSampleValue(
+    'sourceFingerprint',
+    'sourceFingerprint',
+    { required: true },
+  )
   const timeoutValues = samples
     .map(sample => sample.timeoutMs)
     .filter(value => typeof value === 'number' && value > 0)
@@ -350,6 +356,14 @@ export async function summarizeColdStartSamples(
     failClosed(`binarySha256 is not a 64-character lowercase hex digest`)
   }
   if (
+    sourceFingerprint !== null &&
+    !/^[a-f0-9]{64}$/.test(sourceFingerprint)
+  ) {
+    failClosed(
+      'sourceFingerprint is not a 64-character lowercase hex digest; a short value cannot bind a sample to a candidate',
+    )
+  }
+  if (
     expectedBinarySha256 !== undefined &&
     binarySha256 !== expectedBinarySha256
   ) {
@@ -360,6 +374,14 @@ export async function summarizeColdStartSamples(
   if (expectedSourceSha !== undefined && sourceSha !== expectedSourceSha) {
     failClosed(
       `sourceSha ${sourceSha ?? 'missing'} does not match the expected checkout ${expectedSourceSha}`,
+    )
+  }
+  if (
+    expectedSourceFingerprint !== undefined &&
+    sourceFingerprint !== expectedSourceFingerprint
+  ) {
+    failClosed(
+      `sourceFingerprint ${sourceFingerprint ?? 'missing'} does not match the expected candidate ${expectedSourceFingerprint}`,
     )
   }
   if (
@@ -450,6 +472,11 @@ export async function summarizeColdStartSamples(
     successes: successes.length,
     failures: failures.length,
     verdict,
+    sourceSha,
+    sourceFingerprint,
+    binarySha256,
+    timeoutMs,
+    requireProvenance,
     successRate: successes.length / samples.length,
     durationMs: {
       min: durations[0] ?? null,
@@ -523,6 +550,7 @@ if (isDirectRun) {
     '--expected-samples',
     '--expected-binary-sha256',
     '--expected-source-sha',
+    '--expected-source-fingerprint',
     '--expected-timeout-ms',
     '--require-mount',
   ]
@@ -536,7 +564,7 @@ if (isDirectRun) {
   )
   if (directory === undefined) {
     console.error(
-      'usage: summarize-cold-start-samples.mjs <sample-directory> [--expected-samples N] [--require-provenance] [--expected-binary-sha256 SHA] [--expected-source-sha SHA] [--expected-timeout-ms N] [--require-mount remote]',
+      'usage: summarize-cold-start-samples.mjs <sample-directory> [--expected-samples N] [--require-provenance] [--expected-binary-sha256 SHA] [--expected-source-sha SHA] [--expected-source-fingerprint SHA256] [--expected-timeout-ms N] [--require-mount remote]',
     )
     process.exit(2)
   }
@@ -558,6 +586,7 @@ if (isDirectRun) {
       requireProvenance: argv.includes('--require-provenance'),
       expectedBinarySha256: valueOf('--expected-binary-sha256'),
       expectedSourceSha: valueOf('--expected-source-sha'),
+      expectedSourceFingerprint: valueOf('--expected-source-fingerprint'),
       expectedTimeoutMs,
       requireMount: valueOf('--require-mount'),
     })

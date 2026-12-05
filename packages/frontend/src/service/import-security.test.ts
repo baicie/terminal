@@ -385,20 +385,26 @@ describe('settings travel through the same boundary', () => {
 })
 
 describe('an import cannot overwrite a live credential generation', () => {
+  const refRows = (sql: string, version: number) => [
+    {
+      credential_ref: JSON.stringify({
+        kinds: sql.includes('ssh_keys')
+          ? ['privateKey', 'passphrase']
+          : ['password'],
+        provider: 'vault',
+        version,
+      }),
+    },
+  ]
+
   // `vaultService.set` overwrites unconditionally, so writing a migrated secret at
   // version 1 replaces whatever this device already has at version 1 — and any host
   // whose row points there keeps pointing there in merge mode, so it silently
   // resolves to the imported value. The version must come from the local row.
   it('writes above the version the local row already points at', async () => {
-    mocks.selectStrict.mockResolvedValue([
-      {
-        credential_ref: JSON.stringify({
-          kinds: ['password'],
-          provider: 'vault',
-          version: 3,
-        }),
-      },
-    ])
+    mocks.selectStrict.mockImplementation(async (sql: string) =>
+      refRows(sql, 3),
+    )
 
     await importWithSecretPolicy(legacyExport(), 'merge', createImportStats(), {
       policy: 'migrate',
@@ -424,15 +430,9 @@ describe('an import cannot overwrite a live credential generation', () => {
   })
 
   it('never writes the same version it read', async () => {
-    mocks.selectStrict.mockResolvedValue([
-      {
-        credential_ref: JSON.stringify({
-          kinds: ['password'],
-          provider: 'vault',
-          version: 1,
-        }),
-      },
-    ])
+    mocks.selectStrict.mockImplementation(async (sql: string) =>
+      refRows(sql, 1),
+    )
     await importWithSecretPolicy(legacyExport(), 'merge', createImportStats(), {
       policy: 'migrate',
     })

@@ -17,6 +17,7 @@
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { describe, it } from 'node:test'
 
 import {
@@ -78,6 +79,49 @@ describe('RC TASK 02 — every build mode produces the argv its capabilities req
       assert.ok(buildArguments({ mode, profile: 'debug' }).includes('--debug'))
       assert.ok(!buildArguments({ mode, profile: 'release' }).includes('--debug'))
     }
+  })
+
+  it('carries the upgrade invocation through the same featured argv', () => {
+    const argv = buildArguments({
+      mode: 'smoke-evidence',
+      profile: 'release',
+      bundles: 'dmg',
+      config: '{"version":"0.0.1-dev.4-local"}',
+      extraRustFeatures: ['smoke-vault-probe'],
+      noSign: true,
+      ci: true,
+    })
+    assert.deepEqual(argv.slice(0, 2), ['tauri', 'build'])
+    assert.equal(argv[argv.indexOf('--bundles') + 1], 'dmg')
+    assert.equal(
+      argv[argv.indexOf('--config') + 1],
+      '{"version":"0.0.1-dev.4-local"}',
+    )
+    assert.ok(argv.includes('--no-sign'))
+    assert.ok(argv.includes('--ci'))
+    const features = argv[argv.indexOf('--features') + 1].split(',')
+    assert.ok(features.includes('smoke-probe'))
+    assert.ok(features.includes('smoke-vault-probe'))
+    assert.ok(features.includes('custom-protocol'))
+    assert.ok(argv.indexOf('--features') > argv.indexOf('--'))
+  })
+
+  it('production rejects extra test features and frontend test environment', () => {
+    assert.throws(
+      () =>
+        buildArguments({
+          mode: 'production',
+          extraRustFeatures: ['smoke-vault-probe'],
+        }),
+      /may not add test-only Rust features/,
+    )
+    assert.throws(
+      () =>
+        buildEnvironment('production', {}, {
+          VITE_TERMINAL_MIGRATION_DELAY_MS: '1500',
+        }),
+      /may not add frontend test environment/,
+    )
   })
 })
 
@@ -155,5 +199,40 @@ describe('RC TASK 02.3 — the build entry point pins its working directory', ()
     assert.ok(manifestWrite > 0, 'the entry point must write a manifest')
     const guard = entry.lastIndexOf('if (process.exitCode === 0)', manifestWrite)
     assert.ok(guard > 0, 'the manifest write must be behind a success check')
+  })
+
+  it('prints the exact argv and environment the upgrade job will run', () => {
+    const output = execFileSync(
+      process.execPath,
+      [
+        'scripts/build-tauri.mjs',
+        '--mode',
+        'smoke-evidence',
+        '--profile',
+        'release',
+        '--bundles',
+        'dmg',
+        '--extra-feature',
+        'smoke-vault-probe',
+        '--frontend-env',
+        'VITE_TERMINAL_MIGRATION_DELAY_MS=1500',
+        '--config',
+        '{"version":"0.0.1-dev.4-local"}',
+        '--no-sign',
+        '--ci',
+        '--print',
+      ],
+      { cwd: process.cwd(), encoding: 'utf8' },
+    )
+    const printed = JSON.parse(output)
+    assert.equal(printed.mode, 'smoke-evidence')
+    assert.equal(printed.profile, 'release')
+    assert.equal(printed.env.VITE_TERMINAL_SMOKE_BUILD, '1')
+    assert.equal(printed.env.VITE_TERMINAL_MIGRATION_DELAY_MS, '1500')
+    assert.ok(printed.argv.includes('--bundles'))
+    assert.equal(printed.argv[printed.argv.indexOf('--bundles') + 1], 'dmg')
+    assert.ok(printed.argv.includes('--no-sign'))
+    assert.ok(printed.argv.includes('--ci'))
+    assert.ok(printed.argv.indexOf('--features') > printed.argv.indexOf('--'))
   })
 })

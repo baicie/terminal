@@ -18,6 +18,8 @@ export default {
 
   // Top toolbar
   'toolbar.toggleSidebar': '切换侧栏',
+  'toolbar.back': '后退',
+  'toolbar.forward': '前进',
   'toolbar.menu': '打开导航菜单',
   'toolbar.mobileNavigationDescription': '在视图和工作区之间导航',
   'toolbar.sftp': 'SFTP',
@@ -27,6 +29,9 @@ export default {
   'toolbar.more': '更多',
   'toolbar.serial': '串口',
   'toolbar.commandPalette': '命令面板',
+  'toolbar.commandPlaceholder': '搜索或运行命令...',
+  'toolbar.split': '分屏',
+  'toolbar.settings': '设置',
   'toolbar.commandHistory': '命令历史',
   'toolbar.notifications': '通知',
 

@@ -60,6 +60,29 @@ describe('TopToolbar workspace entry', () => {
     expect(screen.getByTestId('workspace-switcher').textContent).toBe('vaults')
   })
 
+  it('exposes the workspace breadcrumb, split and settings actions', async () => {
+    render(
+      <MemoryRouter initialEntries={['/terminal?tab=one']}>
+        <TooltipProvider>
+          <TopToolbar onToggleSidebar={vi.fn()} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByTestId('toolbar-breadcrumb').textContent).toContain('One')
+    expect(screen.getByRole('button', { name: 'toolbar.back' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'toolbar.forward' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'toolbar.settings' })).toBeTruthy()
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'toolbar.split' }), {
+      button: 0,
+      pointerType: 'mouse',
+    })
+    expect(
+      await screen.findByRole('menuitem', { name: 'tabs.splitHorizontal' }),
+    ).toBeTruthy()
+  })
+
   it('reserves the macOS traffic-light safe area on the first render', () => {
     const originalPlatform = Object.getOwnPropertyDescriptor(
       window.navigator,

@@ -6,6 +6,21 @@
 
 ---
 
+## Phase VII 上批次复审（2026-12-04）
+
+详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。
+
+| 状态 | 项 | 影响与入口 |
+| --- | --- | --- |
+| ✅ 已修复 P1 | 凭据迁移 `Conflict` 与同 `operationId` 重试 | journal 在 owner 之前查询；Complete/Conflict 无副作用返回；恢复使用 journal source/target generation，恢复不重复 reservation。Rust 回归包含 owner-read=0、无新代际写入、无旧代际重写；前端 rebind/model operation 改为每次显式动作新 UUID。 |
+| ✅ 已修复 P1 | 升级 workflow 同 step `$GITHUB_ENV` 作用域 | `upgrade-e2e.yml` 在同一 step 增加 `export B_MANIFEST B_MANIFEST_SHA`；`workflow-env-contract.test.mjs` 用真实 `/bin/sh`→Node 断言两个值可读。 |
+| ✅ 已修复 P1 | GUI 资格候选身份与 PARTIAL/BLOCKED 闭环 | 12 case 必须同 run/commit/64-hex fingerprint/platform/arch/binary/manifest；W4 matrix 交叉校验；状态优先级 FAIL>NOT_RUN>BLOCKED_EXTERNAL>PARTIAL>PASS，只有纯 PASS 退出 0；新增阻塞的 Windows/Linux 候选聚合 job。 |
+| 🟡 本机诊断 FAIL | 旧 GUI artifacts 来自 12 个独立单 spec 调用 | 新资格脚本如实判为 `FAIL`（runId 不一致），旧的 `10 PASS / 2 PARTIAL` PASS 结论不得沿用；必须整轮 `run-gui-e2e.mjs` 重采。 |
+| ✅ 已修复 | CI 首轮 Linux clippy、升级契约与依赖审计失败 | Linux target 的未使用 import/needless return/needless question mark 已修正；升级证据只在 `candidateSource: true` 时要求 B build manifest，历史/发布产物允许无 `bBuild`；`cross-spawn` override 升到 `7.1.1`，`pnpm audit --prod` 无已知漏洞。 |
+| ✅ 已修复 P2 | W4 截图缺少完整 invocation 元数据 | `w4-visual` 逐图写 `caseId/platform/sourceCommit/sourceFingerprint/runId/invocationId/capturedAt/viewport/devicePixelRatio/semanticAssertions/verdict`；本轮 26 张全部 `identityComplete: true`、`verdict: PASS`。 |
+| ✅ 已修复 P2 | 当前 macOS 冷启动本机报告使用短 fingerprint | 新增 `run-cold-start-local-sample.mjs`，样本自带 `sampleIndex`、完整 40-hex sourceSha、64-hex fingerprint、binary hash、timeout 与环境；汇总器强制完整值并校验 expected identity。本轮 20/20 `RELIABILITY_PASS`。 |
+| 🟡 仍 STALE | 六份正式 qualification evidence | integrity 6/6 PASS；qualification 仍因 manifest 与 6 份文件绑定旧 fingerprint `044155f1…` 而报告 7 个 STALE。需要 clean candidate 上的 GitHub Actions 证据 job，不能用本机采证替代。 |
+
 ## Phase VI 交付记录（2026-12-03）
 
 | 状态 | 项 | 证据 / 边界 |
@@ -16,16 +31,37 @@
 
 ---
 
+## Terminal Next ds4.1-f 实施残余（2026-12-03）
+
+本轮实现与证据见 [63 · 实施进度](design/terminal-next/63-implementation-progress-2026-12-03.md)。以下只列**尚未闭合**的边界，不把代码完成折算成平台 PASS。
+
+| 状态 | 项 | 证据 / 下一步 |
+| --- | --- | --- |
+| 🟡 W1 PARTIAL / ✅ W4 macOS PASS | macOS 真实 GUI 的 W1/W4 视觉与窗口列数验收 | W1 e2e-02 5/5 PASS（rAF observed，cols 112/92/60/67/65/72）、e2e-03 11/11 PASS，e2e-04/06 仅声明外部缺口 PARTIAL，e2e-10 PASS；W4 macOS PASS（26 张截图，Focus 172×47/120×39，failures/notRun 空）；Windows/Linux GUI 与缩放 NOT_RUN |
+| NOT_RUN | Windows/Linux 原生凭证适配（C5/C6）与 C7/C8 接线 | C3/C4 已提供 provider/journal 边界；需平台适配器、导入预览和升级读回 |
+| NOT_RUN | Windows 远端 Inspector | I2 固定 PowerShell `-EncodedCommand` 与 `detect-windows` 已实现；缺真实 Windows OpenSSH/权限/缺工具环境 |
+| NOT_RUN | 真实模型、真实 Vault 解锁后 AI 生成 | 无获准 provider/isolated vault；`check-ai-isolation`、受控 HTTP 与 KAT 已 PASS |
+| NOT_RUN | 真实系统保存对话框与日志导出 | Rust `log_export` 合同测试用真实临时目录；GUI 对话框未驱动 |
+| ✅ 已修复 | 全量 Rust 取消时序测试 | `pnpm verify:rust` 现在 664 passed / 0 failed / 34 ignored（658 lib + 6 integration）。取消唤醒竞态用 `Notify::notify_one()` 保存许可修复，避免 `notify_waiters()` 在 `Notified` 首次 poll 前丢取消；测试改为同 runtime 定时，定向 10/10、AI 组 3/3、全量均通过 |
+| 🟡 PARTIAL | qualification evidence 绑定旧指纹 | D1 报告：manifest/6 份证据仍为 `044155f1…`，当前源码 `e3afa319…`；qualification 门禁稳定报 7 个 STALE，需 clean candidate 的 CI 证据 job 重采。**macOS 本机升级 4/4 PASS**：B `0.0.1-dev.9-local`，manifest SHA `49b10e5b…`，binary `638c1439…` 与 DMG payload 逐份匹配，证据 `docs/verification/2026-12-04-macos-upgrade-current/`；候选 hosted-runner 复跑与 Linux/Windows 安装/签名仍 NOT_RUN |
+| ✅ macOS 本机性能 | 第一终端冷启动 n=20 与 D2 候选证据 | 当前源码 fingerprint `e3afa319…`、smoke binary `638c1439…`：20/20 PASS，median 1.458 s、p95 2.660 s、max 3.068 s（10 s budget）；每个样本带序号、完整 SHA/fingerprint、环境与阶段；100 轮 palette RSS `FLAT`；证据 `docs/verification/2026-12-04-macos-cold-start-current-n20/`。三平台候选、缩放、真人试用仍 NOT_RUN |
+| ✅ 已修复 | Bundle total budget 704.78 KB > 672 KB | 新增 Terminal Next 懒加载视图后按既有规则更新到 712 KB，`build:budget` PASS；Initial 132.41 KB 未变 |
+| ✅ macOS PASS | W4 视觉验收 | fingerprint `e3afa319…`、GUI binary `9be5fc03…`：8 画面 26 张截图，`identityComplete: true`、逐图 `verdict: PASS`、`failures: []`、`notRun: []`；Title Bar + Tab Bar、back/forward、breadcrumb/搜索/Split/Settings、Palette 768px 分组/快捷键 chips/Open-Switch scope 已实测；Focus 1440=172×47、1024=120×39（门槛 PASS）；9 条 deviations 已记录；Windows/Linux GUI 与缩放下限 NOT_RUN |
+| ✅ 已脱敏（JSON + PNG） | 本轮新生成 GUI 证据含本机用户名 | e2e-11 改为只写 `host:port` 并脱敏 summaryTail；全部 GUI JSON 泄露计数 0。W4 的 `shot()` 在截图瞬间替换本机用户名/主机名，并为每个 xterm 设置中性 prompt；26 张 PNG 重采后 OCR 无本机身份命中。 |
+| BLOCKED_EXTERNAL | 8h soak、Windows 安装升级、签名/公证、updater、七天真人试用 | 缺设备/签名身份/获准模型/真人环境 |
+
+---
+
 ## Terminal Next 当前复审待办（2026-11-16）
 
 以下条目来自当前 `main=5f248631…` 的设计复审，尚未在本设计 PR 中修改运行时代码；执行入口和验收口径见 [`docs/design/terminal-next/01-current-state-and-gap.md`](design/terminal-next/01-current-state-and-gap.md)、[`04-ux1-terminal-workspace.md`](design/terminal-next/04-ux1-terminal-workspace.md) 和 [`10-pr-implementation-plan.md`](design/terminal-next/10-pr-implementation-plan.md)。
 
 | 状态 | 差距 | 当前证据/后续边界 |
 | --- | --- | --- |
-| 📋 待修 | 自然 EOF/远端断开 completion cleanup 未通知 Session removal listener；重复 `sftp_connect` 会覆盖同一 `session_id` 的旧 entry。`manager_tests.rs::every_removal_path_notifies_listeners` 的注释声称已覆盖 completion cleanup，函数体只测了显式移除与 shutdown | `src-tauri/src/session/manager.rs`、`src-tauri/src/sftp.rs`；用 `simulate_natural_eof` 补第三段断言，补幂等/`AlreadyConnected` 和迟到回调测试 |
-| 📋 待测 | layout hysteresis 的收缩/恢复对称性和用户主动开关面板的交互边界 | `packages/frontend/src/layout/layout-hysteresis.ts`；需窄化→恢复→再窄化与变异测试 |
-| 📋 待修 | 损坏/未知 CredentialRef 不能被 Host/SSH key mapper 压成“无引用”；Clear 入口不能依赖解析成功 | `packages/frontend/src/components/host-list/host-dialog.tsx`、`service/database/ssh-key-credentials.ts`；需三态 ref 和安全清除/rebind |
-| 📋 待测 | GUI SFTP seed 数据库与每个 spec 的 `GUI_E2E_HOME` 必须是同一隔离 profile；关闭 Dock 的证据必须包含远端 SHA/字节结果 | `e2e/gui/fixtures/seed-sftp-host.mjs`、`scripts/gui-e2e-platform.mjs`；在 Level 3 重采前保持未验证 |
+| ✅ 已修复（2026-12-04） | 自然 EOF/远端断开 completion cleanup 未通知 Session removal listener；重复 `sftp_connect` 会覆盖同一 `session_id` 的旧 entry | `natural_completion_notifies_removal_listeners` PASS（`simulate_natural_eof` 后 listener 触发）；`a_repeated_connect_never_silently_overwrites_a_live_entry`、`only_the_first_of_two_connects_wins_the_registry_slot`、`a_dead_entry_is_replaced_rather_than_reused`、`a_natural_disconnect_reclaims_the_registry_entry` 均 PASS |
+| ✅ 已测（2026-12-04） | layout hysteresis 的收缩/恢复对称性和用户主动开关面板的交互边界 | `layout-decision.test.ts` 22/22 PASS：逐像素扫描/往返/阈值下界/窄-宽-窄-宽-窄/单侧独立恢复；新增「用户打开面板落在 floor..floor+band 内仍生效」，移除 mode-change 分支时该用例变红（变异已验证） |
+| ✅ 已修复（2026-12-04） | 损坏/未知 CredentialRef 不能被 Host/SSH key mapper 压成“无引用”；Clear 入口不能依赖解析成功 | 真实 SQLite 覆盖：`hosts-partial-secret-update.test.ts`（damaged ≠ nothing stored，三态映射）、`ssh-keys-lifecycle.test.ts`（损坏 ref 无需解析即可清除）、`rc04-credential-ref-state.test.ts`（empty/usable/damaged 三态）；`HostStoredCredential` 以 `credentialRefProblem` 显示并允许清除；3 文件 35 项 PASS |
+| ✅ 已测（2026-12-04） | GUI SFTP seed 数据库与每个 spec 的 `GUI_E2E_HOME` 必须是同一隔离 profile；关闭 Dock 的证据必须包含远端 SHA/字节结果 | runner 以 `profileHomeFor(spec)` 同时作为 `GUI_E2E_HOME` 与 seed `home/configDir`（同一隔离 profile）；e2e-06 新增「上传启动后关闭 Dock」用例 PASS：6,291,456 B 远端 SHA 匹配；e2e-06 8/8、并发 maxRunning=3 |
 
 ## SFTP 完整性 / RC 轮次的未修项（2026-11-22）
 
@@ -35,12 +71,12 @@
 
 | 状态 | 差距 | 证据 / 后续边界 |
 | --- | --- | --- |
-| 📋 待定位 | dock 宽度 300px 时 `sftp-remote-refresh` 不可点。实测 `displayed: true, enabled: true`，但 `elementFromPoint` 在按钮中心返回一个 `div` —— 15 秒后仍不可点 | `e2e-03` 的 `covering` 诊断已入库；需要确认那个 div 是滚动容器还是残留浮层。修复前 `DOCK_REFRESH_CLICKABLE = PARTIAL` |
-| 📋 待定位 | `e2e-03` 的 mkdir→rename→delete 用例在删除步骤之后超时。服务器侧的三步**都已确认真实发生**，失败在其后的 GUI 断言 | 同一 case；先修 refresh 再复跑，两个失败可能同源 |
-| 📋 待修 | `e2e-05` 证据的 `notes` 含本机用户名与设备名（`user@hostname` 的 shell 提示符回显）。仓库为 public | 处理方案：给 `e2e/gui/fixtures/evidence.mjs` 的 `redact()` 加提示符形态规则，再用官方流程重跑。**不得手改已入库证据** |
-| 📋 待验证 | `T17` 的真实双 sshd 重试预算（尝试次数与退避次数）。分类逻辑有 Rust + 前端测试，但「拒绝一次就停」只在 mock 上验证过 | 需要一个允许密码认证的隔离 sshd fixture；当前 fixture 只开 `PasswordAuthentication no` |
-| 📋 待验证 | `T13` 的 Host 状态矩阵在真实 SQLite 上。各方向（密码↔密钥↔agent、清除、改名）有 mock 测试，真实库上的行/CredentialRef/Vault 三方对照未建 | 现有 `hosts-auth-switch` / `hosts-partial-secret-update` / `hosts-credential-versions` 覆盖语义，但都在 mock 上 |
-| 📋 待验证 | 长时间运行的资源泄漏（`T22`）。`1000` 次循环的有界性有测试，RSS 曲线未采 | 需真实 GUI 连续 100 轮并采样 |
+| ✅ 已修复（2026-12-04） | dock 宽度 300px 时 `sftp-remote-refresh` 不可点（`elementFromPoint` 命中覆盖层） | `e2e-03` 在 300px dock 下 `clickWhenReady` 实测 `clickableMs=7 / clickMs=5`，refresh 生效；`DOCK_REFRESH_CLICKABLE` 不再 PARTIAL |
+| ✅ 已修复（2026-12-04） | `e2e-03` mkdir→rename→delete 在删除步骤后超时 | 同一用例 11/11 PASS：mkdir 12/25ms、rename 16/3ms、delete 10/15ms，服务器侧与 GUI 断言均通过 |
+| ✅ 已修复（2026-12-04） | GUI 证据含本机用户名（`user@host` 提示符 / `target` 摘要） | `redact()` 已覆盖 `user@host` 与 `/Users/<name>/`；本轮另修 e2e-11 直接把 target 写入 notes 的问题（只保留 `host:port`，summaryTail 也替换为 `[user]@…`），重跑后 **全部 GUI JSON 泄露计数为 0**，e2e-11 仍 PASS |
+| ✅ 已测（2026-12-04） | `T17` 的真实双 sshd 重试预算（尝试次数与退避次数） | `node scripts/run-terminal-smoke.mjs --auth jump --scenario BASTION_AUTH_REJECTED` 真实 sshd PASS：`ok: true`、`diagnosis: bastion-auth-rejected`、`stage: authentication`、`reconnectObserved: false`；RC15 由服务端 `Failed publickey` 计数断言恰好 1 次（`credentialRefusalProblems`）。fixture 另支持可选密码认证（默认仍为 no），供后续密码拒绝场景复用 |
+| ✅ 已测（2026-12-04） | `T13` 的 Host 状态矩阵在真实 SQLite 上 | `rc05-host-state-matrix.test.ts` 以真实 SQLite 覆盖密码↔密钥↔agent、清除、改名等方向，并对照行/CredentialRef；8/8 PASS |
+| 🟡 短时已采（2026-12-04） | 长时间运行的资源泄漏（`T22`）。`1000` 次循环的有界性有测试 | `DDQ08_ONLY=B-palette DDQ08_ROUNDS=100` 真实 GUI 于 fingerprint `53955cab…`：100/100 轮、100 个 RSS 采样点、`rssVerdict=FLAT`（最终 29.3 MB 低于前半峰值；elapsed 120,144 ms），证据 `docs/verification/2026-12-04-macos-gui-palette-100r-rss.json`。**8h soak 仍 NOT_RUN** |
 
 ## 一、关键问题 (Critical)
 

@@ -15,6 +15,12 @@ export default {
   'settings.restoreConfirmTitle': 'This replaces your current data',
   'settings.restoreReplacesHint':
     'A copy of the current database and vault is saved first, so this can be undone by restoring it.',
+  'settings.restoreExternalCredentials':
+    'This backup points at {{count}} system credential reference(s) that are not stored in the backup.',
+  'settings.restoreCredentialsVerified':
+    'The referenced system entries were found on this device with the same profile and generation.',
+  'settings.restoreCredentialsNeedRebind':
+    '{{count}} referenced system credential(s) are missing, belong to another device profile, or could not be verified. Restore the database if needed, then rebind those hosts or keys before connecting.',
   'settings.restoreConfirmAction': 'Replace my data',
   'settings.restoreRunning': 'Restoring…',
   'settings.restoreDone': 'Restore complete',

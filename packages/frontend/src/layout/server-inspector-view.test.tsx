@@ -5,7 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/locales'
 import { ServerInspector } from './server-inspector-view'
 import type { InspectorExec } from '@/features/inspector/inspector-probe'
-import { PROBE_COMMANDS, PROBE_TTL_MS } from '@/features/inspector/server-inspector'
+import {
+  PROBE_TTL_MS,
+  type InspectorProbeKind,
+  type ProbeResult,
+} from '@/features/inspector/server-inspector'
 
 const LINUX_OUTPUT = [
   'os=Linux',
@@ -17,13 +21,53 @@ const LINUX_OUTPUT = [
 
 function exec(overrides: { detect?: string, probe?: string, reject?: boolean } = {}): InspectorExec {
   return {
-    exec: vi.fn(async (_sessionId: string, command: string) => {
+    exec: vi.fn(async (
+      _sessionId: string,
+      _requestId: string,
+      probeKind: InspectorProbeKind,
+    ) => {
       if (overrides.reject) throw new Error('session is closed')
-      if (command === 'uname -s') {
-        return { stdout: overrides.detect ?? 'Linux', stderr: '', exitCode: 0 }
+      if (probeKind === 'detect') {
+        return {
+          stdout: overrides.detect ?? 'Linux',
+          stderr: '',
+          exitCode: 0,
+          command: 'uname -s',
+        }
       }
-      return { stdout: overrides.probe ?? LINUX_OUTPUT, stderr: '', exitCode: 0 }
+      return {
+        stdout: overrides.probe ?? LINUX_OUTPUT,
+        stderr: '',
+        exitCode: 0,
+        command: `fixed-${probeKind}`,
+      }
     }),
+  }
+}
+
+function reading(sessionId = 'tab-1', hostId = 'h-1'): ProbeResult {
+  return {
+    hostId,
+    sessionId,
+    platform: 'linux',
+    observedAt: Date.now(),
+    ttlMs: PROBE_TTL_MS,
+    source: ['uname -s', 'fixed-linux'],
+    metricSources: { os: 'uname -s', memory: 'free -b' },
+    samplingWindowMs: null,
+    metrics: {
+      os: 'Linux',
+      uptimeSeconds: 86400,
+      load1: 0.5,
+      load5: 0.4,
+      load15: 0.3,
+      cpuPercent: null,
+      memoryUsedBytes: 250_000_000,
+      memoryTotalBytes: 1_000_000_000,
+      diskUsedBytes: 500_000_000,
+      diskTotalBytes: 2_000_000_000,
+    },
+    notes: [],
   }
 }
 
@@ -66,9 +110,12 @@ describe('the panel shows what it collected', () => {
     const sourceBlock = await screen.findByText((_content, element) =>
       element?.tagName === 'PRE' &&
       (element.textContent ?? '').includes('uname -s') &&
-      (element.textContent ?? '').includes('os='),
+      (element.textContent ?? '').includes('fixed-linux'),
     )
-    expect(sourceBlock.textContent).toContain(PROBE_COMMANDS.linux)
+    expect(sourceBlock.textContent).toContain('fixed-linux')
+    // Per-metric provenance is visible too, so a row's number can be traced to
+    // the tool that produced it.
+    expect(screen.getByText('free -b')).toBeTruthy()
   })
 })
 
@@ -87,6 +134,9 @@ describe('missing data is N/A, never zero', () => {
     // Memory absent: the row reads N/A, and no percentage line is invented.
     expect(screen.getAllByText('N/A').length).toBeGreaterThanOrEqual(3)
     expect(screen.queryByText(/% of memory in use/)).toBeNull()
+    expect(
+      screen.getByText('Not sampled; needs two CPU counters over a window'),
+    ).toBeTruthy()
   })
 
   it('never shows a CPU percentage it did not sample', async () => {
@@ -201,13 +251,29 @@ describe('a probe that finishes after the host changed', () => {
   it('does not show host A\'s reading under host B\'s name', async () => {
     let release: (() => void) | null = null
     const slow: InspectorExec = {
-      exec: vi.fn(async (_sessionId: string, command: string) => {
-        if (command === 'uname -s') return { stdout: 'Linux', stderr: '', exitCode: 0 }
+      exec: vi.fn(async (
+        _sessionId: string,
+        _requestId: string,
+        probeKind: InspectorProbeKind,
+      ) => {
+        if (probeKind === 'detect') {
+          return {
+            stdout: 'Linux',
+            stderr: '',
+            exitCode: 0,
+            command: 'uname -s',
+          }
+        }
         // Hold the probe open until the test says so.
         await new Promise<void>(resolve => {
           release = resolve
         })
-        return { stdout: LINUX_OUTPUT, stderr: '', exitCode: 0 }
+        return {
+          stdout: LINUX_OUTPUT,
+          stderr: '',
+          exitCode: 0,
+          command: 'fixed-linux',
+        }
       }),
     }
 
@@ -288,5 +354,106 @@ describe('a probe that finishes after the host changed', () => {
       screen.queryByText('Linux'),
       "a reading naming another host was rendered as this host's",
     ).toBeNull()
+  })
+
+  it('drops a reading whose backend session is not the panel session', async () => {
+    const lying = vi.fn(async () => ({
+      ok: true as const,
+      result: reading('tab-2'),
+    }))
+
+    render(
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={vi.fn()}
+        probe={lying as unknown as Parameters<typeof ServerInspector>[0]['probe']}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(lying).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(
+      screen.queryByText('Linux'),
+      'a reading from another backend session was rendered as this session',
+    ).toBeNull()
+  })
+})
+
+describe('a failed refresh keeps the last good reading', () => {
+  it('shows the old metrics with their timestamp and the new error', async () => {
+    const probe = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, result: reading() })
+      .mockResolvedValueOnce({
+        ok: false as const,
+        reason: 'timeout',
+        message: 'the probe timed out',
+      })
+
+    render(
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={exec()}
+        onClose={vi.fn()}
+        probe={probe as unknown as Parameters<typeof ServerInspector>[0]['probe']}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByText('Linux')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByTestId('inspector-error')).toBeTruthy())
+
+    expect(screen.getByText('Linux')).toBeTruthy()
+    expect(screen.getByText(/last successful reading/i)).toBeTruthy()
+    expect(screen.getByTestId('inspector-age')).toBeTruthy()
+  })
+})
+
+describe('cancellation is scoped to one request', () => {
+  it('cancels the request id that the probe actually used on unmount', async () => {
+    let requestId = ''
+    const release: Array<() => void> = []
+    const slow: InspectorExec = {
+      exec: vi.fn(async (_sessionId, request, probeKind) => {
+        requestId = request
+        if (probeKind === 'detect') {
+          return {
+            stdout: 'Linux',
+            stderr: '',
+            exitCode: 0,
+            command: 'uname -s',
+          }
+        }
+        await new Promise<void>(resolve => release.push(resolve))
+        return {
+          stdout: LINUX_OUTPUT,
+          stderr: '',
+          exitCode: 0,
+          command: 'fixed-linux',
+        }
+      }),
+      cancel: vi.fn(async () => {}),
+    }
+
+    const view = render(
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={slow}
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(requestId).not.toBe(''))
+
+    view.unmount()
+    expect(slow.cancel).toHaveBeenCalledWith(requestId)
+    release.forEach(resolve => resolve())
   })
 })

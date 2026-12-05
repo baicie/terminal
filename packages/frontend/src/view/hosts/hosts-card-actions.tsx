@@ -1,5 +1,5 @@
 import type { Host } from '@/types'
-import { Copy, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react'
+import { Copy, MoreHorizontal, Pencil, Plug, Trash2, Users } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import { useHostStore } from '@/store/host'
 interface HostCardActionsProps {
   host: Host
   showTeamActions: boolean
+  onConnect?: (host: Host) => void
   onShare?: (host: Host) => void
   onCopySsh: () => void
   onRequestDelete: () => void
@@ -41,6 +42,7 @@ interface HostCardActionsProps {
 export function HostCardActions({
   host,
   showTeamActions,
+  onConnect,
   onShare,
   onCopySsh,
   onRequestDelete,
@@ -64,6 +66,15 @@ export function HostCardActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {onConnect && (
+          <DropdownMenuItem
+            onClick={() => onConnect(host)}
+            data-testid="host-card-connect"
+          >
+            <Plug className="size-4 mr-2" data-icon="inline-start" />
+            {t('hosts.connect')}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           onClick={() => onEdit(host)}
           data-testid="host-card-edit"

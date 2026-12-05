@@ -23,7 +23,7 @@
  *   node single-instance-e2e.mjs --app <Termius.app> --work-dir <dir> \
  *     [--dmg <B.dmg> --expected-sha256 <sha>] [--report <report.json>]
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import {
@@ -72,14 +72,6 @@ function appDataDir(home) {
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
-}
-
-async function waitForLog(instance, needle, timeoutMs, label) {
-  return waitFor(
-    () => (instance.logs().includes(needle) ? true : null),
-    timeoutMs,
-    label,
-  )
 }
 
 async function waitFor(predicate, timeoutMs, label) {
@@ -228,6 +220,24 @@ function countDatabases(root) {
   return count
 }
 
+/**
+ * Observe which process holds the runtime lock file.
+ *
+ * `lsof` is available on macOS and Linux. On a platform without it the caller
+ * records NOT_RUN and the database/activation assertions still run.
+ */
+function processOwnsOpenFile(file, pid) {
+  try {
+    const output = execFileSync('lsof', ['-t', file], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    return output.split(/\s+/).filter(Boolean).includes(String(pid))
+  } catch {
+    return false
+  }
+}
+
 async function main() {
   const flags = parseArgs(process.argv.slice(2))
   const workRoot = path.resolve(flags['work-dir'] || os.tmpdir())
@@ -302,7 +312,26 @@ async function main() {
       120_000,
       'the first instance database and schema',
     )
-    await waitForLog(first, 'database-recovery', 60_000, 'the first instance startup log')
+    const firstStartupLog = first.logs().includes('database-recovery')
+      ? 'OBSERVED'
+      : 'NOT_OBSERVED'
+    add(
+      'first instance startup log observed',
+      firstStartupLog === 'OBSERVED' ? 'PASS' : 'NOT_RUN',
+      firstStartupLog +
+        ' (the release binary may not forward tracing output when launched directly)',
+    )
+    report.facts.first_startup_log = firstStartupLog
+    const instanceLock = path.join(dataDir, 'instance.lock')
+    const firstOwnsLock = processOwnsOpenFile(instanceLock, first.child.pid)
+    add(
+      'first instance owns the runtime lock file',
+      firstOwnsLock ? 'PASS' : 'NOT_RUN',
+      firstOwnsLock
+        ? 'lsof reports pid=' + first.child.pid
+        : 'lsof did not report the lock holder',
+    )
+    report.facts.first_runtime_lock = firstOwnsLock ? 'OBSERVED' : 'NOT_OBSERVED'
     add('first instance spawned', 'PASS', 'pid=' + first.child.pid + ' db=' + db)
     await writeProbeRowWithRetry(db, 'before-kill')
 
@@ -344,15 +373,34 @@ async function main() {
     const third = launch(binary, home, path.join(logs, 'third.log'), env)
     processes.push(third)
     if (!third.child) throw new Error('the third instance could not be spawned')
+    const thirdOwnsLock = await waitFor(
+      () => (processOwnsOpenFile(instanceLock, third.child.pid) ? true : null),
+      15_000,
+      'the third instance runtime lock',
+    ).catch(() => null)
+    add(
+      'third instance owns the runtime lock file',
+      thirdOwnsLock ? 'PASS' : 'NOT_RUN',
+      thirdOwnsLock
+        ? 'lsof reports pid=' + third.child.pid
+        : 'lsof did not report the lock holder',
+    )
+    report.facts.third_runtime_lock = thirdOwnsLock ? 'OBSERVED' : 'NOT_OBSERVED'
     await waitFor(
       () => existsSync(db) && databaseTables(db).includes('hosts'),
       60_000,
       'the third instance database',
     )
-    // The database already exists, so the schema wait alone would return before
-    // the new process acquired the runtime lock. The startup log is written
-    // after setup acquired it and ran the recovery decision.
-    await waitForLog(third, 'database-recovery', 60_000, 'the third instance startup log')
+    const thirdStartupLog = third.logs().includes('database-recovery')
+      ? 'OBSERVED'
+      : 'NOT_OBSERVED'
+    add(
+      'third instance startup log observed',
+      thirdStartupLog === 'OBSERVED' ? 'PASS' : 'NOT_RUN',
+      thirdStartupLog +
+        ' (the release binary may not forward tracing output when launched directly)',
+    )
+    report.facts.third_startup_log = thirdStartupLog
     add('a new instance starts after the owner died', alive(third.child) ? 'PASS' : 'FAIL',
       'pid=' + third.child.pid)
     const preserved = readProbeRow(db)

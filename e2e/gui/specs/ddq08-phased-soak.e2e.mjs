@@ -36,6 +36,7 @@ import {
   sampleProcess,
 } from '../fixtures/process-sampler.mjs'
 import { buildSeries } from '../fixtures/resource-series.mjs'
+import { judgeSeries } from '../../../scripts/ssh-soak-curve.mjs'
 
 const CASE = 'ddq08-phased-soak'
 /*
@@ -56,6 +57,14 @@ export const EXPECTED_CASES = 1
  */
 const SCALE = Number(process.env.DDQ08_ROUNDS ?? 0)
 const roundsFor = base => (Number.isFinite(SCALE) && SCALE > 0 ? SCALE : base)
+/**
+ * Run one phase only, for a bounded leak sample.
+ *
+ * The full matrix includes phases that pay a real SSH handshake per round, so scaling
+ * them all to 100 is not a short run. `DDQ08_ONLY=B-palette DDQ08_ROUNDS=100` is the
+ * bounded form: 100 rounds of one action, with the same RSS sampler and curve verdict.
+ */
+const ONLY_PHASE = process.env.DDQ08_ONLY ?? null
 /*
  * Soak mode is deadline-driven, not round-count-driven. The workflow builds and launches
  * the app first, then asks for this many milliseconds of workload; cycles through every
@@ -159,7 +168,7 @@ async function closeDock() {
  * round — that is the "confirm the operation is reachable before spending the budget"
  * rule, implemented once rather than repeated in five places.
  */
-const PHASES = [
+const ALL_PHASES = [
   {
     name: 'A-local-terminal',
     rounds: roundsFor(20),
@@ -290,6 +299,16 @@ const PHASES = [
     },
   },
 ]
+
+/** The phases this run executes; `DDQ08_ONLY` narrows it to one. */
+const PHASES = ONLY_PHASE
+  ? ALL_PHASES.filter(phase => phase.name === ONLY_PHASE)
+  : ALL_PHASES
+if (ONLY_PHASE && PHASES.length === 0) {
+  throw new Error(
+    `DDQ08_ONLY=${ONLY_PHASE} does not name a phase; known: ${ALL_PHASES.map(p => p.name).join(', ')}`,
+  )
+}
 
 describe('DDQ08 — a soak that names which surface it exercised', () => {
   const phaseResults = []
@@ -544,6 +563,8 @@ describe('DDQ08 — a soak that names which surface it exercised', () => {
               : null,
           rssSamples: samples.length,
           rssSeriesLength: series?.observedSamples ?? 0,
+          rssVerdict: judgeSeries(samples).verdict,
+          rssVerdictReason: judgeSeries(samples).reason ?? null,
         })
 
         if (completed === 0) {

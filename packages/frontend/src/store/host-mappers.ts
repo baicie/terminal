@@ -16,7 +16,7 @@ function readCredentialRef(raw: string | null | undefined): {
   credentialRef: CredentialRef | null
   credentialRefProblem: CredentialRefProblem | null
 } {
-  const parsed = parseRef(raw)
+  const parsed = parseRef(raw, 'host')
   return parsed.ok
     ? { credentialRef: parsed.ref, credentialRefProblem: null }
     : { credentialRef: null, credentialRefProblem: parsed.problem }

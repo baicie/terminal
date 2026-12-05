@@ -1145,7 +1145,54 @@ async fn migrate_stores_the_bound_reference_and_never_the_files_own() {
         stored.is_some(),
         "a migrated host keeps the reference this device's vault answers to"
     );
+    assert_eq!(
+        report.rebound_credentials, 1,
+        "an explicit local rebind must be reported separately from a preserved reference"
+    );
     // The migrated host is not reported as needing a rebind.
+    assert!(report.credentials_needing_rebind.is_empty());
+}
+
+#[tokio::test]
+async fn migrate_stores_a_bound_ssh_key_reference_and_counts_the_rebind() {
+    let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+    let source_ref = serde_json::to_string(&json!({
+        "kinds": ["privateKey"], "provider": "vault"
+    }))
+    .expect("serialise");
+    let bound_ref = serde_json::to_string(&json!({
+        "kinds": ["privateKey"], "provider": "vault", "version": 2
+    }))
+    .expect("serialise");
+
+    let report = run_import(
+        &pool,
+        &payload(json!({
+            "mergeMode": "merge",
+            "secrets": "migrate",
+            "sshKeys": [{
+                "id": "k-migrated", "name": "key", "key_type": "ed25519",
+                "public_key": "pub",
+                "credential_ref": source_ref,
+                "bound_credential_ref": bound_ref,
+                "created_at": 1, "updated_at": 2
+            }],
+        })),
+        BUDGET,
+    )
+    .await
+    .expect("import");
+
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT credential_ref FROM ssh_keys WHERE id = 'k-migrated'")
+            .fetch_one(&pool)
+            .await
+            .expect("row");
+    assert_eq!(
+        stored.as_deref(),
+        Some(r#"{"kinds":["privateKey"],"provider":"vault","version":2}"#)
+    );
+    assert_eq!(report.rebound_credentials, 1);
     assert!(report.credentials_needing_rebind.is_empty());
 }
 
@@ -1340,10 +1387,76 @@ mod credential_preservation {
             "mergeMode": "replace",
             "now": 9_000,
             "hosts": [{
+                "id": "h1", "name": "Renamed", "hostname": "old.example", "port": 22,
+                "username": "root", "auth_type": "password"
+            }]
+        }))
+    }
+
+    fn replace_with_different_target() -> ImportPayload {
+        payload(json!({
+            "mergeMode": "replace",
+            "now": 9_000,
+            "hosts": [{
                 "id": "h1", "name": "Renamed", "hostname": "new.example", "port": 22,
                 "username": "root", "auth_type": "password"
             }]
         }))
+    }
+
+    #[tokio::test]
+    async fn replace_same_id_different_target_drops_the_local_reference() {
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        seed_host_with_credential(&pool).await;
+        let report = run_import(&pool, &replace_with_different_target(), BUDGET)
+            .await
+            .expect("replace import");
+        assert_eq!(
+            stored_ref(&pool, "h1").await,
+            None,
+            "a different target under the same id must not inherit the local credential"
+        );
+        assert_eq!(report.identity_conflicts.len(), 1);
+        assert_eq!(report.cleared_references, 1);
+        assert_eq!(report.preserved_credentials, 0);
+        assert!(report
+            .credentials_needing_rebind
+            .iter()
+            .any(|row| row.id == "h1"));
+        assert_eq!(
+            report
+                .credentials_needing_rebind
+                .iter()
+                .filter(|row| row.id == "h1")
+                .count(),
+            1,
+            "the source-ref and identity-conflict paths must report one row, not two"
+        );
+    }
+
+    #[tokio::test]
+    async fn replace_same_id_different_target_ignores_a_supplied_bound_reference() {
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        seed_host_with_credential(&pool).await;
+        let replacement = payload(json!({
+            "mergeMode": "replace",
+            "now": 9_000,
+            "hosts": [{
+                "id": "h1", "name": "Renamed", "hostname": "new.example", "port": 22,
+                "username": "root", "auth_type": "password",
+                "bound_credential_ref": r#"{"kinds":["password"],"provider":"vault","version":3}"#
+            }]
+        }));
+        let report = run_import(&pool, &replacement, BUDGET)
+            .await
+            .expect("replace import");
+        assert_eq!(
+            stored_ref(&pool, "h1").await,
+            None,
+            "a different target must not inherit the saved host's local credential"
+        );
+        assert_eq!(report.cleared_references, 1);
+        assert_eq!(report.rebound_credentials, 0);
     }
 
     #[tokio::test]
@@ -1375,6 +1488,8 @@ mod credential_preservation {
             report.preserved_credentials > 0,
             "the import report did not record that an existing credential was kept"
         );
+        assert_eq!(report.cleared_references, 0);
+        assert_eq!(report.rebound_credentials, 0);
     }
 
     #[tokio::test]
@@ -1389,12 +1504,12 @@ mod credential_preservation {
             "mergeMode": "replace",
             "now": 9_000,
             "hosts": [{
-                "id": "h1", "name": "Renamed", "hostname": "new.example", "port": 22,
+                "id": "h1", "name": "Renamed", "hostname": "old.example", "port": 22,
                 "username": "root", "auth_type": "password",
                 "bound_credential_ref": r#"{"kinds":["password"],"provider":"vault","version":7}"#
             }]
         }));
-        run_import(&pool, &with_bound, BUDGET)
+        let report = run_import(&pool, &with_bound, BUDGET)
             .await
             .expect("replace import");
 
@@ -1403,6 +1518,7 @@ mod credential_preservation {
             Some(r#"{"kinds":["password"],"provider":"vault","version":7}"#),
             "an explicit bound reference must still be applied"
         );
+        assert_eq!(report.rebound_credentials, 1);
     }
 
     #[tokio::test]
@@ -1524,9 +1640,9 @@ mod credential_preservation {
         let replace = payload(json!({
             "mergeMode": "replace",
             "now": 9_000,
-            "sshKeys": [{ "id": "k1", "name": "Renamed", "key_type": "ed25519", "public_key": "pub2" }]
+            "sshKeys": [{ "id": "k1", "name": "Renamed", "key_type": "ed25519", "public_key": "pub" }]
         }));
-        run_import(&pool, &replace, BUDGET)
+        let report = run_import(&pool, &replace, BUDGET)
             .await
             .expect("replace import");
 
@@ -1541,6 +1657,43 @@ mod credential_preservation {
             Some(r#"{"kinds":["privateKey"],"provider":"vault","version":5}"#),
             "replace deleted an ssh key credential reference"
         );
+        assert_eq!(report.preserved_credentials, 1);
+        assert_eq!(report.rebound_credentials, 0);
+    }
+
+    #[tokio::test]
+    async fn replace_same_key_id_different_public_key_drops_the_reference() {
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        sqlx::query(
+            "INSERT INTO ssh_keys (id, name, key_type, private_key, public_key, certificate, \
+             passphrase, credential_ref, is_encrypted, created_at, updated_at) \
+             VALUES ('k1', 'Existing', 'ed25519', NULL, 'pub', NULL, NULL, ?, 0, 1, 1)",
+        )
+        .bind(r#"{"kinds":["privateKey"],"provider":"vault","version":5}"#)
+        .execute(&pool)
+        .await
+        .expect("seed key");
+        let replace = payload(json!({
+            "mergeMode": "replace",
+            "now": 9_000,
+            "sshKeys": [{
+                "id": "k1", "name": "Renamed", "key_type": "ed25519", "public_key": "pub2",
+                "bound_credential_ref": r#"{"kinds":["privateKey"],"provider":"vault","version":5}"#
+            }]
+        }));
+        let report = run_import(&pool, &replace, BUDGET)
+            .await
+            .expect("replace import");
+        let ref_after = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT credential_ref FROM ssh_keys WHERE id = 'k1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read key ref");
+        assert_eq!(ref_after, None);
+        assert_eq!(report.identity_conflicts.len(), 1);
+        assert_eq!(report.cleared_references, 1);
+        assert_eq!(report.rebound_credentials, 0);
     }
 }
 
@@ -1653,6 +1806,61 @@ mod rebind_reporting {
         assert!(
             !rebind_ids(&report).contains(&"h3".to_string()),
             "a host with no stored credential must not need a rebind"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_newer_reference_is_reported_and_never_copied_into_sqlite() {
+        let (_dir, pool) = test_pool(Duration::from_secs(1)).await;
+        sqlx::query(
+            "INSERT INTO hosts (id, name, hostname, port, username, auth_type, credential_ref) \
+             VALUES ('h-local', 'Local', 'old.example', 22, 'root', 'password', ?)",
+        )
+        .bind(r#"{"kinds":["password"],"provider":"vault","version":2}"#)
+        .execute(&pool)
+        .await
+        .expect("seed local");
+        let backup = payload(json!({
+            "mergeMode": "merge",
+            "now": 9_000,
+            "hosts": [
+                {
+                    "id": "h-local", "name": "Source copy", "hostname": "new.example",
+                    "port": 22, "username": "root", "auth_type": "password",
+                    "credential_ref": r#"{"formatVersion":2,"kinds":["password"],"profileId":"other","provider":"system-keychain","version":1}"#
+                },
+                {
+                    "id": "h-newer", "name": "Newer", "hostname": "n.example",
+                    "port": 22, "username": "root", "auth_type": "password",
+                    "credential_ref": r#"{"formatVersion":99,"kinds":["password"],"provider":"vault","version":1}"#
+                }
+            ]
+        }));
+
+        let report = run_import(&pool, &backup, BUDGET).await.expect("import");
+
+        let local: Option<String> =
+            sqlx::query_scalar("SELECT credential_ref FROM hosts WHERE id = 'h-local'")
+                .fetch_one(&pool)
+                .await
+                .expect("local ref");
+        assert_eq!(
+            local.as_deref(),
+            Some(r#"{"kinds":["password"],"provider":"vault","version":2}"#),
+            "an old build's merge import must not copy a newer device reference"
+        );
+        let newer: Option<String> =
+            sqlx::query_scalar("SELECT credential_ref FROM hosts WHERE id = 'h-newer'")
+                .fetch_one(&pool)
+                .await
+                .expect("newer ref");
+        assert_eq!(
+            newer, None,
+            "a source-device reference is a hint, never a binding"
+        );
+        assert!(
+            rebind_ids(&report).contains(&"h-newer".to_string()),
+            "the unreadable newer reference must be reported so the user can rebind"
         );
     }
 }

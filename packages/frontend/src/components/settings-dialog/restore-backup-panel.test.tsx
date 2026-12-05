@@ -48,6 +48,11 @@ const preview = {
   tables: 12,
   rows: 340,
   preRestoreSnapshot: '/data/pre-restore-1.db',
+  externalCredentialRefs: 0,
+  missingExternalCredentialRefs: 0,
+  sourceLocalProfileId: null,
+  currentLocalProfileId: 'local-profile',
+  credentialsNeedRebind: false,
 }
 
 beforeEach(() => {
@@ -125,6 +130,40 @@ describe('RC TASK 04 — a backup can be restored from the GUI', () => {
       'restore-entry-action',
     ) as HTMLButtonElement
     expect(action.disabled).toBe(true)
+  })
+
+  it('warns before restoring system credentials that are no longer reachable', async () => {
+    const needsRebind = {
+      ...preview,
+      externalCredentialRefs: 2,
+      missingExternalCredentialRefs: 2,
+      sourceLocalProfileId: 'other-device-profile',
+      credentialsNeedRebind: true,
+    }
+    mocks.invoke.mockImplementation(async command => {
+      if (command === 'user_backup_list') return [goodEntry]
+      if (command === 'user_backup_inspect') return needsRebind
+      return {
+        databasePath: goodEntry.databasePath,
+        vaultPath: preview.vaultPath,
+        preRestoreSnapshot: preview.preRestoreSnapshot,
+        preRestoreVault: null,
+        stages: ['VERIFY', 'COMMIT'],
+        externalCredentialRefs: 2,
+        missingExternalCredentialRefs: 2,
+        credentialsNeedRebind: true,
+      }
+    })
+    render(<RestoreBackupPanel />)
+
+    fireEvent.click(await screen.findByTestId('restore-entry-action'))
+    const warning = await screen.findByTestId('restore-external-credentials')
+    expect(warning.textContent).toContain('system credential')
+    expect(warning.textContent).toContain('rebind')
+
+    fireEvent.click(screen.getByTestId('restore-confirm-apply'))
+    const after = await screen.findByTestId('restore-credential-scope')
+    expect(after.textContent).toContain('rebind')
   })
 
   it('says there are no backups rather than rendering an empty list', async () => {

@@ -4,6 +4,7 @@ import { toast } from '@/components/ui/sonner'
 import { exportDataToFile, importDataWithSecretPolicy } from '@/service/sync'
 import { ExportIntegrityError } from '@/service/export-sanitize'
 import type { ImportSecretsDiagnosis, ImportSecretsPolicy } from '@/service/sync'
+import type { ImportReport } from '@/service/sync-import'
 import { BackupNowPanel } from './backup-now-panel'
 import { RestoreBackupPanel } from './restore-backup-panel'
 import { CredentialMigrationPanel } from './credential-migration-panel'
@@ -30,6 +31,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
   const [needsRebind, setNeedsRebind] = useState<
     ImportSecretsDiagnosis['sourceCredentialRefs']
   >([])
+  const [importReport, setImportReport] = useState<ImportReport | null>(null)
   const [importStep, setImportStep] = useState<ImportStep>('idle')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -39,6 +41,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
     setImportContent(null)
     setImportSecrets(null)
     setNeedsRebind([])
+    setImportReport(null)
     setErrorMessage(null)
     setImportMode('merge')
   }
@@ -73,6 +76,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
         setImportPreview(result.preview)
         setImportSecrets(result.secrets)
         setNeedsRebind([])
+        setImportReport(null)
         setImportStep('preview')
       }
     } catch (error) {
@@ -87,7 +91,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
     setImportStep('importing')
     setErrorMessage(null)
     try {
-      const { diagnosis } = await importDataWithSecretPolicy(
+      const { diagnosis, report } = await importDataWithSecretPolicy(
         importContent,
         importMode,
         { policy },
@@ -104,6 +108,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
             ),
         ),
       ])
+      setImportReport(report)
       setImportStep('success')
     } catch (error) {
       console.error('Import failed:', error)
@@ -144,6 +149,7 @@ export function ExportImportSettings({ onClose }: ExportImportSettingsProps) {
       errorMessage={errorMessage}
       secrets={importSecrets}
       needsRebind={needsRebind}
+      report={importReport}
       onExport={handleExport}
       onSelect={handleSelectImportFile}
       onModeChange={setImportMode}

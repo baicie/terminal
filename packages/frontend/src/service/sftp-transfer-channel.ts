@@ -13,6 +13,7 @@
  */
 import { useTransferQueue } from '@/store/transfer-queue'
 import { notify } from '@/service/notifications'
+import { getLogger } from '@/utils/logger'
 import {
   applyProgress,
   completeTransfer,
@@ -97,6 +98,7 @@ async function installProgressListener(): Promise<boolean> {
   } catch (error) {
     listenerError = error instanceof Error ? error.message : String(error)
     listenerPromise = null // 允许下次重试，但绝不静默
+    getLogger().event('transfer.listener.unavailable')
     console.warn('[sftp-transfer] failed to install progress listener', error)
     return false
   }
@@ -166,6 +168,7 @@ export function handleProgressEvent(payload: SftpProgressPayload): void {
  * "your transfer did not start" rather than two.
  */
 export function recordBlockedTransfer(args: TransferArgs, reason: string): void {
+  getLogger().event('transfer.blocked')
   const id = useTransferQueue.getState().enqueue(
     {
       id: '',

@@ -437,7 +437,20 @@ const budgets = {
   // The ceiling moves to 672 KB from the same measurement; the initial budget is untouched
   // (131.44 KB) because the terminal container is on the critical path either way and the
   // change is a constant-factor swap there.
-  totalGzip: 672 * 1024,
+  //
+  // 712 KB (was 672 KB). Terminal Next ds4.1-f — Logs L1–L4 (four sources,
+  // session viewer, virtual list, details, atomic native export), Workspace
+  // W2/W3 (host details/bulk management, settings deep links/palette search),
+  // Credentials C1–C8 (test connection, provider status/rebind, migration
+  // surfaces), AI A1–A3 (review/editor/retry/save dialog) and Inspector I1/I2
+  // (fixed probe provenance). All of these are lazy views or dialogs; the
+  // first-terminal critical path did not move.
+  //
+  // Measured on this machine after C8: total 704.78 KB (initial 132.41 KB).
+  // The cap moves to 712 KB, not 705, for the same CI/local delta recorded
+  // above (this environment builds several KB below CI). Raising this line is
+  // part of the same change that lists the views which added the bytes.
+  totalGzip: 712 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

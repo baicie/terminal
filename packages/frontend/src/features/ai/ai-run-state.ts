@@ -103,7 +103,13 @@ export interface AiRun {
 }
 
 export type AiEvent =
-  | { type: 'prepare'; runId: string; action: AiAction; sessionId: string | null, hostId: string | null }
+  | {
+      type: 'prepare'
+      runId: string
+      action: AiAction
+      sessionId: string | null
+      hostId: string | null
+    }
   | { type: 'await-context'; runId: string }
   | { type: 'start'; runId: string }
   | { type: 'chunk'; runId: string; text: string }
@@ -134,6 +140,26 @@ export function isTerminalFailure(kind: AiFailureKind): boolean {
   // conditions: retrying the same request produces the same answer.
   if (kind === 'key-unreadable' || kind === 'feature-disabled') return true
   return kind !== 'rate-limited' && kind !== 'offline' && kind !== 'timeout'
+}
+
+/**
+ * Can the same approved request usefully be sent again?
+ *
+ * These are the failure kinds that describe a transport or provider moment, not a
+ * decision the user must change first. Approval, destination, profile and capability
+ * failures are deliberately absent: retrying them would resend text to a destination
+ * that has already been refused.
+ */
+const RETRYABLE_FAILURES: ReadonlySet<AiFailureKind> = new Set([
+  'rate-limited',
+  'offline',
+  'timeout',
+  'bad-response',
+  'incomplete',
+])
+
+export function isRetryableFailure(kind: AiFailureKind): boolean {
+  return RETRYABLE_FAILURES.has(kind)
 }
 
 /**
@@ -190,7 +216,8 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
     case 'chunk':
       // A chunk arriving after cancel is dropped, which is the point of the status
       // check: the server may keep sending after we stop listening.
-      if (state.status !== 'running' && state.status !== 'streaming') return state
+      if (state.status !== 'running' && state.status !== 'streaming')
+        return state
       return {
         ...state,
         status: 'streaming',
@@ -199,11 +226,16 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
       }
 
     case 'complete':
-      if (state.status !== 'running' && state.status !== 'streaming') return state
+      if (state.status !== 'running' && state.status !== 'streaming')
+        return state
       return { ...state, status: 'completed' }
 
     case 'cancel':
-      if (state.status === 'completed' || state.status === 'failed' || state.status === 'cancelled') {
+      if (
+        state.status === 'completed' ||
+        state.status === 'failed' ||
+        state.status === 'cancelled'
+      ) {
         return state
       }
       return { ...state, status: 'cancelling' }
@@ -214,7 +246,8 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
 
     case 'fail':
       // A failure after completion is not a failure of this run.
-      if (state.status === 'completed' || state.status === 'cancelled') return state
+      if (state.status === 'completed' || state.status === 'cancelled')
+        return state
       return { ...state, status: 'failed', failure: event.failure }
 
     default:
@@ -224,10 +257,19 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
 
 /** Can a new run start? `cancelling` is deliberately excluded — wait for it. */
 export function canStartRun(state: AiRun): boolean {
-  return state.status === 'idle' || state.status === 'completed' || state.status === 'cancelled' || state.status === 'failed'
+  return (
+    state.status === 'idle' ||
+    state.status === 'completed' ||
+    state.status === 'cancelled' ||
+    state.status === 'failed'
+  )
 }
 
 /** Should the UI show a Cancel control? */
 export function isRunning(state: AiRun): boolean {
-  return state.status === 'running' || state.status === 'streaming' || state.status === 'cancelling'
+  return (
+    state.status === 'running' ||
+    state.status === 'streaming' ||
+    state.status === 'cancelling'
+  )
 }

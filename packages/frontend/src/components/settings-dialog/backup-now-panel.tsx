@@ -37,13 +37,18 @@ interface UserBackupReport {
   tables: number
   rows: number
   vaultCopied: boolean
+  externalCredentialRefs?: number
 }
 
 function describeResult(report: UserBackupReport): string {
   const rows = `${report.tables} table(s), ${report.rows} row(s)`
-  return report.vaultCopied
+  const scope = report.vaultCopied
     ? `${report.databasePath} + vault · ${rows}`
     : `${report.databasePath} · ${rows} · no vault on this profile`
+  const external = report.externalCredentialRefs ?? 0
+  return external > 0
+    ? `${scope} · ${external} system credential reference(s) not included`
+    : scope
 }
 
 export function BackupNowPanel() {

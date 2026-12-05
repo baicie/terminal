@@ -31,6 +31,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::credential_ref::{
+    parse as parse_credential_ref, CredentialRefParse, CredentialResourceType,
+};
+
 /// One secret-bearing field found in an import payload.
 ///
 /// Carries no value: the whole point of this type is that a plan, a report and a
@@ -200,39 +204,30 @@ pub enum ImportedCredentialRef {
 /// boundary forbids. The kinds list may be empty in that case, and the UI says
 /// "reconnect to set the credential" rather than naming a kind it cannot verify.
 pub fn imported_credential_ref(value: Option<&Value>) -> ImportedCredentialRef {
+    imported_credential_ref_for(value, CredentialResourceType::Host)
+}
+
+/// Resource-aware variant used by SSH key imports.
+pub fn imported_credential_ref_for(
+    value: Option<&Value>,
+    resource: CredentialResourceType,
+) -> ImportedCredentialRef {
     let text = match value {
         Some(Value::String(text)) if !text.trim().is_empty() => text,
         // A reference that arrived already parsed (a JSON object in the file).
         Some(other @ Value::Object(_)) => {
-            return imported_credential_ref(Some(&Value::String(other.to_string())))
+            return imported_credential_ref_for(Some(&Value::String(other.to_string())), resource)
         }
         _ => return ImportedCredentialRef::None,
     };
-    let parsed: Value = match serde_json::from_str(text) {
-        Ok(parsed) => parsed,
-        Err(_) => return ImportedCredentialRef::NeedsRebind { kinds: Vec::new() },
-    };
-    let provider = parsed.get("provider").and_then(Value::as_str);
-    if provider != Some("vault") {
-        // A reference to a provider this build does not have is not a reference
-        // it can honour. Report it as needing rebinding rather than as absent.
-        return ImportedCredentialRef::NeedsRebind { kinds: Vec::new() };
-    }
-    let kinds = parsed
-        .get("kinds")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    if kinds.is_empty() {
-        ImportedCredentialRef::None
-    } else {
-        ImportedCredentialRef::NeedsRebind { kinds }
+    match parse_credential_ref(Some(text), resource) {
+        CredentialRefParse::Absent => ImportedCredentialRef::None,
+        CredentialRefParse::Valid(parsed) => ImportedCredentialRef::NeedsRebind {
+            kinds: parsed.kinds,
+        },
+        // Even an empty-kinds or damaged reference says "there was a credential".
+        // The kinds list is the only part that may be empty.
+        CredentialRefParse::Problem(_) => ImportedCredentialRef::NeedsRebind { kinds: Vec::new() },
     }
 }
 
@@ -377,11 +372,28 @@ mod tests {
             imported_credential_ref(Some(&json!(""))),
             ImportedCredentialRef::None
         );
+    }
+
+    #[test]
+    fn an_empty_or_unavailable_reference_still_means_a_credential_existed() {
+        // Contrast with absence: these rows name a credential this build cannot
+        // follow, so they must be offered for rebinding rather than imported as
+        // "nothing stored".
         let empty =
             json!(serde_json::to_string(&json!({"kinds": [], "provider": "vault"})).unwrap());
         assert_eq!(
             imported_credential_ref(Some(&empty)),
-            ImportedCredentialRef::None
+            ImportedCredentialRef::NeedsRebind { kinds: Vec::new() }
+        );
+        let unavailable = json!(serde_json::to_string(&json!({
+            "formatVersion": 2,
+            "kinds": ["privateKey"],
+            "provider": "system-keychain"
+        }))
+        .unwrap());
+        assert_eq!(
+            imported_credential_ref_for(Some(&unavailable), CredentialResourceType::SshKey),
+            ImportedCredentialRef::NeedsRebind { kinds: Vec::new() }
         );
     }
 

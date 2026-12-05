@@ -215,6 +215,7 @@ try {
 const buildManifestSha256 = createHash('sha256')
   .update(manifestBytes)
   .digest('hex')
+const sourceCommit = buildManifest.source?.commit ?? null
 if (
   buildManifest.mode !== 'gui-e2e' ||
   buildManifest.observed?.hasGuiE2E !== true
@@ -498,6 +499,35 @@ async function runSpecs(specFiles, environment) {
    * choose its own: an id a spec could set is an id a stale file could also claim.
    */
   const runId = process.env.GUI_E2E_RUN_ID ?? `gui-${Date.now()}-${process.pid}`
+  /*
+   * Fixed evidence paths accumulate across invocations. A suite run must clear the
+   * case reports it is about to write *before* the first spec starts; otherwise a
+   * spec that crashes before its `after()` leaves the previous run's PASS in place,
+   * and a mixed-directory qualification can read two different runs. The runner
+   * already removes each spec's file before running it; this also removes the W4
+   * matrix and any case file for a required case that this invocation did not run.
+   */
+  if (process.env.GUI_E2E_KEEP_EVIDENCE !== '1') {
+    for (const dir of [
+      'e2e-01',
+      'e2e-02',
+      'e2e-03',
+      'e2e-04',
+      'e2e-05',
+      'e2e-06',
+      'e2e-07',
+      'e2e-08',
+      'e2e-09',
+      'e2e-10-sftp-two-host',
+      'e2e-11',
+      'w4-visual',
+    ]) {
+      rmSync(path.join(ROOT, 'e2e/gui/artifacts', dir, `${dir}.json`), {
+        force: true,
+      })
+    }
+    rmSync(path.join(ROOT, 'e2e/gui/artifacts/w4/w4.json'), { force: true })
+  }
   const outcomes = []
   for (const spec of specFiles) {
     /*
@@ -1012,10 +1042,17 @@ const run = await runSpecs(specFiles, {
   GUI_E2E_BINARY: binary,
   GUI_E2E_HOME: home,
   GUI_E2E_SOURCE_FINGERPRINT: sourceFingerprint,
+  GUI_E2E_SOURCE_COMMIT: sourceCommit,
   GUI_E2E_BINARY_SHA256: binarySha256,
   GUI_E2E_BUILD_MANIFEST_SHA256: buildManifestSha256,
   GUI_E2E_RUNTIME_PREFLIGHT: 'PASS',
   GUI_E2E_SSH_PORT: fixture ? String(fixture.port) : '',
+  /*
+   * The fixture's client key, for a spec that needs an independent read of the same
+   * server (the inspector comparison uses the system ssh binary, not the product).
+   */
+  GUI_E2E_SSH_KEY: fixture?.userKeyPath ?? '',
+  GUI_E2E_SSH_USER: fixture?.username ?? '',
   /*
    * DDQ11 — the first host's port *through a pausable proxy*.
    *

@@ -22,6 +22,10 @@
 use serde::Serialize;
 use sqlx::{Pool, Sqlite};
 
+use crate::credential_ref::{
+    parse as parse_credential_ref, CredentialRefParse, CredentialResourceType,
+};
+
 /// The columns the backend needs from `ai_model_profiles`.
 ///
 /// Deliberately not `SELECT *`: a column added for a UI concern should not silently
@@ -31,10 +35,6 @@ const PROFILE_COLUMNS: &str = "id, name, provider, endpoint, model_id, temperatu
 
 /// The highest reference version this build can resolve.
 ///
-/// Mirrors `MAX_SUPPORTED_VERSION` in the frontend's `credential-ref.ts` and in
-/// `db_import::payload`. A newer build's reference must not be read here either.
-pub const MAX_SUPPORTED_VERSION: u64 = 1_000_000_000;
-
 /// The version segment a pre-versioning reference resolves to.
 const LEGACY_VERSION: u64 = 0;
 
@@ -58,12 +58,16 @@ pub struct Profile {
 enum SecretRef {
     /// No key stored. Valid for a local endpoint.
     None,
-    /// A readable reference.
-    Key { version: u64 },
+    /// A readable reference. `provider` is `vault` or a system provider.
+    Key {
+        provider: String,
+        version: u64,
+        profile_id: Option<String>,
+    },
     /// A reference that cannot be trusted. Refused rather than treated as "no key":
     /// sending an unauthenticated request would turn a damaged row into a 401 the
     /// user cannot explain, exactly the ambiguity Phase 10.1 removed elsewhere.
-    Damaged(&'static str),
+    Damaged(String),
 }
 
 impl Profile {
@@ -72,19 +76,35 @@ impl Profile {
     /// The shape is the credential boundary's `model:<id>:<version>:password`;
     /// version 0 omits the segment, matching `vaultKey` in the frontend.
     pub fn secret_key(&self) -> Option<String> {
-        match self.secret {
-            SecretRef::Key { version } if version == LEGACY_VERSION => {
+        match &self.secret {
+            SecretRef::Key {
+                provider, version, ..
+            } if provider == "vault" && *version == LEGACY_VERSION => {
                 Some(format!("model:{}:password", self.id))
             }
-            SecretRef::Key { version } => Some(format!("model:{}:{version}:password", self.id)),
-            SecretRef::None | SecretRef::Damaged(_) => None,
+            SecretRef::Key {
+                provider, version, ..
+            } if provider == "vault" => Some(format!("model:{}:{version}:password", self.id)),
+            SecretRef::Key { .. } | SecretRef::None | SecretRef::Damaged(_) => None,
+        }
+    }
+
+    /// A system-provider reference, or `None` for vault/no key/damage.
+    pub fn secret_system(&self) -> Option<(&str, u64, Option<&str>)> {
+        match &self.secret {
+            SecretRef::Key {
+                provider,
+                version,
+                profile_id,
+            } if provider != "vault" => Some((provider, *version, profile_id.as_deref())),
+            _ => None,
         }
     }
 
     /// Why the stored reference cannot be used, when that is the case.
-    pub fn secret_problem(&self) -> Option<&'static str> {
-        match self.secret {
-            SecretRef::Damaged(reason) => Some(reason),
+    pub fn secret_problem(&self) -> Option<&str> {
+        match &self.secret {
+            SecretRef::Damaged(reason) => Some(reason.as_str()),
             _ => None,
         }
     }
@@ -163,36 +183,43 @@ impl From<ProfileRow> for Profile {
 /// non-empty `kinds` array that must include `password`, and an optional `version`.
 /// Anything else is damage, not absence.
 fn parse_secret_ref(raw: Option<&str>) -> SecretRef {
-    let Some(raw) = raw.map(str::trim).filter(|text| !text.is_empty()) else {
-        return SecretRef::None;
-    };
-    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return SecretRef::Damaged("the reference is not valid JSON");
-    };
-    if parsed.get("provider").and_then(serde_json::Value::as_str) != Some("vault") {
-        return SecretRef::Damaged("the reference names an unknown provider");
-    }
-    let kinds = parsed.get("kinds").and_then(serde_json::Value::as_array);
-    let has_password = kinds.is_some_and(|kinds| {
-        kinds
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .any(|kind| kind == "password")
-    });
-    if !has_password {
-        // An API key is stored under `password`, so a reference that does not list
-        // it points at nothing this feature can read.
-        return SecretRef::Damaged("the reference does not include an API key");
-    }
-    match parsed.get("version") {
-        None | Some(serde_json::Value::Null) => SecretRef::Key {
-            version: LEGACY_VERSION,
+    match parse_credential_ref(raw, CredentialResourceType::Model) {
+        CredentialRefParse::Absent => SecretRef::None,
+        CredentialRefParse::Valid(reference) => SecretRef::Key {
+            provider: reference.provider,
+            version: reference.version.unwrap_or(LEGACY_VERSION),
+            profile_id: None,
         },
-        Some(value) => match value.as_u64() {
-            Some(version) if version <= MAX_SUPPORTED_VERSION => SecretRef::Key { version },
-            Some(_) => SecretRef::Damaged("the reference was written by a newer version"),
-            None => SecretRef::Damaged("the reference version is not a number"),
-        },
+        CredentialRefParse::Problem(
+            crate::credential_ref::CredentialRefProblem::ProviderUnavailable(provider),
+        ) => {
+            // This build *does* have a system provider on its own platform; the
+            // shared parser still reports it unavailable because the frontend cannot
+            // read OS secrets. The AI path resolves it in Rust, so keep the provider
+            // and generation instead of treating a working key as damage.
+            match raw.and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok()) {
+                Some(value)
+                    if value
+                        .get("kinds")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|kinds| {
+                            kinds.iter().any(|kind| kind.as_str() == Some("password"))
+                        })
+                        && value.get("version").and_then(|v| v.as_u64()).is_some() =>
+                {
+                    SecretRef::Key {
+                        provider,
+                        version: value["version"].as_u64().unwrap_or(0),
+                        profile_id: value
+                            .get("profileId")
+                            .and_then(|v| v.as_str())
+                            .map(ToOwned::to_owned),
+                    }
+                }
+                _ => SecretRef::Damaged("the system credential reference is malformed".into()),
+            }
+        }
+        CredentialRefParse::Problem(problem) => SecretRef::Damaged(problem.detail()),
     }
 }
 
@@ -236,7 +263,14 @@ mod tests {
         let parsed = parse_secret_ref(Some(
             r#"{"kinds":["password"],"provider":"vault","version":3}"#,
         ));
-        assert_eq!(parsed, SecretRef::Key { version: 3 });
+        assert_eq!(
+            parsed,
+            SecretRef::Key {
+                provider: "vault".into(),
+                version: 3,
+                profile_id: None,
+            }
+        );
     }
 
     #[test]
@@ -244,7 +278,14 @@ mod tests {
         // Pre-10.1 keys carry no version segment; reconstructing them exactly is what
         // lets a profile saved by an older build keep working.
         let parsed = parse_secret_ref(Some(r#"{"kinds":["password"],"provider":"vault"}"#));
-        assert_eq!(parsed, SecretRef::Key { version: 0 });
+        assert_eq!(
+            parsed,
+            SecretRef::Key {
+                provider: "vault".into(),
+                version: 0,
+                profile_id: None,
+            }
+        );
         let profile = Profile {
             id: "p-1".into(),
             provider: "local".into(),
@@ -262,25 +303,58 @@ mod tests {
     }
 
     #[test]
+    fn a_system_reference_keeps_its_provider_and_generation_for_rust_reads() {
+        let parsed = parse_secret_ref(Some(
+            r#"{"formatVersion":2,"kinds":["password"],"provider":"system-keychain","profileId":"b3a1a4c2-2f83-4f6e-9d5c-1e6c2a7b9f10","version":3}"#,
+        ));
+        assert_eq!(
+            parsed,
+            SecretRef::Key {
+                provider: "system-keychain".into(),
+                version: 3,
+                profile_id: Some("b3a1a4c2-2f83-4f6e-9d5c-1e6c2a7b9f10".into()),
+            }
+        );
+        let profile = Profile {
+            id: "p-1".into(),
+            provider: "local".into(),
+            endpoint: "http://127.0.0.1:11434/v1".into(),
+            model_id: "llama3".into(),
+            temperature: None,
+            max_output_tokens: 64,
+            timeout_ms: 1000,
+            streaming: false,
+            enabled: true,
+            secret: parsed,
+        };
+        assert!(profile.secret_key().is_none());
+        assert_eq!(
+            profile.secret_system(),
+            Some((
+                "system-keychain",
+                3,
+                Some("b3a1a4c2-2f83-4f6e-9d5c-1e6c2a7b9f10")
+            ))
+        );
+    }
+
+    #[test]
     fn every_damaged_shape_is_reported_rather_than_read_as_no_key() {
         let cases = [
             ("not json at all", "not valid JSON"),
-            (r#"{"kinds":["password"]}"#, "unknown provider"),
+            (r#"{"kinds":["password"]}"#, "names no provider"),
             (
                 r#"{"kinds":["privateKey"],"provider":"vault"}"#,
-                "does not include an API key",
+                "not valid for Model",
             ),
-            (
-                r#"{"kinds":[],"provider":"vault"}"#,
-                "does not include an API key",
-            ),
+            (r#"{"kinds":[],"provider":"vault"}"#, "no credential kind"),
             (
                 r#"{"kinds":["password"],"provider":"vault","version":1000000001}"#,
-                "newer version",
+                "newer than this build",
             ),
             (
                 r#"{"kinds":["password"],"provider":"vault","version":"three"}"#,
-                "not a number",
+                "invalid version",
             ),
         ];
         for (raw, expected) in cases {
@@ -324,7 +398,11 @@ mod tests {
             timeout_ms: 30_000,
             streaming: true,
             enabled: true,
-            secret: SecretRef::Key { version: 2 },
+            secret: SecretRef::Key {
+                provider: "vault".into(),
+                version: 2,
+                profile_id: None,
+            },
         };
         let public = profile.public();
         assert!(public.has_key);

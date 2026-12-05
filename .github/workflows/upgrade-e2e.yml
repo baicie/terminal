@@ -90,6 +90,8 @@ jobs:
     name: macOS current-version upgrade and recovery
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      REQUIRE_B_BUILD_IDENTITY: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -117,18 +119,50 @@ jobs:
       - name: Build current HEAD as test version B
         run: |
           set -euo pipefail
-          VITE_TERMINAL_SMOKE_BUILD=1 \
-          VITE_TERMINAL_MIGRATION_DELAY_MS=1500 \
-          VITE_TERMINAL_TEAM_MIGRATION_DELAY_MS=1500 \
-          VITE_TERMINAL_VAULT_PROBE=1 \
-            pnpm tauri build --bundles dmg --features smoke-vault-probe --config '{"version":"0.0.1-dev.4-local"}'
+          node scripts/build-tauri.mjs \
+            --mode smoke-evidence --profile release --bundles dmg \
+            --extra-feature smoke-vault-probe \
+            --frontend-env VITE_TERMINAL_MIGRATION_DELAY_MS=1500 \
+            --frontend-env VITE_TERMINAL_TEAM_MIGRATION_DELAY_MS=1500 \
+            --frontend-env VITE_TERMINAL_VAULT_PROBE=1 \
+            --config '{"version":"0.0.1-dev.4-local"}' --no-sign --ci
           B_DMG="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -name 'Termius_0.0.1-dev.4-local_*.dmg' -print -quit)"
           test -n "$B_DMG"
           shasum -a 256 "$B_DMG" | tee current-b.sha256
           B_SHA="$(cut -d' ' -f1 current-b.sha256)"
-          echo "B_DMG=$B_DMG" >> "$GITHUB_ENV"
-          echo "B_SHA=$B_SHA" >> "$GITHUB_ENV"
-          node -e "const fs=require('fs');fs.writeFileSync('current-b-build.json',JSON.stringify({sourceSha:process.env.GITHUB_SHA,version:'0.0.1-dev.4-local',kind:'current-source-test-build',instrumentedBuild:true,migrationDelayMs:1500,teamMigrationDelayMs:1500,vaultProbe:true,nodeVersion:process.version},null,2))"
+          B_MANIFEST="src-tauri/target/release/build-manifest.json"
+          test -s "$B_MANIFEST"
+          B_MANIFEST_SHA="$(shasum -a 256 "$B_MANIFEST" | cut -d' ' -f1)"
+          {
+            echo "B_DMG=$B_DMG"
+            echo "B_SHA=$B_SHA"
+            echo "B_MANIFEST=$B_MANIFEST"
+            echo "B_MANIFEST_SHA=$B_MANIFEST_SHA"
+          } >> "$GITHUB_ENV"
+          # `$GITHUB_ENV` only reaches *later* steps. The Node process below runs in
+          # this same shell, so it needs the variables in its own environment; without
+          # this export it reads an empty manifest path after a successful build.
+          export B_MANIFEST B_MANIFEST_SHA
+          node -e "
+            const fs=require('fs');
+            const manifest=JSON.parse(fs.readFileSync(process.env.B_MANIFEST,'utf8'));
+            if (manifest.mode !== 'smoke-evidence') throw new Error('B build mode is '+manifest.mode);
+            if (!manifest.observed?.hasSmokeProbe) throw new Error('B carries no smoke probe');
+            fs.writeFileSync('current-b-build.json',JSON.stringify({
+              sourceSha:process.env.GITHUB_SHA,
+              version:'0.0.1-dev.4-local',
+              kind:'current-source-test-build',
+              instrumentedBuild:true,
+              buildMode:manifest.mode,
+              buildManifestSha256:process.env.B_MANIFEST_SHA ?? null,
+              sourceFingerprint:manifest.source?.fingerprint ?? null,
+              requestedFeatures:manifest.requested?.features ?? [],
+              requestedFrontendEnv:manifest.requested?.frontendEnv ?? {},
+              migrationDelayMs:1500,
+              teamMigrationDelayMs:1500,
+              vaultProbe:true,
+              nodeVersion:process.version
+            },null,2))"
 
       - name: Single-instance real process check
         run: |
@@ -166,6 +200,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current --report-dir upgrade-current-report
 
       - name: Deterministic migration interruption and recovery
@@ -178,6 +213,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault interrupted \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-interrupt --report-dir upgrade-current-interrupt-report
 
       - name: Team schema interruption at 1/3/5/10 targets
@@ -190,6 +226,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault team-interrupted \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-team --report-dir upgrade-current-team-report
 
       - name: Restore the pre-migration backup
@@ -202,6 +239,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault restore-backup \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-restore --report-dir upgrade-current-restore-report
 
       - name: Downgrade readability and data safety
@@ -214,6 +252,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault downgrade \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-downgrade --report-dir upgrade-current-downgrade-report
 
       - name: Corrupt database must be preserved and observed
@@ -226,6 +265,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --fault corrupt-db \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-corrupt --report-dir upgrade-current-corrupt-report
 
       - name: Read-only data directory must be preserved and observed
@@ -238,6 +278,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --fault read-only-data-dir \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-readonly --report-dir upgrade-current-readonly-report
 
       - name: Disk-full backup and migration must fail closed
@@ -250,6 +291,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault disk-full \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-diskfull --report-dir upgrade-current-diskfull-report
 
       - name: Second B launch must be idempotent
@@ -262,6 +304,7 @@ jobs:
             --expect-identifier com.baicie.termius \
             --expect-new-host-columns agent_forwarding,shell_integration \
             --expect-backup --fault restart-idempotent \
+            --b-build-manifest "$B_MANIFEST" \
             --work-dir upgrade-current-restart --report-dir upgrade-current-restart-report
 
       - name: Fail closed on incomplete upgrade evidence
@@ -430,7 +473,7 @@ jobs:
       - name: Probe the headless EGL stack
         run: |
           ls -l /usr/share/glvnd/egl_vendor.d || true
-          ls /usr/lib/x86_64-linux-gnu/dri | head -10
+          find /usr/lib/x86_64-linux-gnu/dri -maxdepth 1 -mindepth 1 -printf '%f\n' | head -10
           xvfb-run -a eglinfo -B 2>&1 | head -20 || true
           cat > /tmp/egl-default.c <<'EOF'
           #include <EGL/egl.h>

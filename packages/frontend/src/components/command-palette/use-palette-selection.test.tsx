@@ -137,4 +137,52 @@ describe('usePaletteSelection workspace routing', () => {
     expect(reopened).toBeDefined()
     expect(currentLocation).toBe(`/terminal?tab=${reopened?.id}`)
   })
+
+  it('navigates a Settings result to its tab and field', async () => {
+    const onClose = vi.fn()
+    const { result } = renderHook(() => usePaletteSelection(onClose), {
+      wrapper: Wrapper,
+    })
+
+    await act(async () => {
+      await result.current({
+        id: 'settings-font-size',
+        type: 'settings',
+        title: 'Font Size',
+        data: {
+          id: 'font-size',
+          tab: 'terminal',
+          field: 'fontSize',
+          titleKey: 'settings.fontSize',
+          sectionKey: 'settings.terminal',
+        },
+        icon: null,
+      })
+    })
+
+    expect(currentLocation).toBe('/settings?tab=terminal&field=fontSize')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('does not run a disabled action', async () => {
+    const onClose = vi.fn()
+    const { result } = renderHook(() => usePaletteSelection(onClose), {
+      wrapper: Wrapper,
+    })
+
+    await act(async () => {
+      await result.current({
+        id: 'split-horizontal',
+        type: 'action',
+        title: 'Split Horizontal',
+        data: { action: 'split-horizontal' },
+        icon: null,
+        disabled: true,
+        disabledReason: 'Open a terminal tab first',
+      })
+    })
+
+    expect(currentLocation).toBe('/')
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })

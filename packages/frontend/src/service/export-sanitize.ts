@@ -11,8 +11,9 @@
  * authenticate on its own.
  */
 
-import { parseCredentialRef } from './credential-ref'
-import type { CredentialRef } from './credential-boundary'
+import { MAX_SUPPORTED_VERSION, parseCredentialRef } from './credential-ref'
+import type { CredentialKind, CredentialRef } from './credential-boundary'
+import type { ProviderId } from './credential-provider-ids'
 
 /** A host as it appears in an export: metadata and a credential pointer only. */
 export interface ExportedHost {
@@ -88,6 +89,20 @@ const HOST_FIELDS = [
 export const HOST_SECRET_FIELDS = ['password', 'private_key', 'passphrase'] as const
 export const SSH_KEY_SECRET_FIELDS = ['private_key', 'passphrase'] as const
 
+const SYSTEM_PROVIDERS = new Set<ProviderId>([
+  'system-keychain',
+  'windows-credential-manager',
+  'secret-service',
+])
+
+const EXPORTABLE_KINDS: Record<
+  'host' | 'ssh-key',
+  readonly CredentialKind[]
+> = {
+  host: ['password', 'privateKey', 'passphrase'],
+  'ssh-key': ['privateKey', 'passphrase'],
+}
+
 /**
  * The reference to write into an export, or `null` when the host stores none.
  *
@@ -96,14 +111,9 @@ export const SSH_KEY_SECRET_FIELDS = ['private_key', 'passphrase'] as const
  *
  * ## Why an unreadable reference stops the export
  *
- * This used to write `null` and continue, on the argument that "the honest
- * description of 'unreadable' is 'not something the target can rebind from'". That
- * is true about rebinding and false about the file: after export → import the
- * target cannot distinguish "this host never stored a credential" from "this host
- * stored one the exporting build could not read". The first is a fact the user can
- * act on; the second is a defect, and a backup that hides it is worse than no
- * backup — the user restores it believing the file is complete.
- *
+ * Writing `null` would hide the difference between "never stored" and "stored one
+ * this build cannot read"; the latter must stop the export so a backup never
+ * under-describes its source.
  * So a reference that exists but does not parse aborts the export and names the
  * row. `null` is reserved for the one case where it is true: nothing was stored.
  */
@@ -128,6 +138,72 @@ export class ExportIntegrityError extends Error {
   }
 }
 
+/**
+ * A system-provider reference as it may appear in a portable export.
+ *
+ * The source device's `profileId` is stripped: it identifies one installation and
+ * cannot be used by another. What remains is a hint — provider, generation and
+ * kinds — that lets the target say "this row had a keychain credential, bind it
+ * again here" without making the reference consumable.
+ *
+ * `undefined` means "not a system reference"; the caller then uses the ordinary
+ * Vault parser.
+ */
+function readSystemRef(
+  raw: unknown,
+  id: string,
+  kind: 'host' | 'ssh-key',
+): CredentialRef | undefined {
+  let parsed: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return undefined
+  }
+  const record = parsed as Record<string, unknown>
+  if (
+    typeof record.provider !== 'string'
+    || !SYSTEM_PROVIDERS.has(record.provider as ProviderId)
+  ) {
+    return undefined
+  }
+  const provider = record.provider as ProviderId
+  if (record.formatVersion !== 2) {
+    throw new ExportIntegrityError(id, 'unsupported-format', kind, provider)
+  }
+  if (typeof record.profileId !== 'string' || record.profileId.trim() === '') {
+    throw new ExportIntegrityError(id, 'malformed', kind, provider)
+  }
+  if (
+    typeof record.version !== 'number'
+    || !Number.isSafeInteger(record.version)
+    || record.version < 0
+    || record.version > MAX_SUPPORTED_VERSION
+  ) {
+    throw new ExportIntegrityError(id, 'unsupported-version', kind, provider)
+  }
+  if (!Array.isArray(record.kinds) || record.kinds.length === 0) {
+    throw new ExportIntegrityError(id, 'malformed', kind, provider)
+  }
+  const kinds: CredentialKind[] = []
+  for (const value of record.kinds) {
+    if (
+      typeof value !== 'string'
+      || !EXPORTABLE_KINDS[kind].includes(value as CredentialKind)
+    ) {
+      throw new ExportIntegrityError(id, 'malformed', kind, provider)
+    }
+    const credentialKind = value as CredentialKind
+    if (!kinds.includes(credentialKind)) kinds.push(credentialKind)
+  }
+  return { kinds, provider, version: record.version }
+}
+
 function readRef(
   raw: unknown,
   id: string,
@@ -135,7 +211,9 @@ function readRef(
 ): CredentialRef | null {
   // Absent means nothing was stored. That is a fact, and it exports as `null`.
   if (raw === null || raw === undefined || raw === '') return null
-  const parsed = parseCredentialRef(raw)
+  const system = readSystemRef(raw, id, kind)
+  if (system !== undefined) return system
+  const parsed = parseCredentialRef(raw, kind)
   if (!parsed.ok) {
     const problem = parsed.problem
     throw new ExportIntegrityError(

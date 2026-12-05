@@ -1,4 +1,4 @@
-//! The approval digest, reproduced from the frontend bit for bit.
+//! The approval digest: SHA-256 over the UTF-8 bytes of the final text.
 //!
 //! ## Why this exists twice
 //!
@@ -9,68 +9,61 @@
 //! text it is about to send and refuses a mismatch, so "the text changed after the
 //! user approved it" is detected on the side that actually sends it.
 //!
-//! That only works if the two implementations agree byte for byte. The frontend's
-//! `content-hash.ts` walks **UTF-16 code units** (`text.charCodeAt(i)`), mixes them
-//! with `Math.imul`, and folds in `text.length` (also UTF-16 units). Rust strings are
-//! UTF-8, so this module converts with `encode_utf16()` before hashing. The KAT
-//! vectors below were produced by running the TypeScript implementation, which is
-//! what makes the agreement checkable rather than asserted.
+//! That only works if both sides hash the same bytes. The frontend hashes the UTF-8
+//! encoding of the string with Web Crypto; Rust feeds the same UTF-8 bytes to
+//! `sha2`. The fixed vectors below cover ASCII, CJK, emoji, CRLF and a 1,000-byte
+//! input, and were produced independently with Node's `crypto.createHash`.
 
-const PRIME: u32 = 0x0100_0193;
+use sha2::{Digest, Sha256};
 
-fn lane(units: &[u16], seed: u32, stride: usize, offset: usize) -> u32 {
-    let mut hash = seed;
-    let mut index = offset;
-    while index < units.len() {
-        hash ^= u32::from(units[index]);
-        hash = hash.wrapping_mul(PRIME);
-        index += stride;
-    }
-    hash ^= units.len() as u32;
-    hash.wrapping_mul(PRIME)
-}
-
-/// A 128-bit hex digest of `text`, identical to `createHashOf` in the frontend.
+/// Lowercase hex SHA-256 of the UTF-8 bytes of `text`.
 pub fn digest(text: &str) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    [
-        lane(&units, 0x811c_9dc5, 1, 0),
-        lane(&units, 0x7f4a_7c15, 1, 1),
-        lane(&units, 0x2545_f491, 2, 0),
-        lane(&units, 0x9e37_79b9, 2, 1),
-    ]
-    .iter()
-    .map(|lane| format!("{lane:08x}"))
-    .collect()
+    let digest = Sha256::digest(text.as_bytes());
+    hex::encode(digest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::digest;
 
-    /// Produced by `node -e` with the TypeScript implementation
-    /// (`packages/frontend/src/features/ai/content-hash.ts`). A drift on either side
-    /// turns every request into `context-changed`, so these are the contract.
+    /// Produced with Node's `crypto.createHash('sha256')`, independently of either
+    /// implementation. A drift on either side turns every request into
+    /// `context-changed`, so these are the contract.
     #[test]
     fn matches_the_frontend_implementation_on_known_vectors() {
         let vectors = [
-            ("", "050c5d1f7741550f3e200043ca549e3b"),
-            ("kubectl get pods", "8a61127d2f3ae4964bdb62f43179c73c"),
-            ("héllo 世界 🙂", "ba37bf1f44856c096ee7243f16576534"),
-            (&"a".repeat(1000), "623c30ff425821f2f19e54a76143302f"),
+            (
+                "",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+            (
+                "kubectl get pods",
+                "65fc12be8f0f47e291c57db9fabd7f7d8e85bbeb1e25d55806e52ea4596d5339",
+            ),
+            (
+                "héllo 世界 🙂",
+                "c13a1267382c69367ff1883513a27f534327f948dbd33050c6bcc365c498fcb1",
+            ),
+            (
+                &"a".repeat(1000),
+                "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3",
+            ),
+            (
+                "line1\r\nline2\n中文🙂",
+                "6af423f06c89c559b203b820a7c57df5dbe0d2588409929089adce0fb06fab3d",
+            ),
         ];
         for (text, expected) in vectors {
             assert_eq!(digest(text), expected, "digest mismatch for {text:?}");
         }
     }
 
-    /// The frontend hashes UTF-16 units, so a string outside the BMP must not be
-    /// hashed as its UTF-8 bytes. This is the case a naive port gets wrong.
+    /// The digest is over UTF-8 bytes, so the same Unicode string always agrees
+    /// across JS and Rust even though their in-memory representations differ.
     #[test]
-    fn hashes_utf16_units_not_utf8_bytes() {
+    fn hashes_utf8_bytes_consistently() {
         assert_eq!(digest("🙂"), digest("\u{1f642}"));
         assert_ne!(digest("🙂"), digest(""));
-        // 😀 and 😁 share a high surrogate and differ in the low one.
         assert_ne!(digest("😀"), digest("😁"));
     }
 }

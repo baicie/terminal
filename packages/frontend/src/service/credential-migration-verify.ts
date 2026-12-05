@@ -32,7 +32,7 @@ interface KeyPlaintextRow {
 }
 
 export function readRef(raw: string | null): CredentialRef | null {
-  const parsed = parseCredentialRef(raw)
+  const parsed = parseCredentialRef(raw, 'host')
   return parsed.ok ? parsed.ref : null
 }
 

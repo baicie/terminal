@@ -11,6 +11,10 @@ import { useTransferQueue } from '@/store/transfer-queue'
 import type { SearchResult } from './command-palette-types'
 import { terminalTabPath } from '@/router/terminal-route'
 import { useRightPanelStore } from '@/store/right-panel-store'
+import {
+  settingsPath,
+  type SettingsTarget,
+} from '@/features/settings/settings-catalog'
 
 export function usePaletteSelection(onClose: () => void) {
   const { t } = useTranslation()
@@ -19,6 +23,7 @@ export function usePaletteSelection(onClose: () => void) {
   const setPanelOpen = useTransferQueue(state => state.setPanelOpen)
   return useCallback(
     async (result: SearchResult) => {
+      if (result.disabled) return
       switch (result.type) {
         case 'host': {
           const host = result.data as Host
@@ -88,6 +93,9 @@ export function usePaletteSelection(onClose: () => void) {
                 error instanceof Error ? error.message : String(error),
             })
           }
+          break
+        case 'settings':
+          navigate(settingsPath(result.data as SettingsTarget))
           break
         case 'action': {
           switch ((result.data as { action: string }).action) {

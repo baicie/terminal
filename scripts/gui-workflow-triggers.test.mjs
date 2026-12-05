@@ -156,12 +156,59 @@ test('the blocking/informational split is unchanged', () => {
   }
 })
 
-test('macOS is the only platform currently asserted blocking', () => {
-  // Stated explicitly so adding a platform to the blocking set is a visible change.
+test('Windows and Linux qualification is a case report, not a workflow conclusion', () => {
+  /*
+   * Both jobs remain informational until the platforms have a stable pass record.
+   * That is exactly why their qualification must come from the per-case report:
+   * a green workflow, a missing report and a product FAIL are three different
+   * outcomes, and only the report can tell them apart.
+   */
+  for (const platform of ['windows', 'linux']) {
+    assert.match(
+      GUI_WORKFLOW,
+      new RegExp(
+        `gui-e2e-qualification\\.mjs[\\s\\S]{0,200}--platform ${platform}`,
+      ),
+      `${platform} must run the qualification gate against its own case reports`,
+    )
+    assert.match(
+      GUI_WORKFLOW,
+      new RegExp(`gui-qualification-${platform}-`),
+      `${platform} must upload the qualification result`,
+    )
+  }
+})
+
+test('a blocking gate consumes both platform reports and stays independent of their conclusions', () => {
+  assert.match(
+    GUI_WORKFLOW,
+    /qualification-gate:[\s\S]*needs: \[windows, linux\][\s\S]*github\.event_name == 'workflow_dispatch'[\s\S]*inputs\.candidate_qualification[\s\S]*gui-e2e-qualification-gate\.mjs[\s\S]*--windows[\s\S]*--linux/,
+    'the candidate gate must depend on both reports and never read job conclusions',
+  )
+  assert.match(
+    GUI_WORKFLOW,
+    /candidate_qualification:\s*[\s\S]*?type:\s*boolean/,
+    'candidate qualification must be an explicit dispatch input',
+  )
+  assert.doesNotMatch(
+    GUI_WORKFLOW,
+    /qualification-gate:[\s\S]{0,400}needs\.windows\.result/,
+    'the gate must decide from reports, not `needs.*.result`',
+  )
+})
+
+test('the candidate gate is blocking, while platform jobs remain informational', () => {
+  // The macOS job has a stable pass record. The Windows/Linux jobs still carry
+  // `continue-on-error` deliberately; their qualification reports feed the
+  // separate blocking gate, which is the only candidate admission decision.
   const blocking = jobBlocks(GUI_WORKFLOW)
     .filter(job => !job.continueOnError)
     .map(job => job.name)
-  assert.deepEqual(blocking, ['Driver isolation gate', 'macOS GUI E2E'])
+  assert.deepEqual(blocking, [
+    'Driver isolation gate',
+    'macOS GUI E2E',
+    'GUI candidate qualification gate',
+  ])
 })
 
 test('GUI prompt assertions are not POSIX-only', async () => {
