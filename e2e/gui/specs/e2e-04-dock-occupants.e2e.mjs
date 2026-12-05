@@ -45,8 +45,7 @@ const CASE = 'e2e-04'
  * not counted by hand: a spec that drops a case has to drop this number in the
  * same commit, which is the point.
  */
-export const EXPECTED_CASES = 5
-
+export const EXPECTED_CASES = 6
 
 /** The occupants, in the order the cases drive them. */
 /**
@@ -77,9 +76,24 @@ export const EXPECTED_CASES = 5
  * state. If any of them cannot mount on a platform, that is a product defect.
  */
 const OCCUPANTS = [
-  { action: 'open-snippet-dock', title: 'Open the snippet dock', label: 'snippets', need: 'REQUIRED' },
-  { action: 'open-ai-dock', title: 'Open the AI assistant', label: 'ai', need: 'REQUIRED' },
-  { action: 'open-inspector', title: 'Inspect the server', label: 'inspector', need: 'REQUIRED' },
+  {
+    action: 'open-snippet-dock',
+    title: 'Open the snippet dock',
+    label: 'snippets',
+    need: 'REQUIRED',
+  },
+  {
+    action: 'open-ai-dock',
+    title: 'Open the AI assistant',
+    label: 'ai',
+    need: 'REQUIRED',
+  },
+  {
+    action: 'open-inspector',
+    title: 'Inspect the server',
+    label: 'inspector',
+    need: 'REQUIRED',
+  },
 ]
 
 /**
@@ -95,7 +109,12 @@ async function readState() {
     const rect = element => {
       if (!element) return null
       const box = element.getBoundingClientRect()
-      return { width: box.width, height: box.height, left: box.left, right: box.right }
+      return {
+        width: box.width,
+        height: box.height,
+        left: box.left,
+        right: box.right,
+      }
     }
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
     return {
@@ -105,9 +124,11 @@ async function readState() {
       // Every dock body that might be mounted. Counting these is how "two occupants"
       // becomes visible: `data-panel` would only report one of them.
       docksPresent: {
-        snippets: document.querySelector('[data-testid="snippet-dock"]') !== null,
+        snippets:
+          document.querySelector('[data-testid="snippet-dock"]') !== null,
         ai: document.querySelector('[data-testid="ai-dock"]') !== null,
-        inspector: document.querySelector('[data-testid="server-inspector"]') !== null,
+        inspector:
+          document.querySelector('[data-testid="server-inspector"]') !== null,
       },
       // The terminal canvas. If closing a dock tore the session down, this element
       // would go away or lose its terminal.
@@ -136,11 +157,15 @@ async function connectSeededHost() {
     .waitUntil(
       async () =>
         browser.execute(() =>
-          Array.from(document.querySelectorAll('button.card-interactive')).some(button =>
-            (button.textContent ?? '').includes('E2E Local'),
+          Array.from(document.querySelectorAll('button.card-interactive')).some(
+            button => (button.textContent ?? '').includes('E2E Local'),
           ),
         ),
-      { timeout: 20_000, interval: 250, timeoutMsg: 'seeded host card never appeared' },
+      {
+        timeout: 20_000,
+        interval: 250,
+        timeoutMsg: 'seeded host card never appeared',
+      },
     )
     .catch(() => false)
   if (!found) return false
@@ -159,7 +184,9 @@ async function connectSeededHost() {
   await browser.waitUntil(
     async () =>
       browser.execute(() => {
-        const connect = document.querySelector('[data-testid="host-details-connect"]')
+        const connect = document.querySelector(
+          '[data-testid="host-details-connect"]',
+        )
         if (!connect) return false
         connect.click()
         return true
@@ -177,7 +204,11 @@ async function connectSeededHost() {
         browser.execute(
           () => document.querySelectorAll('[data-testid^="tab-"]').length >= 2,
         ),
-      { timeout: 45_000, interval: 300, timeoutMsg: 'the SSH host never connected' },
+      {
+        timeout: 45_000,
+        interval: 300,
+        timeoutMsg: 'the SSH host never connected',
+      },
     )
     .catch(() => undefined)
   await browser.pause(2_000)
@@ -198,8 +229,9 @@ async function echoInActiveTerminal(marker) {
   if (!focused) return { ok: false, reason: 'no active terminal probe' }
   const typed = await browser.execute(
     value =>
-      globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(`echo ${value}\r`) ??
-      false,
+      globalThis.__terminalGuiE2E?.typeIntoActiveTerminal?.(
+        `echo ${value}\r`,
+      ) ?? false,
     marker,
   )
   if (!typed) return { ok: false, reason: 'terminal is not writable' }
@@ -213,7 +245,11 @@ async function echoInActiveTerminal(marker) {
     if (tail.includes(marker)) return { ok: true, marker, tail }
     await browser.pause(200)
   }
-  return { ok: false, reason: 'marker never appeared in the terminal buffer', tail }
+  return {
+    ok: false,
+    reason: 'marker never appeared in the terminal buffer',
+    tail,
+  }
 }
 
 async function goTo(path) {
@@ -264,7 +300,11 @@ async function runPaletteAction(title) {
       // substring match is what crossed two entries on the first attempt.
       const rows = Array.from(document.querySelectorAll('[role="option"]'))
       const labels = rows.map(row =>
-        (row.querySelector('div > div')?.textContent ?? row.textContent ?? '').trim(),
+        (
+          row.querySelector('div > div')?.textContent ??
+          row.textContent ??
+          ''
+        ).trim(),
       )
       const index = labels.findIndex(label => label === wanted)
       if (index < 0) return { clicked: false, labels }
@@ -336,7 +376,9 @@ describe('Context Dock occupants — real WebView', () => {
   })
 
   before(async () => {
-    await browser.$('[data-testid="activity-rail"]').waitForExist({ timeout: 20_000 })
+    await browser
+      .$('[data-testid="activity-rail"]')
+      .waitForExist({ timeout: 20_000 })
     await browser.setWindowSize(1440, 900)
     await browser.pause(300)
     /*
@@ -375,7 +417,8 @@ describe('Context Dock occupants — real WebView', () => {
         // included because "the command was not found" and "the command ran but the
         // panel did not render" are different defects with different owners.
         if (occupant.need === 'REQUIRED') {
-          check(false, 
+          check(
+            false,
             `${occupant.label} is REQUIRED but did not open: ` +
               `${JSON.stringify(opened)}`,
           )
@@ -386,11 +429,14 @@ describe('Context Dock occupants — real WebView', () => {
         continue
       }
       if (state.occupant !== occupant.label) {
-        check(false, 
+        check(
+          false,
           `expected the ${occupant.label} occupant, the panel reports ${state.occupant}`,
         )
       }
-      notes.push(`${occupant.label}: panel ${state.panel?.width}px wide, occupant ${state.occupant}`)
+      notes.push(
+        `${occupant.label}: panel ${state.panel?.width}px wide, occupant ${state.occupant}`,
+      )
     }
   })
 
@@ -409,10 +455,13 @@ describe('Context Dock occupants — real WebView', () => {
         worst = { label: occupant.label, present }
         break
       }
-      notes.push(`${occupant.label}: docks present = ${JSON.stringify(present)}`)
+      notes.push(
+        `${occupant.label}: docks present = ${JSON.stringify(present)}`,
+      )
     }
     if (worst.present) {
-      check(false, 
+      check(
+        false,
         `two docks rendered at once after opening ${worst.label}: ${JSON.stringify(worst.present)}`,
       )
     }
@@ -428,7 +477,9 @@ describe('Context Dock occupants — real WebView', () => {
       return
     }
     if (!before.terminalMounted) {
-      notes.push('close-survival case NOT_RUN: no terminal is mounted in this profile')
+      notes.push(
+        'close-survival case NOT_RUN: no terminal is mounted in this profile',
+      )
       return
     }
     const stamp = Date.now()
@@ -470,7 +521,8 @@ describe('Context Dock occupants — real WebView', () => {
       check(false, 'closing the dock unmounted the terminal')
     }
     if (after.tabCount < before.tabCount) {
-      check(false, 
+      check(
+        false,
         `closing the dock closed a tab: ${before.tabCount} → ${after.tabCount}`,
       )
     }
@@ -496,7 +548,8 @@ describe('Context Dock occupants — real WebView', () => {
       // REQUIRED: opening the inspector needs no SSH session — it has a designed
       // no-session state that this very case asserts below. Failing to mount it is a
       // product defect, and the previous NOT_RUN path hid it.
-      check(false, 
+      check(
+        false,
         `the inspector is REQUIRED but did not open: ${JSON.stringify(opened)} ` +
           `(panelExists=${state.panelExists}, occupant=${state.occupant})`,
       )
@@ -511,8 +564,8 @@ describe('Context Dock occupants — real WebView', () => {
      */
     const refreshed = await browser.executeAsync(async done => {
       const root = document.querySelector('[data-testid="server-inspector"]')
-      const button = Array.from(root?.querySelectorAll('button') ?? []).find(candidate =>
-        /refresh/i.test(candidate.textContent ?? ''),
+      const button = Array.from(root?.querySelectorAll('button') ?? []).find(
+        candidate => /refresh/i.test(candidate.textContent ?? ''),
       )
       if (!button) {
         done({ ok: false, reason: 'no refresh button' })
@@ -522,7 +575,9 @@ describe('Context Dock occupants — real WebView', () => {
       // Wait for the panel to settle into one of its three terminal states.
       for (let attempt = 0; attempt < 60; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 250))
-        const metrics = document.querySelectorAll('[data-testid="server-inspector"] [data-metric]')
+        const metrics = document.querySelectorAll(
+          '[data-testid="server-inspector"] [data-metric]',
+        )
         if (metrics.length > 0) {
           done({ ok: true, metrics: metrics.length, state: 'metrics' })
           return
@@ -543,7 +598,8 @@ describe('Context Dock occupants — real WebView', () => {
     if (process.env.GUI_E2E_SSH_PORT && refreshed.state === 'no-session') {
       // A connected host must not read as "no session": that is the panel ignoring a
       // live connection, which is the defect this case exists to catch.
-      check(false,
+      check(
+        false,
         `the inspector reports no session while an SSH tab is connected: ${JSON.stringify(refreshed)}`,
       )
     }
@@ -553,10 +609,17 @@ describe('Context Dock occupants — real WebView', () => {
       if (!root) return null
       return {
         text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
-        hasError: document.querySelector('[data-testid="inspector-error"]') !== null,
-        hasRunning: document.querySelector('[data-testid="inspector-running"]') !== null,
-        hasNoSession: document.querySelector('[data-testid="inspector-no-session"]') !== null,
-        hasMetrics: document.querySelector('[data-testid="server-inspector"] [data-metric]') !== null,
+        hasError:
+          document.querySelector('[data-testid="inspector-error"]') !== null,
+        hasRunning:
+          document.querySelector('[data-testid="inspector-running"]') !== null,
+        hasNoSession:
+          document.querySelector('[data-testid="inspector-no-session"]') !==
+          null,
+        hasMetrics:
+          document.querySelector(
+            '[data-testid="server-inspector"] [data-metric]',
+          ) !== null,
         // A percentage with no host behind it would be the failure this guards.
         percentages: (root.textContent ?? '').match(/\d+\s*%/g) ?? [],
       }
@@ -603,7 +666,9 @@ describe('Context Dock occupants — real WebView', () => {
         ).trim()
       const kernel = run('uname -s')
       const bootSeconds = Number(
-        run("sysctl -n kern.boottime | sed 's/[^0-9]*sec = \\([0-9]*\\).*/\\1/'"),
+        run(
+          "sysctl -n kern.boottime | sed 's/[^0-9]*sec = \\([0-9]*\\).*/\\1/'",
+        ),
       )
       const independent = {
         kernel,
@@ -629,10 +694,7 @@ describe('Context Dock occupants — real WebView', () => {
         kernelMatches: inspector.text.includes(kernel),
         // The panel prints uptime at the coarsest unit it has (`1d 0h`), so a
         // day-granularity reading is only exact to an hour.
-        toleranceMinutes:
-          uptimeMatch && uptimeMatch[1] !== undefined
-            ? 60
-            : 2,
+        toleranceMinutes: uptimeMatch && uptimeMatch[1] !== undefined ? 60 : 2,
         uptimeWithinTolerance:
           independent.uptimeMinutes !== null &&
           panelMinutes !== null &&
@@ -659,11 +721,14 @@ describe('Context Dock occupants — real WebView', () => {
         )
       }
     } else {
-      notes.push('NOT_RUN inspector independent read: fixture key/user unavailable')
+      notes.push(
+        'NOT_RUN inspector independent read: fixture key/user unavailable',
+      )
     }
 
     if (inspector.percentages.length > 0 && !inspector.hasMetrics) {
-      check(false, 
+      check(
+        false,
         `the inspector showed percentages with no metric data: ${JSON.stringify(inspector.percentages)}`,
       )
     }
@@ -671,13 +736,16 @@ describe('Context Dock occupants — real WebView', () => {
       // The fixed empty state: the panel says why it has nothing. This is the case
       // e2e-04 found — before the fix the body was "Server inspectorRefreshClose" with
       // no explanation at all.
-      notes.push(`inspector no-session state: ${JSON.stringify(inspector.text)}`)
+      notes.push(
+        `inspector no-session state: ${JSON.stringify(inspector.text)}`,
+      )
       return
     }
     if (!inspector.hasError && !inspector.hasRunning && !inspector.hasMetrics) {
       // No state marker at all: it rendered something, but nothing says what. That is
       // the "looks like it works" failure the design's null-not-zero rule prevents.
-      check(false, 
+      check(
+        false,
         `the inspector showed neither an error, a running state, nor metrics: ${JSON.stringify(inspector.text)}`,
       )
     }
@@ -694,7 +762,8 @@ describe('Context Dock occupants — real WebView', () => {
       // `--features gui-e2e`, and this dock is part of the default UI). A dock that
       // does not mount is a defect; the old NOT_RUN path would have called a build
       // without the feature "unavailable" even when the feature was present.
-      check(false, 
+      check(
+        false,
         `the AI dock is REQUIRED but did not open: ${JSON.stringify(opened)} ` +
           `(panelExists=${state.panelExists}, occupant=${state.occupant})`,
       )
@@ -709,17 +778,21 @@ describe('Context Dock occupants — real WebView', () => {
         // below failed on a product that is correct. A diagnostic string that hides
         // what is being asserted is worse than none.
         text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
-        hasEndpoint: document.querySelector('[data-testid="ai-endpoint"]') !== null,
-        noSelection: document.querySelector('[data-testid="ai-no-selection"]') !== null,
-        contextPreview: document.querySelector('[data-testid="ai-context-preview"]') !== null,
+        hasEndpoint:
+          document.querySelector('[data-testid="ai-endpoint"]') !== null,
+        noSelection:
+          document.querySelector('[data-testid="ai-no-selection"]') !== null,
+        contextPreview:
+          document.querySelector('[data-testid="ai-context-preview"]') !== null,
         // The standing promise, which must be on screen without scrolling for it.
         // The product's sentence is "Nothing is run automatically." — the first
         // version's pattern looked for "not run automatically" and therefore failed
         // on a dock that says exactly the right thing. Matched against the promise
         // rather than a phrase recalled from the design note.
-        saysNeverRuns: /nothing is run automatically|rien n’est exécuté|不会自动执行/i.test(
-          root.textContent ?? '',
-        ),
+        saysNeverRuns:
+          /nothing is run automatically|rien n’est exécuté|不会自动执行/i.test(
+            root.textContent ?? '',
+          ),
       }
     })
     measurements.aiDock = dock
@@ -730,8 +803,144 @@ describe('Context Dock occupants — real WebView', () => {
       check(false, 'the AI dock must state that nothing is run automatically')
     }
     if (dock.contextPreview && dock.noSelection) {
-      check(false, 'the AI dock showed both a context preview and a no-selection state')
+      check(
+        false,
+        'the AI dock showed both a context preview and a no-selection state',
+      )
     }
+  })
+
+  it('the local resource card reads the active SSH host without a model', async () => {
+    const opened = await runPaletteAction('Open the AI assistant')
+    const state = await readState()
+    if (!state.panelExists || state.occupant !== 'ai') {
+      check(
+        false,
+        `the AI dock is REQUIRED but did not open: ${JSON.stringify(opened)} ` +
+          `(panelExists=${state.panelExists}, occupant=${state.occupant})`,
+      )
+    }
+
+    const entry = await browser.execute(hasSshSession => {
+      const root = document.querySelector(
+        '[data-testid="genui-resource-entry"]',
+      )
+      if (!root) return null
+      const button = root.querySelector('button')
+      return {
+        text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        enabled: button ? !button.disabled : false,
+        hasSession: hasSshSession,
+      }
+    }, Boolean(process.env.GUI_E2E_SSH_PORT))
+    if (!entry) check(false, 'the AI dock rendered no GenUI resource entry')
+    measurements.genuiEntry = entry
+    notes.push(`genui resource entry: ${JSON.stringify(entry)}`)
+
+    if (!process.env.GUI_E2E_SSH_PORT) {
+      if (entry.enabled)
+        check(false, 'the GenUI entry is enabled with no SSH session')
+      return
+    }
+    if (!entry.enabled) {
+      check(false, 'the GenUI entry is disabled while an SSH tab is connected')
+    }
+    await browser.execute(() => {
+      const root = document.querySelector(
+        '[data-testid="genui-resource-entry"]',
+      )
+      root?.querySelector('button')?.click()
+    })
+    const deadline = Date.now() + 30_000
+    let card = null
+    while (Date.now() < deadline) {
+      card = await browser.execute(() => {
+        const root = document.querySelector(
+          '[data-testid="genui-resource-card"]',
+        )
+        if (!root) return null
+        const text = (root.textContent ?? '').replace(/\s+/g, ' ').trim()
+        const observed = root
+          .querySelector('[data-zw-genui-id="observed"]')
+          ?.textContent?.trim()
+        const status = root
+          .querySelector('[data-zw-genui-id="status"]')
+          ?.textContent?.trim()
+        const load = root
+          .querySelector('[data-zw-genui-id="load"]')
+          ?.textContent?.trim()
+        const memory = root
+          .querySelector('[data-zw-genui-id="memory"]')
+          ?.textContent?.trim()
+        const disk = root
+          .querySelector('[data-zw-genui-id="disk"]')
+          ?.textContent?.trim()
+        const settledStatus = /^(?:collected|collecté|采集完成)$/i.test(
+          status ?? '',
+        )
+        const hasReading = value =>
+          value !== undefined &&
+          value !== '' &&
+          value !== '—' &&
+          value !== 'N/A'
+        const settled =
+          settledStatus &&
+          observed !== undefined &&
+          !observed.endsWith('—') &&
+          hasReading(memory) &&
+          hasReading(disk)
+        return {
+          text,
+          mounted: document.querySelector('[data-zw-genui-surface]') !== null,
+          settled,
+          observed,
+          status,
+          load,
+          memory,
+          disk,
+          hasFailure: /failed|échec|失败/i.test(text),
+          diagnostics: Array.from(
+            root.querySelectorAll('[role="alert"], [data-zw-genui="fault"]'),
+            node => (node.textContent ?? '').trim(),
+          ),
+        }
+      })
+      if (card?.settled) break
+      await browser.pause(250)
+    }
+    measurements.genuiCard = card
+    if (!card)
+      check(false, 'the GenUI card did not settle into a visible state')
+    notes.push(`genui card: ${JSON.stringify(card?.text)}`)
+    if (!card.mounted)
+      check(false, 'the GenUI card rendered without its zw-genui-surface host')
+    if (card.hasFailure)
+      check(
+        false,
+        `the GenUI card failed to read the live host: ${JSON.stringify(card.text)}`,
+      )
+    if (!card.settled)
+      check(false, `the GenUI card never settled: ${JSON.stringify(card.text)}`)
+
+    await browser.execute(() => {
+      const root = document.querySelector('[data-testid="genui-resource-card"]')
+      root?.querySelector('button')?.click()
+    })
+    const closed = await browser
+      .waitUntil(
+        async () =>
+          browser.execute(
+            () =>
+              document.querySelector('[data-testid="genui-resource-card"]') ===
+              null,
+          ),
+        { timeout: 5_000, interval: 100 },
+      )
+      .catch(() => false)
+    if (!closed) check(false, 'the GenUI card did not close')
+    const after = await readState()
+    if (!after.terminalCanvas)
+      check(false, 'closing the GenUI card removed the terminal canvas')
   })
 
   // ## There is no "records what could not be verified" case any more
@@ -754,7 +963,8 @@ describe('Context Dock occupants — real WebView', () => {
         id: 'real-model-answer',
         classification: 'EXTERNAL_ENVIRONMENT',
         reason: 'no OpenAI-compatible endpoint in this environment',
-        needs: 'a model endpoint (BLOCKED_EXTERNAL; the suite must not consume a paid key)',
+        needs:
+          'a model endpoint (BLOCKED_EXTERNAL; the suite must not consume a paid key)',
       },
       {
         /*
@@ -781,7 +991,8 @@ describe('Context Dock occupants — real WebView', () => {
       notes.push(`NOT_RUN ${gap.id}: ${gap.reason} (needs ${gap.needs})`)
     }
     const notRunCount = notes.filter(note => note.includes('NOT_RUN')).length
-    const verdict = failures.length > 0 ? 'FAIL' : notRunCount > 0 ? 'PARTIAL' : 'PASS'
+    const verdict =
+      failures.length > 0 ? 'FAIL' : notRunCount > 0 ? 'PARTIAL' : 'PASS'
     await writeEvidence(CASE, {
       verdict,
       notes: notes.join('\n'),
@@ -792,5 +1003,4 @@ describe('Context Dock occupants — real WebView', () => {
       extra: { measurements, failures, notRunCount, gaps: GAPS },
     })
   })
-
 })
