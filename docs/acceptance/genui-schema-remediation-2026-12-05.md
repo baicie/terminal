@@ -4,10 +4,10 @@
 
 ## 候选身份
 
-- UI：`feat/genui-mvp@d5c0b897ee0adea1c799d1f5a91f4b1b573dc494`
-  （提交信息 `fix(genui): validate pinned A2UI schema and bound inputs`）。
-- Terminal：`codex/genui-wc@58f32356`
-  （候选固定到 `vendor/genui/ui-d5c0b89...`；测试提交仅新增合成回放，
+- UI：`feat/genui-mvp@0cb7668`（功能代码追溯到 `d5c0b89`，
+  `0cb7668` 只新增浏览器验收记录；候选包仍由 `d5c0b89` 生成）。
+- Terminal：`codex/genui-wc@c7a4314d`
+  （候选固定到 `vendor/genui/ui-d5c0b89...`；验收记录提交只含测试和截图，
   不改动候选包）。
 - Terminal 验收工作树 clean；真实运行以 `source.dirty=false` 的
   `4490940a` 为二进制来源，证据在 `e2e/gui/artifacts/e2e-04/e2e-04.json`。
