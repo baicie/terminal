@@ -47,7 +47,7 @@
   1 分钟负载 `5.1`，磁盘 `/` 使用 `5%`，`[data-zw-genui-surface]` 已挂载，
   `diagnostics: []`。
 - 关闭卡片后终端 canvas 与 `.xterm` 仍在，SSH tab 保持连接。
-- 截图：`e2e/gui/artifacts/e2e-04/screens/e2e-04-1796459945425.png`。
+- 截图：`docs/acceptance/assets/genui-macos-2026-12-05.png`。
 
 ## 未证明
 
