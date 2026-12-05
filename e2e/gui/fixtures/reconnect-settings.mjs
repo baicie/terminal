@@ -228,7 +228,37 @@ export async function clickSave(browser) {
     return true
   })
   if (!marked) throw new Error('no enabled Save button was found')
-  await browser.$('[data-e2e-settings-save="1"]').click()
+  const save = await browser.$('[data-e2e-settings-save="1"]')
+  await save.click()
+  /*
+   * The click is the start of the write, not the write.
+   *
+   * Measured on the macOS runner: the pointer click was delivered, Settings stayed open
+   * and the next read still saw the old row. The DOM then went away under a later wait,
+   * so "the Save click happened" and "the row was written" were two different facts.
+   * Returning only after the Save button is no longer busy keeps callers from observing
+   * the page mid-write; the actual row is still asserted by `waitForStored`.
+   */
+  await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = document.querySelector(
+            '[data-e2e-settings-save="1"]',
+          )
+          if (!(button instanceof HTMLButtonElement)) return true
+          return (
+            button.getAttribute('data-saving') !== 'true' &&
+            !/saving|保存中|enregistrement/i.test(button.textContent ?? '')
+          )
+        }),
+      {
+        timeout: 15_000,
+        interval: 200,
+        timeoutMsg: 'Settings never finished saving',
+      },
+    )
+    .catch(() => undefined)
 }
 
 /** Click the explicit Reset control through a real WebDriver pointer. */
