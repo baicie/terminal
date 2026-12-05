@@ -59,17 +59,17 @@
 
 ## 最终候选门禁
 
-最终候选 `31fe77a1`（固定 UI `f3326dfa`）的 GitHub Actions 结果：
+最终候选 `8700dd68`（固定 UI `f3326dfa`）的 GitHub Actions 结果：
 
-- macOS GUI E2E：SUCCESS，89/89 case，`failures: []`；`e2e-04` 资源卡
-  `the local resource card reads the active SSH host without a model` 通过。
-- Windows GUI E2E（informational）：首次运行资源卡已渲染真实读数
-  （内存 24%、磁盘 81%、采集时间 `12/5/2026, 3:05:41 PM`），但用例要求
-  Windows 不提供的 load 字段，被误判为未 settled；已把断言改为验收要求的
-  内存/磁盘/采集时间，并重新触发验证。
-- Linux GUI E2E（informational）：新增资源卡用例通过；失败为既有基线问题
-  （Inspector uptime 依赖 `/proc/sys/kern/boottime`，Linux 无该文件；
-  `rc-task04-restore*` 在 `main@b98fd879` 已失败），不是本卡片回归。
+- macOS GUI E2E：SUCCESS，`e2e-04` 资源卡
+  `the local resource card reads the active SSH host without a model` 通过，
+  run verdict PASS。
+- Windows GUI E2E（informational）：资源卡用例通过；真实读数内存 24%、
+  磁盘 81%、采集时间 `12/5/2026, 3:05:41 PM`。唯一失败为既有 Inspector
+  uptime 用例执行 macOS 专属 `sysctl kern.boottime`。
+- Linux GUI E2E（informational）：资源卡用例通过；失败为既有基线问题
+  （Inspector uptime 依赖 `/proc/sys/kern/boottime`；`ddq16-reconnect-reset`
+  在 `main@b98fd879` 的 Native GUI E2E 已失败），不是本卡片回归。
 - Real SSH jump matrix：首次运行仅 `actions/setup-node` 的 post-step 缓存路径
   校验失败；重跑后 SUCCESS（12/12 Rust jump tests、8/8 真实场景、
   `verdict: PASS`、`CURVE NO_LEAK_DETECTED`）。
