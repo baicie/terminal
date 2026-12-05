@@ -1,6 +1,6 @@
 import { ServerResourcePanel } from '@/features/genui/ServerResourcePanel'
 
-interface AiDockResourceEntryProps {
+export interface AiDockResourceProps {
   hostId: string | null
   sshSessionId: string | null
   hostLabel: string | null
@@ -13,7 +13,7 @@ export function AiDockResourceEntry({
   sshSessionId,
   hostLabel,
   readActive,
-}: AiDockResourceEntryProps) {
+}: AiDockResourceProps) {
   return (
     <ServerResourcePanel
       hostId={hostId}

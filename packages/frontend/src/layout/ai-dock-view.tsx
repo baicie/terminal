@@ -90,7 +90,17 @@ export function AiDock({
   const profileIssue = profile ? profileProblem(profile) : t('ai.noProfile')
 
   if (available === false) {
-    return <AiDockFeatureOff onClose={onClose} />
+    return (
+      <AiDockFeatureOff
+        onClose={onClose}
+        resource={{
+          hostId,
+          sshSessionId,
+          hostLabel,
+          readActive: readActiveSshTarget,
+        }}
+      />
+    )
   }
 
   const saveSnippet = (text: string) => {
