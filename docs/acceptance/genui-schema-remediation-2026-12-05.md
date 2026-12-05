@@ -30,8 +30,10 @@
 - UI 示例构建：`@zeus-web/example-ai-showcase` `vite build` 成功。
 - 浏览器矩阵：Chromium / Firefox / WebKit 共 15/15 通过，
   命令 `pnpm exec vitest --project ai-browser-e2e --run e2e/ai-browser/genui-resource.spec.ts`。
-- Terminal 定向测试：9 个文件、73 项通过；其中 Inspector/GenUI 7 个文件、50 项，
-  新增 `inspector-exec-owner` 覆盖精确取消、无 id transport 回退和取消后二阶段拒绝。
+- Terminal 定向测试：10 个文件、74 项通过；其中 Inspector/GenUI 8 个文件、51 项，
+  新增 `inspector-exec-owner` 覆盖精确取消、无 id transport 回退和取消后二阶段拒绝；
+  `replay.test.ts` 以 `genui-inspector-replay.json` 同一组事件驱动 owner、投影和控制器，
+  验证 50%→63%、节点身份、重复刷新合并、失败保留 63%、切到 B 后 A 迟到结果不发布、dispose 后写入被拒绝。
 - Terminal `tsc`、frontend build、GUI 构建通过。
 
 ## 真实 macOS
