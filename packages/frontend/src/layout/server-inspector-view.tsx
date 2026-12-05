@@ -20,7 +20,7 @@
  *   comment here once claimed the second and only the first existed.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,6 +35,7 @@ import {
   type InspectorExec,
   type InspectorOutcome,
 } from '@/features/inspector/inspector-probe'
+import { createOwnedInspectorExec } from '@/features/inspector/inspector-exec-owner'
 
 interface ServerInspectorProps {
   hostId: string | null
@@ -73,32 +74,41 @@ export function ServerInspector({
   // Bumped on every refresh and on unmount, so a probe that finishes late can tell it
   // is no longer wanted.
   const generationRef = useRef(0)
+  const owned = useMemo(
+    () => createOwnedInspectorExec(exec, 'server-inspector'),
+    [exec],
+  )
 
-  // Closing used to abandon the promise while the exec stayed open until its timeout.
-  // `cancelLast` stops that exec and nothing else: not the session, not the shell.
+  // Closing used to abandon the promise while the exec stayed open until its
+  // timeout. The owner cancels only this panel's request: not another panel's
+  // probe, not the session, and not the shell.
   useEffect(() => {
     return () => {
       generationRef.current += 1
-      void exec.cancelLast?.()
+      void owned.cancel()
     }
-  }, [exec])
+  }, [owned])
 
   // Skips the first run: on mount there is no exec to cancel.
   const mountedRef = useRef(false)
   useEffect(() => {
     generationRef.current += 1
     setState({ kind: 'idle' })
-    if (mountedRef.current) void exec.cancelLast?.()
+    if (mountedRef.current) void owned.cancel()
     mountedRef.current = true
-  }, [hostId, sessionId, exec])
+  }, [hostId, sessionId, owned])
 
   const refresh = useCallback(async () => {
     if (!hostId || !sessionId) return
     generationRef.current += 1
     const generation = generationRef.current
+    owned.begin()
     setState({ kind: 'running' })
 
-    const outcome: InspectorOutcome = await probe(exec, { hostId, sessionId })
+    const outcome: InspectorOutcome = await probe(owned.exec, {
+      hostId,
+      sessionId,
+    })
 
     // The user refreshed again, switched host, or closed the panel while this ran.
     if (generation !== generationRef.current) return
@@ -126,7 +136,7 @@ export function ServerInspector({
         message: outcome.message,
       })
     }
-  }, [exec, hostId, sessionId, probe])
+  }, [owned, hostId, sessionId, probe])
 
   const result = state.kind === 'result' ? state.result : null
   // Staleness is driven by a 1s tick, not computed once during render: React has no

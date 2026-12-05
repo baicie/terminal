@@ -417,4 +417,34 @@ describe('a probe that finishes after the host changed', () => {
     )
     expect(screen.queryByText('Linux')).toBeNull()
   })
+
+  it('cancels only this panel exec id, not the shared last exec', async () => {
+    const pending = new Promise<{
+      stdout: string
+      stderr: string
+      exitCode: number | null
+    }>(() => {})
+    const bridge: InspectorExec = {
+      exec: vi.fn(() => pending),
+      cancel: vi.fn(() => Promise.resolve()),
+      cancelLast: vi.fn(() => Promise.resolve()),
+    }
+    const { unmount } = render(
+      <ServerInspector
+        hostId="h-1"
+        sessionId="tab-1"
+        exec={bridge}
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(bridge.exec).toHaveBeenCalled())
+    unmount()
+    await waitFor(() =>
+      expect(bridge.cancel).toHaveBeenCalledWith(
+        expect.stringMatching(/^server-inspector-\d+$/),
+      ),
+    )
+    expect(bridge.cancelLast).not.toHaveBeenCalled()
+  })
 })

@@ -71,7 +71,12 @@ export const tauriInspectorExec: InspectorExec = {
 
   async cancel(execId) {
     if (!activeExecIds.delete(execId)) return
-    if (lastExecId === execId) lastExecId = null
+    if (lastExecId === execId) {
+      // `lastExecId` is a legacy fallback for callers without request
+      // identities. Once a request is cancelled by id it must not remain the
+      // target of a later `cancelLast`: the next uncancelled request owns it.
+      lastExecId = null
+    }
     try {
       await invoke('session_exec_cancel', { execId })
     } catch {
