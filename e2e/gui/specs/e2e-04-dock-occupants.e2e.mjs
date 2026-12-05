@@ -869,18 +869,26 @@ describe('Context Dock occupants — real WebView', () => {
         const load = root
           .querySelector('[data-zw-genui-id="load"]')
           ?.textContent?.trim()
+        const memory = root
+          .querySelector('[data-zw-genui-id="memory"]')
+          ?.textContent?.trim()
         const disk = root
           .querySelector('[data-zw-genui-id="disk"]')
           ?.textContent?.trim()
         const settledStatus = /^(?:collected|collecté|采集完成)$/i.test(
           status ?? '',
         )
+        const hasReading = value =>
+          value !== undefined &&
+          value !== '' &&
+          value !== '—' &&
+          value !== 'N/A'
         const settled =
           settledStatus &&
           observed !== undefined &&
           !observed.endsWith('—') &&
-          load !== undefined &&
-          !load.endsWith('N/A')
+          hasReading(memory) &&
+          hasReading(disk)
         return {
           text,
           mounted: document.querySelector('[data-zw-genui-surface]') !== null,
@@ -888,6 +896,7 @@ describe('Context Dock occupants — real WebView', () => {
           observed,
           status,
           load,
+          memory,
           disk,
           hasFailure: /failed|échec|失败/i.test(text),
           diagnostics: Array.from(

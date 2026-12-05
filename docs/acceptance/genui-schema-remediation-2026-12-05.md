@@ -1,6 +1,7 @@
 # GenUI 复审修复：Terminal 资源卡（当前 Inspector 基线）
 
-日期：2026-12-05　Terminal：`codex/genui-resource@fec054bd`
+日期：2026-12-05　Terminal：`codex/genui-resource@31fe77a1`
+（本地资源卡实机证据采集于 `fec054bd`，最终候选的 macOS CI 见下）
 
 ## 基线
 
@@ -11,7 +12,7 @@
   command 参数。
 - 取消按 `requestId`，所以资源卡每次刷新自建请求身份，关闭或切主机只取消
   本次卡片自己的探测。
-- 固定 UI 候选 `d5c0b89` 的 11 个 tarball；Terminal 主工作树未被修改。
+- 固定 UI 候选 `f3326dfa` 的 11 个 tarball；Terminal 主工作树未被修改。
 
 ## 实现
 
@@ -55,3 +56,21 @@
 - 真实桌面双主机切换/同 tab 重连：当前 GUI fixture 只有一个活动 SSH tab；
   请求隔离由 `inspector-owner.test.ts`、`replay.test.ts` 和请求级取消路径覆盖，
   不外推为原生双主机通过。
+
+## 最终候选门禁
+
+最终候选 `31fe77a1`（固定 UI `f3326dfa`）的 GitHub Actions 结果：
+
+- macOS GUI E2E：SUCCESS，89/89 case，`failures: []`；`e2e-04` 资源卡
+  `the local resource card reads the active SSH host without a model` 通过。
+- Windows GUI E2E（informational）：首次运行资源卡已渲染真实读数
+  （内存 24%、磁盘 81%、采集时间 `12/5/2026, 3:05:41 PM`），但用例要求
+  Windows 不提供的 load 字段，被误判为未 settled；已把断言改为验收要求的
+  内存/磁盘/采集时间，并重新触发验证。
+- Linux GUI E2E（informational）：新增资源卡用例通过；失败为既有基线问题
+  （Inspector uptime 依赖 `/proc/sys/kern/boottime`，Linux 无该文件；
+  `rc-task04-restore*` 在 `main@b98fd879` 已失败），不是本卡片回归。
+- Real SSH jump matrix：首次运行仅 `actions/setup-node` 的 post-step 缓存路径
+  校验失败；重跑后 SUCCESS（12/12 Rust jump tests、8/8 真实场景、
+  `verdict: PASS`、`CURVE NO_LEAK_DETECTED`）。
+  https://github.com/baicie/terminal/actions/runs/47532036573
