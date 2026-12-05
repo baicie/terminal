@@ -1,6 +1,7 @@
 # GenUI 复审修复：Terminal 资源卡（当前 Inspector 基线）
 
-日期：2026-12-05　Terminal：`codex/genui-resource@31fe77a1`
+日期：2026-12-05　Terminal：`codex/genui-resource@7271f432`
+（合并提交 `2199a4cc`；代码候选 `8700dd68`）
 （本地资源卡实机证据采集于 `fec054bd`，最终候选的 macOS CI 见下）
 
 ## 基线
@@ -49,8 +50,8 @@
 
 ## 未证明 / 阻断
 
-- Windows WebView2、Linux WebKitGTK：本机无对应桌面宿主，本轮未触发对应
-  runner；保持 `NOT_RUN`。
+- Windows WebView2、Linux WebKitGTK：本机无对应桌面宿主；已由 CI 的
+  Windows/Linux runner 实测，结果见下节。
 - 真实 LLM → Tool Call → SSH 闭环：没有授权模型端点与脱敏 trace；不能把
   确定性 Inspector 读数称为 LLM 闭环。
 - 真实桌面双主机切换/同 tab 重连：当前 GUI fixture 只有一个活动 SSH tab；
@@ -59,7 +60,7 @@
 
 ## 最终候选门禁
 
-最终候选 `8700dd68`（固定 UI `f3326dfa`）的 GitHub Actions 结果：
+最终代码候选 `8700dd68`（固定 UI `f3326dfa`）的 GitHub Actions 结果：
 
 - macOS GUI E2E：SUCCESS，`e2e-04` 资源卡
   `the local resource card reads the active SSH host without a model` 通过，
@@ -74,3 +75,6 @@
   校验失败；重跑后 SUCCESS（12/12 Rust jump tests、8/8 真实场景、
   `verdict: PASS`、`CURVE NO_LEAK_DETECTED`）。
   https://github.com/baicie/terminal/actions/runs/47532036573
+- 合并后 main push CI：Real SSH 首次同样只命中 `actions/setup-node` 的
+  post-step 缓存路径错误；重跑后整个 run SUCCESS。
+  https://github.com/baicie/terminal/actions/runs/47542815783
