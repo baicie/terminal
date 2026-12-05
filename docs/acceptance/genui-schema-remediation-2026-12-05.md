@@ -6,10 +6,11 @@
 
 - UI：`feat/genui-mvp@d5c0b897ee0adea1c799d1f5a91f4b1b573dc494`
   （提交信息 `fix(genui): validate pinned A2UI schema and bound inputs`）。
-- Terminal：`codex/genui-wc@4490940ac1e2bd09e291eda57e2ce72e299010a4`
-  （候选固定到 `vendor/genui/ui-d5c0b89...`）。
+- Terminal：`codex/genui-wc@58f32356`
+  （候选固定到 `vendor/genui/ui-d5c0b89...`；测试提交仅新增合成回放，
+  不改动候选包）。
 - Terminal 验收工作树 clean；真实运行以 `source.dirty=false` 的
-  `70004cf4` 为二进制来源，证据在 `e2e/gui/artifacts/e2e-04/e2e-04.json`。
+  `4490940a` 为二进制来源，证据在 `e2e/gui/artifacts/e2e-04/e2e-04.json`。
 
 ## 修复项
 
