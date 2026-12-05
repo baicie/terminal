@@ -208,20 +208,40 @@ describe('T09 — the remote refresh button under a real hit test', () => {
         .waitUntil(
           async () =>
             browser.execute(() =>
-              Array.from(document.querySelectorAll('button')).some(button =>
-                (button.textContent ?? '').includes('E2E Local'),
-              ),
+              Array.from(
+                document.querySelectorAll('button.card-interactive'),
+              ).some(button => (button.textContent ?? '').includes('E2E Local')),
             ),
           { timeout: 20_000, interval: 250 },
         )
         .catch(() => false)
       if (found) {
         await browser.execute(() => {
-          Array.from(document.querySelectorAll('button'))
-            .find(button => (button.textContent ?? '').includes('E2E Local'))
-            ?.click()
+          const card = Array.from(
+            document.querySelectorAll('button.card-interactive'),
+          ).find(button => (button.textContent ?? '').includes('E2E Local'))
+          if (card instanceof HTMLElement) card.click()
         })
-        await browser
+        // W2: the card opens the read-only preview; Connect is the product's
+        // connection path. Waiting for a tab after the card click alone waits for
+        // an event this build no longer produces.
+        await browser.waitUntil(
+          async () =>
+            browser.execute(() => {
+              const connect = document.querySelector(
+                '[data-testid="host-details-connect"]',
+              )
+              if (!(connect instanceof HTMLElement)) return false
+              connect.click()
+              return true
+            }),
+          {
+            timeout: 10_000,
+            interval: 250,
+            timeoutMsg: 'the E2E Local preview never exposed Connect',
+          },
+        )
+        const remoteTab = await browser
           .waitUntil(
             async () =>
               browser.execute(() =>
@@ -231,8 +251,40 @@ describe('T09 — the remote refresh button under a real hit test', () => {
               ),
             { timeout: 45_000, interval: 300 },
           )
-          .catch(() => notes.push('the SSH host never connected'))
+          .catch(() => false)
+        notes.push(`remote tab appeared: ${String(remoteTab)}`)
+        if (!remoteTab) notes.push('the SSH host never connected')
+        await browser
+          .waitUntil(
+            async () =>
+              browser.execute(
+                () =>
+                  document.querySelector(
+                    '[data-testid="tab-connection-connected"]',
+                  ) !== null,
+              ),
+            { timeout: 45_000, interval: 300 },
+          )
+          .catch(() => notes.push('the SSH remote tab never reported connected'))
         await browser.pause(3_000)
+        /*
+         * Connect opens a tab and navigates to it, which also displays the local
+         * terminal the profile restored. Returning to the Hosts route and selecting
+         * the remote tab is what makes the SFTP dock bind to that session; without it
+         * the dock correctly says "No active SFTP session" even though SSH connected.
+         */
+        await browser.execute(() => {
+          window.history.pushState({}, '', '/hosts')
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        })
+        await browser.pause(500)
+        await browser.execute(() => {
+          const remote = Array.from(
+            document.querySelectorAll('[role="tab"][data-tab-type="remote"]'),
+          )[0]
+          if (remote instanceof HTMLElement) remote.click()
+        })
+        await browser.pause(1_000)
       } else {
         notes.push('seeded host card never appeared')
       }
