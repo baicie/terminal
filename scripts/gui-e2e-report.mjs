@@ -225,6 +225,18 @@ export function readCaseEvidence(artifactsDir) {
       unreadable.push(name)
       continue
     }
+    /*
+     * A directory whose JSON has no verdict is not a case report.
+     *
+     * The W4 spec writes screenshots under `artifacts/w4-visual/` (its own evidence
+     * file is `artifacts/w4-visual/w4-visual.json` in older runs). Newer runs write
+     * the matrix under `artifacts/w4/` and screenshots under `artifacts/w4-visual/`,
+     * so the latter can hold a screenshots-only directory with a JSON that has no
+     * verdict. Counting it produced a duplicate `w4-visual` entry with `verdict: null`
+     * and made an otherwise 88/88 run fail. It is a directory named like a case, not a
+     * case.
+     */
+    if (typeof parsed.verdict !== 'string' || parsed.verdict === '') continue
     cases.push({
       case: parsed.case ?? name,
       verdict: parsed.verdict ?? null,
@@ -255,7 +267,34 @@ export function readCaseEvidence(artifactsDir) {
       recordedAt: parsed.recordedAt ?? null,
     })
   }
-  return { cases, missing: false, unreadable }
+  /*
+   * ## A duplicate case id is one case, not two
+   *
+   * `w4-visual` legitimately has a screenshots directory and a matrix directory. The
+   * former is filtered above; if a future run leaves two real reports with the same id,
+   * the newest `recordedAt` describes this invocation, and the older one would make
+   * the report look like two cases ran. Keep the newest and report the duplicate so
+   * the matrix stays one row per case.
+   */
+  const newest = new Map()
+  const duplicates = []
+  for (const entry of cases) {
+    const previous = newest.get(entry.case)
+    if (!previous) {
+      newest.set(entry.case, entry)
+      continue
+    }
+    duplicates.push(entry.case)
+    const previousAt = Date.parse(previous.recordedAt ?? '') || 0
+    const nextAt = Date.parse(entry.recordedAt ?? '') || 0
+    if (nextAt >= previousAt) newest.set(entry.case, entry)
+  }
+  return {
+    cases: [...newest.values()],
+    missing: false,
+    unreadable,
+    duplicates,
+  }
 }
 
 /**
@@ -428,6 +467,7 @@ export function buildGuiReport({ artifactsDir, platform = null }) {
         by: gap.coveredBy,
       })),
     })),
+    duplicateCaseEvidence: caseEvidence.duplicates ?? [],
     partialCases: partialCases.map(entry => entry.case),
     failedCases: failedCases.map(entry => entry.case),
     // The NOT_RUNs that are not covered by a declared gap: a surface that should have

@@ -379,6 +379,24 @@ test('a directory that simply has no evidence file is not counted as unreadable'
   assert.deepEqual(report.unreadableCaseEvidence, [])
 })
 
+test('a screenshots-only directory is not a case, and a duplicate case is counted once', () => {
+  // Measured on run 47511869577: `artifacts/w4-visual/` is the screenshot directory,
+  // while the spec writes its verdict to `artifacts/w4-visual/w4-visual.json` in
+  // older runs. A second JSON with no verdict made an 88/88 run report a null case.
+  const root = artifactsWithCases({
+    'json/wdio-0-0-1000000000000.json': wdio(8, 0),
+    'cases/w4-visual': { case: 'w4-visual' },
+    'cases/w4': { case: 'w4-visual', verdict: 'PASS', recordedAt: '2026-01-01T00:00:00Z' },
+  })
+  const report = buildGuiReport({ artifactsDir: root, platform: 'macOS' })
+  assert.equal(
+    report.cases.filter(entry => entry.case === 'w4-visual').length,
+    1,
+    'one matrix row per case',
+  )
+  assert.equal(report.status, 'PASS')
+})
+
 // ---------------------------------------------------------------------------
 // A gap another spec owns is reported, not hidden.
 //
