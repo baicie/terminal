@@ -1,4 +1,10 @@
-import { ServerResourcePanel } from '@/features/genui/ServerResourcePanel'
+import { lazy, Suspense } from 'react'
+
+const ServerResourcePanel = lazy(() =>
+  import('@/features/genui/ServerResourcePanel').then(module => ({
+    default: module.ServerResourcePanel,
+  })),
+)
 
 export interface AiDockResourceProps {
   hostId: string | null
@@ -15,11 +21,21 @@ export function AiDockResourceEntry({
   readActive,
 }: AiDockResourceProps) {
   return (
-    <ServerResourcePanel
-      hostId={hostId}
-      sessionId={sshSessionId}
-      hostLabel={hostLabel}
-      readActive={readActive}
-    />
+    <Suspense
+      fallback={
+        <div
+          className="h-16 rounded-md border border-dashed"
+          aria-hidden="true"
+          data-testid="genui-resource-loading"
+        />
+      }
+    >
+      <ServerResourcePanel
+        hostId={hostId}
+        sessionId={sshSessionId}
+        hostLabel={hostLabel}
+        readActive={readActive}
+      />
+    </Suspense>
   )
 }

@@ -450,7 +450,21 @@ const budgets = {
   // The cap moves to 712 KB, not 705, for the same CI/local delta recorded
   // above (this environment builds several KB below CI). Raising this line is
   // part of the same change that lists the views which added the bytes.
-  totalGzip: 712 * 1024,
+  //
+  // 776 KB (was 712 KB). GenUI M1 — the read-only server resource card in
+  // the AI dock. The card itself is lazy: `AiDockResourceEntry` resolves
+  // `ServerResourcePanel` on demand, so the first-terminal path is unchanged
+  // (initial 132.51 KB here). What the total includes is the complete
+  // dependency closure of that lazy card: the pinned A2UI validator, the
+  // trusted Web Component factories (`button`, `card`, `input`, `select`,
+  // `data-grid`) and `@zeus-web/zeus-compat`.
+  //
+  // Measured on this machine: 765.89 KB. CI has consistently built 2–4 KB
+  // above this environment for the same sources; the cap therefore moves to
+  // 776 KB rather than a round 768. This is a feature budget change, not a
+  // baseline refresh: removing the card removes the 37.0 KB lazy chunk and
+  // most of the remaining delta with it.
+  totalGzip: 776 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 
