@@ -58,7 +58,9 @@ pub use profile::ProfilePublic;
 pub use prompt::AiAction;
 pub use transport::{AiEvent, CancelFlag};
 
+#[cfg(any(target_os = "macos", windows))]
 use crate::credential_migration::MigrationSecretProvider;
+#[cfg(any(target_os = "macos", windows))]
 use crate::credential_ref::CredentialResourceType;
 use crate::db_import::application_pool;
 use crate::vault::{vault_read_secret, VaultReadError};
