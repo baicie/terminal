@@ -4,10 +4,10 @@
 
 ## 候选身份
 
-- UI：`feat/genui-mvp@58fc7dbdb08209cd6a7b2f288c4295458dde28d3`
+- UI：`feat/genui-mvp@d5c0b897ee0adea1c799d1f5a91f4b1b573dc494`
   （提交信息 `fix(genui): validate pinned A2UI schema and bound inputs`）。
-- Terminal：`codex/genui-wc@70004cf4bf0bb2790fce711999345a6fa2d8cebb`
-  （候选固定到 `vendor/genui/ui-58fc7db...`）。
+- Terminal：`codex/genui-wc@4490940ac1e2bd09e291eda57e2ce72e299010a4`
+  （候选固定到 `vendor/genui/ui-d5c0b89...`）。
 - Terminal 验收工作树 clean；真实运行以 `source.dirty=false` 的
   `70004cf4` 为二进制来源，证据在 `e2e/gui/artifacts/e2e-04/e2e-04.json`。
 
@@ -40,11 +40,11 @@
 - 命令：`node scripts/run-gui-e2e.mjs --spec specs/e2e-04-dock-occupants.e2e.mjs`。
 - 结果：6/6 case 通过；spec verdict `PARTIAL`，原因仍是两条既有声明缺口：
   无模型端点、snippet 由 e2e-05 覆盖；`failures: []`。
-- 真实 sshd 读数：状态 `Collected`，采集时间 `2026/12/5 16:24:40`，
-  1 分钟负载 `4.67`，磁盘 `/` 使用 `5%`，`[data-zw-genui-surface]` 已挂载，
+- 真实 sshd 读数：状态 `Collected`，采集时间 `2026/12/5 16:39:05`，
+  1 分钟负载 `5.1`，磁盘 `/` 使用 `5%`，`[data-zw-genui-surface]` 已挂载，
   `diagnostics: []`。
 - 关闭卡片后终端 canvas 与 `.xterm` 仍在，SSH tab 保持连接。
-- 截图：`e2e/gui/artifacts/e2e-04/screens/e2e-04-1796459080374.png`。
+- 截图：`e2e/gui/artifacts/e2e-04/screens/e2e-04-1796459945425.png`。
 
 ## 未证明
 
@@ -57,6 +57,6 @@
 
 ## 备注
 
-本轮的 macOS 证据来自干净的 `70004cf4`，候选内 GenUI 包固定为
-`58fc7db`。`58fc7db` 之前的 `1f9298b` 证据保留在上一份验收记录中；
+本轮的 macOS 证据来自干净的 `4490940a`，候选内 GenUI 包固定为
+`d5c0b89`。`58fc7db` 之前的 `1f9298b` 证据保留在上一份验收记录中；
 两者不能混用。
