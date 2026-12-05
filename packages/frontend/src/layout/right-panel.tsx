@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useReducer } from 'react'
+import { lazy, Suspense } from 'react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 import { useRightPanelStore } from '@/store/right-panel-store'
@@ -9,12 +9,11 @@ import { AiDock } from './ai-dock-view'
 import { ServerInspector } from './server-inspector-view'
 import { tauriInspectorExec } from '@/features/inspector/tauri-inspector-exec'
 import { useAiRuntime } from '@/features/ai/use-ai-runtime'
-import {
-  currentTerminalSelection,
-  subscribeTerminalSelection,
-} from '@/features/terminal/services/terminal-selection'
+import { currentTerminalSelection } from '@/features/terminal/services/terminal-selection'
 import { useAppStore } from '@/store/app'
 import { useInspectorSessionId } from './use-inspector-session-id'
+import { useTerminalSelectionSubscription } from './use-terminal-selection-subscription'
+import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
 
 /**
  * The right column.
@@ -84,6 +83,10 @@ export function RightPanel({
     rightPanel === 'inspector',
     activeTab?.id ?? null,
   )
+  const aiSessionId = useInspectorSessionId(
+    rightPanel === 'ai',
+    activeTab?.id ?? null,
+  )
   if (rightPanel === 'none') return null
   // A mode the union names but this build does not render — `snippets`, `inspector`
   // and `ai` are declared for the contract, not shipped. Rendering the dock empty
@@ -138,6 +141,16 @@ export function RightPanel({
           sessionId={selection?.sessionId ?? null}
           backendSessionId={selection?.backendSessionId ?? null}
           hostId={activeTab?.hostId ?? null}
+          sshSessionId={aiSessionId}
+          hostLabel={activeTab?.label ?? null}
+          readActiveSshTarget={() => {
+            const state = useAppStore.getState()
+            const tab = state.tabs.find(item => item.id === state.activeTabId)
+            const backendSessionId = tab ? sessionIdForTab(tab.id) : null
+            return tab?.hostId && backendSessionId
+              ? { hostId: tab.hostId, sessionId: backendSessionId }
+              : null
+          }}
           onClose={() => setRightPanel('none')}
         />
       ) : rightPanel === 'snippets' ? (
@@ -177,20 +190,4 @@ function CloseGlyph() {
       <path d="M18 6 6 18M6 6l12 12" />
     </svg>
   )
-}
-
-/**
- * Re-render when the terminal's selection changes.
- *
- * A small hook written out rather than `useSyncExternalStore`: the value has no
- * snapshot identity to compare — `currentTerminalSelection()` returns a fresh object
- * each call — so that hook would loop. A boolean tick is enough, because the component
- * reads the value itself on the render the tick causes.
- */
-function useTerminalSelectionSubscription(enabled: boolean): void {
-  const [, forceRender] = useReducer((value: number) => value + 1, 0)
-  useEffect(() => {
-    if (!enabled) return
-    return subscribeTerminalSelection(() => forceRender())
-  }, [enabled])
 }

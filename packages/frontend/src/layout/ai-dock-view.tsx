@@ -15,11 +15,7 @@ import {
   type AiAction,
   type AiRun,
 } from '@/features/ai/ai-run-state'
-import {
-  profileProblem,
-  type ModelProfilePublic,
-} from '@/features/ai/model-profile'
-import type { AiRunner } from '@/features/ai/ai-runner'
+import { profileProblem } from '@/features/ai/model-profile'
 import { useAiDockReview } from '@/features/ai/use-ai-dock-review'
 import { AiDockResult } from './ai-dock-result'
 import { AiDockConfig } from './ai-dock-config'
@@ -27,23 +23,8 @@ import { AiDockContextEditor } from './ai-dock-context-editor'
 import { AiSaveSnippetDialog } from './ai-save-snippet-dialog'
 import { AiDockHeader, AiDockNotice } from './ai-dock-chrome'
 import { AiDockFeatureOff } from './ai-dock-feature-off'
-
-interface AiDockProps {
-  runner: AiRunner
-  profiles: ModelProfilePublic[]
-  /** The text the user has selected, or null. Never read implicitly. */
-  selectedText: string | null
-  /** The session the selection came from, for the binding check. */
-  sessionId: string | null
-  /** The backend session behind the selection; see `buildContext`. */
-  backendSessionId?: string | null
-  hostId: string | null
-  onClose: () => void
-  /** Called when the user asks to save a draft as a snippet. */
-  onSaveSnippet?: (text: string) => void
-  /** `false` when this build was compiled without the AI transport. */
-  available?: boolean | null
-}
+import { AiDockResourceEntry } from './ai-dock-resource-entry'
+import type { AiDockProps } from './ai-dock-props'
 
 export function AiDock({
   runner,
@@ -52,6 +33,9 @@ export function AiDock({
   sessionId,
   backendSessionId = null,
   hostId,
+  sshSessionId = null,
+  hostLabel = null,
+  readActiveSshTarget,
   onClose,
   onSaveSnippet,
   available = null,
@@ -133,6 +117,13 @@ export function AiDock({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-3">
+          <AiDockResourceEntry
+            hostId={hostId}
+            sshSessionId={sshSessionId}
+            hostLabel={hostLabel}
+            readActive={readActiveSshTarget}
+          />
+
           {!candidate && (
             <p
               className="text-sm text-muted-foreground"
