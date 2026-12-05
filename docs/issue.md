@@ -16,6 +16,7 @@
 | ✅ 已修复 P1 | 升级 workflow 同 step `$GITHUB_ENV` 作用域 | `upgrade-e2e.yml` 在同一 step 增加 `export B_MANIFEST B_MANIFEST_SHA`；`workflow-env-contract.test.mjs` 用真实 `/bin/sh`→Node 断言两个值可读。 |
 | ✅ 已修复 P1 | GUI 资格候选身份与 PARTIAL/BLOCKED 闭环 | 12 case 必须同 run/commit/64-hex fingerprint/platform/arch/binary/manifest；W4 matrix 交叉校验；状态优先级 FAIL>NOT_RUN>BLOCKED_EXTERNAL>PARTIAL>PASS，只有纯 PASS 退出 0；新增阻塞的 Windows/Linux 候选聚合 job。 |
 | 🟡 本机诊断 FAIL | 旧 GUI artifacts 来自 12 个独立单 spec 调用 | 新资格脚本如实判为 `FAIL`（runId 不一致），旧的 `10 PASS / 2 PARTIAL` PASS 结论不得沿用；必须整轮 `run-gui-e2e.mjs` 重采。 |
+| ✅ 已修复 | CI 首轮 Linux clippy、升级契约与依赖审计失败 | Linux target 的未使用 import/needless return/needless question mark 已修正；升级证据只在 `candidateSource: true` 时要求 B build manifest，历史/发布产物允许无 `bBuild`；`cross-spawn` override 升到 `7.1.1`，`pnpm audit --prod` 无已知漏洞。 |
 | ✅ 已修复 P2 | W4 截图缺少完整 invocation 元数据 | `w4-visual` 逐图写 `caseId/platform/sourceCommit/sourceFingerprint/runId/invocationId/capturedAt/viewport/devicePixelRatio/semanticAssertions/verdict`；本轮 26 张全部 `identityComplete: true`、`verdict: PASS`。 |
 | ✅ 已修复 P2 | 当前 macOS 冷启动本机报告使用短 fingerprint | 新增 `run-cold-start-local-sample.mjs`，样本自带 `sampleIndex`、完整 40-hex sourceSha、64-hex fingerprint、binary hash、timeout 与环境；汇总器强制完整值并校验 expected identity。本轮 20/20 `RELIABILITY_PASS`。 |
 | 🟡 仍 STALE | 六份正式 qualification evidence | integrity 6/6 PASS；qualification 仍因 manifest 与 6 份文件绑定旧 fingerprint `044155f1…` 而报告 7 个 STALE。需要 clean candidate 上的 GitHub Actions 证据 job，不能用本机采证替代。 |

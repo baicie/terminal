@@ -55,6 +55,7 @@ function contractReport(overrides = {}) {
   const artifactBinarySha256 = 'b'.repeat(64)
   return report({
     contractVersion: CONTRACT_VERSION,
+    candidateSource: true,
     sourceSha,
     runId: 'local-contract-test',
     bBuild: {

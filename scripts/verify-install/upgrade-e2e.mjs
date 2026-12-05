@@ -414,10 +414,20 @@ export function readBuildIdentity(flags, reportJson) {
   const sidecar = typeof flags['b-build-manifest'] === 'string'
     ? path.resolve(flags['b-build-manifest'])
     : null
+  /*
+   * A published B (dev.1 -> dev.2, Linux DEB/AppImage) has no source build
+   * manifest by construction. Only a current-source candidate declares
+   * `candidateSource: true`, and only that report must bind its payload
+   * executable to the build wrapper's manifest.
+   */
+  const candidateSource =
+    flags['require-b-build-identity'] === true
+    || process.env.REQUIRE_B_BUILD_IDENTITY === '1'
+  reportJson.candidateSource = candidateSource
   if (sidecar === null) {
-    if (reportJson.contractVersion === 2) {
+    if (reportJson.contractVersion === 2 && candidateSource) {
       throw new Error(
-        'a contract report needs --b-build-manifest from build-tauri.mjs',
+        'a current-source candidate report needs --b-build-manifest from build-tauri.mjs',
       )
     }
     return null
@@ -437,6 +447,7 @@ export function readBuildIdentity(flags, reportJson) {
     requestedFeatures: manifest.requested?.features ?? [],
     requestedFrontendEnv: manifest.requested?.frontendEnv ?? {},
     artifactBinarySha256: manifest.artifacts?.binarySha256 ?? null,
+    candidateSource,
   }
 }
 

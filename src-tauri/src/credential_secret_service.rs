@@ -262,7 +262,7 @@ pub async fn platform_statuses() -> Vec<SecretServiceStatus> {
     let result = async {
         let service = SecretService::connect(EncryptionType::Dh).await?;
         let collection = service.get_default_collection().await?;
-        Ok::<bool, secret_service::Error>(collection.is_locked().await?)
+        collection.is_locked().await
     }
     .await;
 

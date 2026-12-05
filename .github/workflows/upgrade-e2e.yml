@@ -90,6 +90,8 @@ jobs:
     name: macOS current-version upgrade and recovery
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      REQUIRE_B_BUILD_IDENTITY: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

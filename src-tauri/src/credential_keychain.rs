@@ -29,7 +29,7 @@ pub struct CredentialProviderStatus {
 pub async fn credential_provider_status() -> Vec<CredentialProviderStatus> {
     #[cfg(target_os = "linux")]
     {
-        return crate::credential_secret_service::platform_statuses()
+        crate::credential_secret_service::platform_statuses()
             .await
             .into_iter()
             .map(|status| CredentialProviderStatus {
@@ -37,7 +37,7 @@ pub async fn credential_provider_status() -> Vec<CredentialProviderStatus> {
                 state: status.state,
                 detail: status.detail,
             })
-            .collect();
+            .collect()
     }
     #[cfg(not(target_os = "linux"))]
     {

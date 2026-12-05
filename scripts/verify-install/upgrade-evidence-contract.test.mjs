@@ -52,6 +52,7 @@ function reportFor(scenario, overrides = {}) {
   return {
     provider: 'upgrade-e2e',
     contractVersion: CONTRACT_VERSION,
+    candidateSource: scenario === 'normal' || scenario === 'downgrade',
     sourceSha: 'c'.repeat(40),
     runId: 'run-1',
     scenario,
