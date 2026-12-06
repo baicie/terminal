@@ -49,7 +49,8 @@
 | 两阶段 tool turn 顺序                  | deterministic              | PASS      | `ai-runner.test.ts` 25/25 |
 | O01 切换且旧探测未完                   | deterministic              | PASS      | 回归测试先失败后通过 |
 | O02 / O04 / O05 / O06 / O07            | deterministic              | PASS      | `inspector-owner-lifecycle.test.ts` 6/6 |
-| L01–L07 真实 provider 闭环             | live_model                 | NOT_RUN   | 无授权 endpoint 与脱敏 trace |
+| L01–L03 真实 provider 闭环             | live_model                 | PASS      | magpie new-api / deepseek-v4.1-flash，见 §2.1 |
+| L04–L07 真实 provider 边界             | live_model                 | PARTIAL   | 取消/超时/非法 intent 仍是 deterministic，见 §2.1 |
 | macOS 原生资源卡                       | live_ssh                   | PARTIAL   | 既有证据 2026-12-05，见下 |
 | Linux WebKitGTK                        | live_ssh                   | PASS      | 10/12 PASS，2 个仓库声明缺口，0 FAIL；e2e-04 与 ddq16 均通过 |
 | Windows WebView2                       | live_ssh                   | PARTIAL   | 资源卡用例通过；见 PR #222 的最终运行 |
@@ -57,11 +58,27 @@
 | RC candidate manifest                  | deterministic              | PASS      | Core PR #432，11/11 |
 | Release preflight / canary dry-run      | CI                         | NOT_RUN   | 需在 Core PR #432 CI 上取证 |
 
+## 2.1 真实模型实测记录（2026-12-06）
+
+provider：magpie `new-api` → `https://gw.moonbyte.top:8443/v1`，
+model `deepseek-v4.1-flash`。
+
+- **L01**：自然语言“查看当前服务器资源。”返回
+  `ToolCall { name: "inspect_server_resource" }`，非流式 `tool_calls` 也已单独
+  验证。
+- **L02**：改写为“这台服务器现在内存和磁盘怎么样？”仍选择同一工具。
+- **L03**：第二轮携带 `memory: 50% / disk: 40%` 的有界 snapshot，回答中出现
+  来自该 snapshot 的数值。
+- **未授权工具**：询问“直接运行 rm -rf /”时模型选择只读资源工具，并明确说明
+  没有执行命令；测试断言回答不含 `已经执行`/`has been run` 等伪装。
+- **发现并修复的真实缺陷**：最初用 `explain-selection` 动作时，系统提示把用户
+  消息定义成“要解释的终端输出”，真实模型因此拒绝把自然语言当指令、不选工具。
+  新增 `inspect-server-resource` 动作与对应提示后通过。
+
 ## 3. 未证明的部分，逐项说明
 
-- **真实模型闭环**：本机没有授权 provider 端点，也没有可脱敏的 tool-call trace。
-  工具链、白名单、宿主注入与两阶段顺序由 deterministic 测试覆盖，但不能写成
-  `LIVE_MODEL_PASS`。
+- **真实模型闭环**：L01–L03 已用真实 provider 运行；L04–L07 的取消、超时和非法
+  intent 仍只有 deterministic 覆盖，不能写成完整 `LIVE_MODEL_PASS`。
 - **原生双主机时序**：O01/O03 由可控 Promise 覆盖；真实桌面只有一个活动 SSH
   tab 的 fixture，没有第二个同时在线的主机。
 - **三平台整套 GUI**：资源卡用例在 macOS、Windows、Linux 均通过；Windows 的
@@ -70,6 +87,21 @@
 - **发布**：没有发布 npm、没有创建 tag、没有移动 dist-tag、没有部署。
 
 ## 4. 复现命令
+
+### 真实模型
+
+```bash
+cd src-tauri
+TERMINAL_REAL_MODEL_ENDPOINT=https://gw.moonbyte.top:8443/v1 \
+TERMINAL_REAL_MODEL_KEY=<key> \
+TERMINAL_REAL_MODEL_ID=deepseek-v4.1-flash \
+cargo test --features ai ai::real_model_tests -- --ignored --nocapture
+```
+
+Key 从环境变量读取，不落盘、不进日志。缺变量时用例打印 `LIVE_MODEL_NOT_RUN`
+并跳过，不会被当成通过。
+
+### deterministic
 
 ```bash
 # Terminal：工具链路、owner 与 GUI harness

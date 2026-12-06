@@ -43,6 +43,8 @@ mod transport;
 #[cfg(all(test, feature = "ai"))]
 mod ipc_tests;
 #[cfg(all(test, feature = "ai"))]
+mod real_model_tests;
+#[cfg(all(test, feature = "ai"))]
 mod tests;
 
 use std::collections::HashMap;

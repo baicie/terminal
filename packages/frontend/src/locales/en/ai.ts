@@ -9,6 +9,7 @@ export default {
   'ai.action.explain-error': 'Explain error',
   'ai.action.summarize-output': 'Summarize output',
   'ai.action.draft-command': 'Draft command',
+  'ai.action.inspect-server-resource': 'Inspect server resources',
   'ai.selectSomething': 'Select text in the terminal to use the assistant.',
   'ai.contextPreview': 'This text will be sent ({{bytes}} bytes):',
   'ai.originalSelection': 'Original selection',

@@ -25,6 +25,7 @@ const ACTION_CONTEXT: Record<AiAction, ContextKind> = {
   'explain-error': 'error',
   'summarize-output': 'output',
   'draft-command': 'selection',
+  'inspect-server-resource': 'selection',
 }
 
 export interface AiDockReviewInput {

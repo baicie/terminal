@@ -24,6 +24,15 @@ pub enum AiAction {
     ExplainError,
     SummarizeOutput,
     DraftCommand,
+    /// A request about the live server, not a request to explain selected text.
+    ///
+    /// This distinction is not cosmetic. With `ExplainSelection` the system prompt
+    /// tells the model that the user message is terminal output **to be explained**,
+    /// and the model correctly refuses to treat "查看当前服务器资源" as an
+    /// instruction — measured against a real provider, which answered with an
+    /// explanation of the sentence instead of choosing the registered tool. The
+    /// instruction here says the text is the user's request.
+    InspectServerResource,
 }
 
 impl AiAction {
@@ -45,6 +54,12 @@ impl AiAction {
             AiAction::DraftCommand => {
                 "Propose a shell command that would accomplish what the user is asking for. \
                  Explain any risk. The user will review and copy it themselves; nothing is executed."
+            }
+            AiAction::InspectServerResource => {
+                "The user wants to inspect the server they currently have open. Call the \
+                 inspect_server_resource tool. It takes no arguments; the application supplies \
+                 the host and session. When its result arrives, answer from that result and \
+                 never invent a number it does not contain."
             }
         }
     }
