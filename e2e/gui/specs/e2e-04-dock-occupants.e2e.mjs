@@ -717,8 +717,24 @@ describe('Context Dock occupants — real WebView', () => {
         return null
       }
       const uptimeMinutes = uptimeMinutesFor(kernel)
+      /*
+       * The product prints the remote OS caption it probed, not necessarily the same
+       * string `uname` returned. OpenSSH on Windows usually starts under MSYS, so the
+       * independent read says `MSYS_NT-10.0` while the panel correctly shows
+       * `Microsoft Windows Server 2025`. Compare the platform family; the numeric
+       * uptime comparison below stays exact.
+       */
+      const platformFamily = name => {
+        if (!name) return null
+        if (/darwin/i.test(name)) return 'darwin'
+        if (/linux/i.test(name)) return 'linux'
+        if (/windows|msys|mingw|cygwin|nt-/i.test(name)) return 'windows'
+        return null
+      }
+      const family = platformFamily(kernel)
       const independent = {
         kernel: kernel ?? 'unknown',
+        platformFamily: family,
         uptimeMinutes,
       }
       // The panel renders uptime as `1d 0h`, `15h 48m`, or `0m` depending on age.
@@ -736,7 +752,13 @@ describe('Context Dock occupants — real WebView', () => {
       measurements.inspectorIndependent = {
         ...independent,
         panelMinutes,
-        kernelMatches: kernel !== null && inspector.text.includes(kernel),
+        kernelMatches:
+          family !== null &&
+          (family === 'windows'
+            ? /windows|msys|mingw|cygwin/i.test(inspector.text)
+            : family === 'darwin'
+              ? /darwin|mac ?os/i.test(inspector.text)
+              : /linux/i.test(inspector.text)),
         // The panel prints uptime at the coarsest unit it has (`1d 0h`), so a
         // day-granularity reading is only exact to an hour.
         toleranceMinutes: uptimeMatch && uptimeMatch[1] !== undefined ? 60 : 2,
