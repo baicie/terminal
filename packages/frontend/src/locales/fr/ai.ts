@@ -10,6 +10,7 @@ export default {
   'ai.action.explain-error': 'Expliquer l’erreur',
   'ai.action.summarize-output': 'Résumer la sortie',
   'ai.action.draft-command': 'Rédiger une commande',
+  'ai.action.inspect-server-resource': 'Inspecter les ressources du serveur',
   'ai.selectSomething':
     'Sélectionnez du texte dans le terminal pour utiliser l’assistant.',
   'ai.contextPreview': 'Ce texte sera envoyé ({{bytes}} octets) :',
