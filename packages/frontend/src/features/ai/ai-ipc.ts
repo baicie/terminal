@@ -43,6 +43,7 @@ export interface AiProfilePublic {
 /** One event from the backend transport. */
 export type AiBackendEvent =
   | { type: 'chunk'; text: string }
+  | { type: 'toolCall'; id: string; name: string }
   | { type: 'done' }
   | { type: 'failed'; failure: AiFailure }
 
@@ -137,6 +138,7 @@ export interface GenerateInput {
   profileId: string
   action: AiAction
   context: ApprovedContextForIpc
+  toolResult?: string
 }
 
 /**
@@ -159,6 +161,7 @@ export async function generate(
         profileId: input.profileId,
         action: input.action,
         context: input.context,
+        toolResult: input.toolResult,
       },
       onEvent: channel,
     })

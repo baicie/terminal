@@ -9,6 +9,7 @@ export default {
   'ai.action.explain-error': '解释错误',
   'ai.action.summarize-output': '总结输出',
   'ai.action.draft-command': '起草命令',
+  'ai.action.inspect-server-resource': '查看服务器资源',
   'ai.selectSomething': '在终端中选中文本后即可使用。',
   'ai.contextPreview': '将发送以下文本（{{bytes}} 字节）：',
   'ai.originalSelection': '原文选择',

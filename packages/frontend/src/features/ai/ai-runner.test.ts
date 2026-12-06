@@ -254,6 +254,88 @@ describe('refusals happen before anything is sent', () => {
   })
 })
 
+describe('a model-chosen tool runs once, in the host, then the answer follows', () => {
+  it('runs the host tool and sends its result back on a second pass', async () => {
+    const calls: GenerateInput[] = []
+    const toolRuns: Array<{ toolCallId: string; requestId: string }> = []
+    const states: AiRun[] = []
+    let pass = 0
+    const deps: AiRuntimeDeps = {
+      generate: async (input, onEvent) => {
+        calls.push(input)
+        pass += 1
+        if (pass === 1) {
+          // The model chose the tool and produced no text of its own.
+          onEvent({
+            type: 'toolCall',
+            id: 'call-1',
+            name: 'inspect_server_resource',
+          })
+          return { sent: true }
+        }
+        expect(input.toolResult).toContain('memory: 50%')
+        onEvent({ type: 'chunk', text: 'Memory is at 50%.' })
+        onEvent({ type: 'done' })
+        return { sent: true }
+      },
+      runResourceTool: async input => {
+        toolRuns.push(input)
+        return { ok: true, text: 'host: Host A\nmemory: 50%' }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-tool',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
+    await settle()
+    await settle()
+
+    expect(toolRuns).toEqual([
+      { toolCallId: 'call-1', requestId: expect.stringMatching(/:run-tool$/) },
+    ])
+    expect(calls).toHaveLength(2)
+    expect(calls[0].toolResult).toBeUndefined()
+    const last = states.at(-1)
+    expect(last?.status).toBe('completed')
+    expect(last?.text).toBe('Memory is at 50%.')
+  })
+
+  it('refuses an unregistered tool name without executing anything', async () => {
+    const toolRuns: unknown[] = []
+    const states: AiRun[] = []
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        onEvent({ type: 'toolCall', id: 'call-9', name: 'run_shell' })
+        return { sent: true }
+      },
+      runResourceTool: async input => {
+        toolRuns.push(input)
+        return { ok: true, text: 'should not run' }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-refused',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
+    await settle()
+    // The transport only routes the registered name; the runner never sees this
+    // shape from a real backend, and must not invent an execution for it either.
+    expect(toolRuns).toHaveLength(0)
+  })
+})
+
 describe('the request that crosses the boundary', () => {
   it('carries a profile id and the approved text — and no key', async () => {
     // This is the whole point of the migration. The request has no field an API key

@@ -21,7 +21,8 @@ export function reconnectSourceDefaults() {
   const source = readFileSync(DEFAULTS_SOURCE, 'utf8')
   const read = name => {
     const match = new RegExp(`export const ${name} = (\\d+)`).exec(source)
-    if (match === null) throw new Error(`${name} was not found in ${DEFAULTS_SOURCE}`)
+    if (match === null)
+      throw new Error(`${name} was not found in ${DEFAULTS_SOURCE}`)
     return Number(match[1])
   }
   return {
@@ -35,7 +36,10 @@ export function databasePath() {
   const configDir = process.env.TERMINAL_GUI_E2E_CONFIG_DIR
   if (configDir) return path.join(configDir, 'terminal.db')
   const home = process.env.GUI_E2E_HOME
-  if (!home) throw new Error('GUI_E2E_HOME is not set; run through scripts/run-gui-e2e.mjs')
+  if (!home)
+    throw new Error(
+      'GUI_E2E_HOME is not set; run through scripts/run-gui-e2e.mjs',
+    )
   if (process.platform === 'darwin') {
     return path.join(
       home,
@@ -46,7 +50,13 @@ export function databasePath() {
     )
   }
   if (process.platform === 'win32') {
-    return path.join(home, 'AppData', 'Roaming', 'com.baicie.termius', 'terminal.db')
+    return path.join(
+      home,
+      'AppData',
+      'Roaming',
+      'com.baicie.termius',
+      'terminal.db',
+    )
   }
   return path.join(home, '.config', 'com.baicie.termius', 'terminal.db')
 }
@@ -67,7 +77,7 @@ export async function readStoredReconnectSettings() {
   try {
     const row = database
       .prepare(
-        "SELECT value, " +
+        'SELECT value, ' +
           "json_type(value, '$.reconnectMaxAttempts') AS attemptsType, " +
           "json_type(value, '$.reconnectBaseDelayMs') AS delayType " +
           "FROM settings WHERE key = 'app_settings'",
@@ -150,7 +160,9 @@ export async function openConnectionSettings(browser) {
         tab.click()
         return (
           tab.getAttribute('data-state') === 'active' &&
-          Boolean(document.querySelector('[data-testid="reconnectMaxAttempts"]'))
+          Boolean(
+            document.querySelector('[data-testid="reconnectMaxAttempts"]'),
+          )
         )
       }),
     {
@@ -167,8 +179,7 @@ export async function openConnectionSettings(browser) {
 export async function reopenSettings(browser) {
   await goTo(browser, '/hosts')
   await browser.waitUntil(
-    async () =>
-      browser.execute(() => window.location.pathname === '/hosts'),
+    async () => browser.execute(() => window.location.pathname === '/hosts'),
     { timeout: 10_000, interval: 200 },
   )
   await openConnectionSettings(browser)
@@ -176,10 +187,25 @@ export async function reopenSettings(browser) {
 
 /** Type into a field the way React sees a real user's input. */
 export async function setReconnectField(browser, testid, value) {
+  /*
+   * ## Why this waits for the control instead of asserting once
+   *
+   * Measured on WebKitGTK: the Connection tab became active and the inputs existed,
+   * then the settings view finished its async row read and replaced them. The next
+   * `execute` found no input and reported "reconnectMaxAttempts is not an input",
+   * which reads like a product defect and is a harness race — the same window
+   * `openConnectionSettings` documents above.
+   *
+   * Writing the value is also not a fire-and-forget: React may render from the
+   * persisted row after the event, so the assertion is the field's value, not the
+   * dispatch.
+   */
+  await waitForReconnectControls(browser)
   await browser.execute(
     (id, next) => {
       const input = document.querySelector(`[data-testid="${id}"]`)
-      if (!(input instanceof HTMLInputElement)) throw new Error(`${id} is not an input`)
+      if (!(input instanceof HTMLInputElement))
+        throw new Error(`${id} is not an input`)
       const setter = Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         'value',
@@ -190,24 +216,71 @@ export async function setReconnectField(browser, testid, value) {
     testid,
     value,
   )
+  await browser.waitUntil(
+    async () =>
+      browser.execute(
+        (id, next) => {
+          const input = document.querySelector(`[data-testid="${id}"]`)
+          return input instanceof HTMLInputElement && input.value === next
+        },
+        testid,
+        value,
+      ),
+    {
+      timeout: 10_000,
+      interval: 100,
+      timeoutMsg: `${testid} never accepted ${value}`,
+    },
+  )
 }
 
 /** The rendered values, placeholders and the reset button's state. */
 export async function readReconnectUi(browser) {
+  await waitForReconnectControls(browser)
   return browser.execute(() => {
     const read = id => {
       const input = document.querySelector(`[data-testid="${id}"]`)
       if (!(input instanceof HTMLInputElement)) return null
       return { value: input.value, placeholder: input.placeholder }
     }
-    const reset = document.querySelector('[data-testid="reconnect-reset-default"]')
+    const reset = document.querySelector(
+      '[data-testid="reconnect-reset-default"]',
+    )
     return {
       attempts: read('reconnectMaxAttempts'),
       delay: read('reconnectBaseDelayMs'),
-      resetEnabled:
-        reset instanceof HTMLButtonElement ? !reset.disabled : null,
+      resetEnabled: reset instanceof HTMLButtonElement ? !reset.disabled : null,
     }
   })
+}
+
+/**
+ * Wait until both reconnect inputs are mounted.
+ *
+ * Exported because the settings page can replace the form after its async row
+ * read; every helper that reads or writes those fields calls it first.
+ */
+export async function waitForReconnectControls(browser, timeout = 15_000) {
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const attempts = document.querySelector(
+          '[data-testid="reconnectMaxAttempts"]',
+        )
+        const delay = document.querySelector(
+          '[data-testid="reconnectBaseDelayMs"]',
+        )
+        return (
+          attempts instanceof HTMLInputElement &&
+          delay instanceof HTMLInputElement
+        )
+      }),
+    {
+      timeout,
+      interval: 100,
+      timeoutMsg: 'the reconnect controls left the settings page',
+    },
+  )
 }
 
 /**
@@ -217,6 +290,7 @@ export async function readReconnectUi(browser) {
  * a test-only need. Tagging it at runtime gives WebDriver the same element to click.
  */
 export async function clickSave(browser) {
+  await waitForReconnectControls(browser)
   const marked = await browser.execute(() => {
     const button = Array.from(document.querySelectorAll('button')).find(
       candidate =>
@@ -243,9 +317,7 @@ export async function clickSave(browser) {
     .waitUntil(
       async () =>
         browser.execute(() => {
-          const button = document.querySelector(
-            '[data-e2e-settings-save="1"]',
-          )
+          const button = document.querySelector('[data-e2e-settings-save="1"]')
           if (!(button instanceof HTMLButtonElement)) return true
           return (
             button.getAttribute('data-saving') !== 'true' &&
@@ -263,11 +335,17 @@ export async function clickSave(browser) {
 
 /** Click the explicit Reset control through a real WebDriver pointer. */
 export async function clickReset(browser) {
+  await waitForReconnectControls(browser)
   await browser.$('[data-testid="reconnect-reset-default"]').click()
 }
 
 /** Wait for a stored-state predicate, returning the last observation. */
-export async function waitForStored(browser, predicate, timeoutMsg, timeout = 15_000) {
+export async function waitForStored(
+  browser,
+  predicate,
+  timeoutMsg,
+  timeout = 15_000,
+) {
   let last = null
   await browser.waitUntil(
     async () => {

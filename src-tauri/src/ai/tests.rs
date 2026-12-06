@@ -326,6 +326,8 @@ fn request(endpoint: String, overrides: impl FnOnce(&mut RunRequest)) -> RunRequ
         api_key: Some(zeroize::Zeroizing::new("sk-test-key".to_string())),
         action: AiAction::ExplainSelection,
         text: "kubectl get pods".to_string(),
+        tools: false,
+        tool_result: None,
     };
     overrides(&mut request);
     request
@@ -393,6 +395,40 @@ fn a_streamed_answer_arrives_chunk_by_chunk_and_completes() {
         .contains("kubectl get pods"));
     // The key never appears in the body.
     assert!(!captured.body.contains("sk-test-key"));
+}
+
+/// The registered tool is the only one routed, and its streamed name may be split.
+#[test]
+fn the_resource_tool_call_is_recognised_and_nothing_else_is() {
+    let full: serde_json::Value = serde_json::from_str(
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_1","function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        super::transport::tool_call(&full),
+        Some(("call_1".into(), "inspect_server_resource".into()))
+    );
+
+    let foreign: serde_json::Value = serde_json::from_str(
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_2","function":{"name":"run_shell"}}]}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        super::transport::tool_call(&foreign),
+        None,
+        "an unregistered name must not be routed"
+    );
+
+    // Streamed deltas split the name across frames; concatenating in arrival order is
+    // what the wire format asks for.
+    let deltas = vec![
+        serde_json::json!({"index": 0, "id": "call_3", "function": {"name": "inspect_"}}),
+        serde_json::json!({"index": 0, "function": {"name": "server_resource"}}),
+    ];
+    assert_eq!(
+        super::transport::streamed_tool_call(&deltas),
+        Some(("call_3".into(), "inspect_server_resource".into()))
+    );
 }
 
 /// A stream that sends content and then the connection closes without `[DONE]`.

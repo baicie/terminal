@@ -32,6 +32,7 @@ export const AI_ACTIONS = [
   'explain-error',
   'summarize-output',
   'draft-command',
+  'inspect-server-resource',
 ] as const
 
 export type AiAction = (typeof AI_ACTIONS)[number]

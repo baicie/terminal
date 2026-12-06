@@ -25,8 +25,8 @@
 import {
   canStartRun,
   idleRun,
+  isRunning,
   reduceRun,
-  type AiAction,
   type AiFailure,
   type AiRun,
 } from './ai-run-state'
@@ -43,35 +43,11 @@ import {
   type ModelProfilePublic,
 } from './model-profile'
 import { RunIdIssuer } from './run-id-issuer'
-import {
-  contextForIpc,
-  type AiBackendEvent,
-  type AiGenerateOutcome,
-} from './ai-ipc'
+import { contextForIpc, type AiBackendEvent } from './ai-ipc'
+import { generateWithToolTurn } from './ai-runner-tool'
+import type { AiAction, AiRuntimeDeps } from './ai-runtime-deps'
 
-/** What the orchestration needs from the app, injected so it is testable. */
-export interface AiRuntimeDeps {
-  /** Send one request to the backend and stream its events. */
-  generate(
-    input: {
-      requestId: string
-      profileId: string
-      action: AiAction
-      context: ReturnType<typeof contextForIpc>
-    },
-    onEvent: (event: AiBackendEvent) => void,
-  ): Promise<AiGenerateOutcome>
-  /** Ask the backend to cancel one run. */
-  cancel(requestId: string): Promise<unknown>
-  /** The session the user can see, for the approval check. */
-  visibleSessionId(): string | null
-  /** The backend session behind the visible tab, when it has one. */
-  visibleBackendSessionId?(): string | null
-  /** Called with each new state so a component can render it. */
-  onState(state: AiRun): void
-  /** Monotonic ids, injected so tests are deterministic. */
-  nextRunId(): string
-}
+export type { AiRuntimeDeps } from './ai-runtime-deps'
 
 export type { StartRefusal } from './ai-runner-refusal'
 export { failureForRefusal } from './ai-runner-refusal'
@@ -206,14 +182,28 @@ export class AiRunner {
     request: Parameters<AiRuntimeDeps['generate']>[0],
   ): Promise<void> {
     try {
-      const outcome = await this.deps.generate(request, event => {
-        // Every event goes through the reducer, which is what applies the late-chunk
-        // rule on the real path rather than only in a test.
-        this.applyBackendEvent(runId, event)
-      })
+      const { outcome } = await generateWithToolTurn(
+        request,
+        this.deps.generate,
+        this.deps.runResourceTool,
+        {
+          apply: event => this.applyBackendEvent(runId, event),
+          start: () => this.transition({ type: 'start', runId }),
+          live: () => this.state.runId === runId && isRunning(this.state),
+          fail: failure => {
+            if (this.state.runId === runId) {
+              this.transition({ type: 'fail', runId, failure })
+            }
+          },
+        },
+      )
       // A refusal never reached a socket. The state machine shows it as a failure of
       // this run, with the backend's sentence, so the dock has one thing to render.
-      if (!outcome.sent && outcome.failure && this.state.runId === runId) {
+      if (
+        !outcome.sent &&
+        outcome.failure !== undefined &&
+        this.state.runId === runId
+      ) {
         const status = this.state.status
         if (
           status === 'running' ||
@@ -252,6 +242,10 @@ export class AiRunner {
     }
     if (event.type === 'done') {
       this.transition({ type: 'complete', runId })
+      return
+    }
+    if (event.type === 'toolCall') {
+      // Routed by `generateWithToolTurn`; never a reducer event.
       return
     }
     const failure: AiFailure = event.failure
