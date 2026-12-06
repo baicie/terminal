@@ -64,6 +64,27 @@ test('omitting both verdict and error is NOT_RUN, never PASS', async () => {
   assert.equal(record.verdict, 'NOT_RUN')
 })
 
+test('a NOT_RUN note cannot be recorded as PASS', async () => {
+  /*
+   * Measured on e2e-12's first run: the case returned early with
+   * `NOT_RUN: only 0 remote tab(s)`, its failure list was empty, and `after()`
+   * computed `PASS`. The report then counted a skipped case as passing because the
+   * only input it had said so. A skip is the spec's own statement; it has to win.
+   */
+  await assert.rejects(
+    () =>
+      writeEvidence('e2e-test-skip-pass', {
+        verdict: 'PASS',
+        notes: ['NOT_RUN: the second sshd was unavailable'],
+      }),
+    /contradicts a NOT_RUN note/,
+  )
+  const derived = await written('e2e-test-skip-derived', {
+    notes: ['NOT_RUN: the second sshd was unavailable'],
+  })
+  assert.equal(derived.verdict, 'NOT_RUN')
+})
+
 test('an explicit verdict is written verbatim', async () => {
   for (const verdict of ['PASS', 'FAIL', 'PARTIAL', 'NOT_RUN']) {
     const record = await written(`e2e-test-${verdict.toLowerCase()}`, { verdict })

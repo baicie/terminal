@@ -29,6 +29,7 @@ export const REQUIRED_QUALIFICATION_CASES = [
   'e2e-09',
   'e2e-10',
   'e2e-11',
+  'e2e-12',
   'w4-visual',
 ]
 

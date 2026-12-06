@@ -2,8 +2,8 @@
 
 日期：2026-12-06
 分支：`codex/rc-gui-gates`（Terminal）、`codex/rc-core-audit`（Core）
-结论：**RC_NO_GO**。真实模型 L01–L07 已实证通过；剩余阻断是原生双主机时序、
-三平台整套 GUI 的既有 flaky，以及候选闭包第 3–9 步未执行。
+结论：**RC_NO_GO**。真实模型 L01–L07 与原生双主机切换已实证通过；剩余阻断是
+Windows/Linux 的整套 GUI flaky、原生同 tab 重连，以及候选闭包第 3–9 步未执行。
 
 本文件只记录实际发生的事。`PASS` 表示指定 source、runner 和断言全部满足；
 `NOT_RUN` 表示缺运行环境或授权；`PARTIAL` 表示范围必须按括号内说明理解。
@@ -54,7 +54,8 @@
 | macOS 原生资源卡                       | live_ssh                   | PARTIAL   | 既有证据 2026-12-05，见下 |
 | Linux WebKitGTK                        | live_ssh                   | PASS      | 10/12 PASS，2 个仓库声明缺口，0 FAIL；e2e-04 与 ddq16 均通过 |
 | Windows WebView2                       | live_ssh                   | PARTIAL   | 资源卡用例通过；见 PR #222 的最终运行 |
-| 双主机与同 tab 重连原生时序            | native_gui                 | NOT_RUN   | 单测覆盖，未做原生双主机 |
+| 双主机切换、关闭隔离（O01/O04/O06）    | native_gui                 | PASS      | `e2e-12` 在 macOS WKWebView：A→B→A、采集时间更新、关闭后 2 tab + canvas 存活 |
+| 同 tab 断线重连（O03）                 | native_gui                 | NOT_RUN   | deterministic 覆盖；原生重连时序待 CI |
 | RC candidate manifest                  | deterministic              | PASS      | Core PR #432，11/11 |
 | Release preflight / canary dry-run      | CI                         | NOT_RUN   | 需在 Core PR #432 CI 上取证 |
 
@@ -88,8 +89,8 @@ model `deepseek-v4.1-flash`。
 - **真实模型闭环**：L01–L07 已用真实 provider 连续跑 3 轮，每轮 5/5。超时分支
   用已取消的 flag 与不可达端点覆盖；没有制造真实 provider 超时（那样每次要等满
   90 秒且结果依赖网络抖动）。
-- **原生双主机时序**：O01/O03 由可控 Promise 覆盖；真实桌面只有一个活动 SSH
-  tab 的 fixture，没有第二个同时在线的主机。
+- **原生双主机时序**：O01/O04/O06 已由 `e2e-12` 在真实 WKWebView 用第二台 sshd
+  验证；O03 的同 tab 断线重连仍是 deterministic，原生重连时序待 CI。
 - **三平台整套 GUI**：资源卡用例在 macOS、Windows、Linux 均通过；Windows 的
   Inspector uptime 与 Linux 的 `ddq16-reconnect-reset` 已在本 PR 修复 harness，
   但结论要等本 PR 的 CI 运行完成后再更新，不能提前写 PASS。

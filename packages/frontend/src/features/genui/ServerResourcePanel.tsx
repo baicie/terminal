@@ -95,7 +95,7 @@ export function ServerResourcePanel({
   readActive,
 }: ServerResourcePanelProps) {
   const { t } = useTranslation()
-  const [openTarget, setOpenTarget] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const currentTarget = hostId && sessionId ? hostId + ':' + sessionId : null
   const labels = useMemo(() => labelsFor(t), [t])
   const target = useMemo<ResourceTarget | null>(() => {
@@ -103,7 +103,19 @@ export function ServerResourcePanel({
     return { hostId, sessionId, hostLabel: hostLabel || hostId }
   }, [hostId, hostLabel, sessionId])
   const canRead = Boolean(hostId && sessionId)
-  const open = canRead && openTarget === currentTarget
+  /*
+   * The card follows the active SSH target.
+   *
+   * It used to remember the target it was opened for (`openTarget === currentTarget`),
+   * so switching tabs closed the card and the user had to open it again on every
+   * host. The owner already refuses a stale probe and re-reads the active session at
+   * execution time, so keeping the card open is safe: the `key` below remounts it for
+   * the new target and the old controller is disposed with the old surface.
+   *
+   * When there is no SSH target the card cannot render at all; `canRead` gates the
+   * button and the card, and the next connection opens on demand.
+   */
+  const cardOpen = open && canRead && target !== null
   return (
     <section
       className="rounded-md border border-dashed p-3"
@@ -121,19 +133,19 @@ export function ServerResourcePanel({
         <button
           type="button"
           className="rounded border px-2 py-1 text-xs disabled:opacity-50"
-          disabled={!canRead || open}
-          onClick={() => setOpenTarget(currentTarget)}
+          disabled={!canRead || cardOpen}
+          onClick={() => setOpen(true)}
         >
           {t('genui.resource.open')}
         </button>
       </div>
-      {open && target !== null ? (
+      {cardOpen && target !== null ? (
         <div className="mt-3">
           <ServerResourceCard
             key={currentTarget}
             target={target}
             labels={labels}
-            onClose={() => setOpenTarget(null)}
+            onClose={() => setOpen(false)}
             readActive={readActive}
           />
         </div>
