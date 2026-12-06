@@ -664,17 +664,62 @@ describe('Context Dock occupants — real WebView', () => {
           ],
           { encoding: 'utf8', timeout: 20_000 },
         ).trim()
-      const kernel = run('uname -s')
-      const bootSeconds = Number(
-        run(
-          "sysctl -n kern.boottime | sed 's/[^0-9]*sec = \\([0-9]*\\).*/\\1/'",
-        ),
-      )
+      const tryRun = command => {
+        try {
+          return run(command)
+        } catch {
+          return null
+        }
+      }
+      /*
+       * The oracle follows the remote OS, not the WebView host.
+       *
+       * The fixture used to run macOS `sysctl` on every runner. On Linux that command
+       * is absent, and on Windows OpenSSH it is not recognised at all — so the
+       * independent read failed before comparing anything, and the product was blamed
+       * for a harness command it never runs. The product probe already dispatches per
+       * platform (`src-tauri/src/inspector.rs`); this is the same rule on the test side.
+       */
+      let kernel = tryRun('uname -s')
+      if (!kernel) {
+        const version = tryRun('cmd /c ver')
+        kernel = version && /windows/i.test(version) ? 'Windows' : version
+      }
+      const uptimeMinutesFor = name => {
+        if (!name) return null
+        try {
+          if (/darwin/i.test(name)) {
+            const boot = Number(
+              run(
+                "sysctl -n kern.boottime | sed 's/[^0-9]*sec = \\([0-9]*\\).*/\\1/'",
+              ),
+            )
+            return Number.isFinite(boot) && boot > 0
+              ? Math.floor((Date.now() / 1000 - boot) / 60)
+              : null
+          }
+          if (/linux/i.test(name)) {
+            const seconds = Number(run('cut -d. -f1 /proc/uptime'))
+            return Number.isFinite(seconds) ? Math.floor(seconds / 60) : null
+          }
+          if (/windows|mingw|msys|cygwin/i.test(name)) {
+            const minutes = Number(
+              run(
+                'powershell -NoProfile -NonInteractive -Command ' +
+                  '"[int]((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalMinutes"',
+              ),
+            )
+            return Number.isFinite(minutes) ? minutes : null
+          }
+        } catch {
+          return null
+        }
+        return null
+      }
+      const uptimeMinutes = uptimeMinutesFor(kernel)
       const independent = {
-        kernel,
-        uptimeMinutes: Number.isFinite(bootSeconds)
-          ? Math.floor((Date.now() / 1000 - bootSeconds) / 60)
-          : null,
+        kernel: kernel ?? 'unknown',
+        uptimeMinutes,
       }
       // The panel renders uptime as `1d 0h`, `15h 48m`, or `0m` depending on age.
       // Parsing only `h m` read `1d 0h` as zero minutes and produced a false failure.
@@ -691,7 +736,7 @@ describe('Context Dock occupants — real WebView', () => {
       measurements.inspectorIndependent = {
         ...independent,
         panelMinutes,
-        kernelMatches: inspector.text.includes(kernel),
+        kernelMatches: kernel !== null && inspector.text.includes(kernel),
         // The panel prints uptime at the coarsest unit it has (`1d 0h`), so a
         // day-granularity reading is only exact to an hour.
         toleranceMinutes: uptimeMatch && uptimeMatch[1] !== undefined ? 60 : 2,
