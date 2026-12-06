@@ -51,7 +51,8 @@
 | O02 / O04 / O05 / O06 / O07            | deterministic              | PASS      | `inspector-owner-lifecycle.test.ts` 6/6 |
 | L01–L07 真实 provider 闭环             | live_model                 | NOT_RUN   | 无授权 endpoint 与脱敏 trace |
 | macOS 原生资源卡                       | live_ssh                   | PARTIAL   | 既有证据 2026-12-05，见下 |
-| Windows WebView2 / Linux WebKitGTK     | live_ssh                   | PARTIAL   | 资源卡用例通过；套件仍有既有失败 |
+| Linux WebKitGTK                        | live_ssh                   | PASS      | 10/12 PASS，2 个仓库声明缺口，0 FAIL；e2e-04 与 ddq16 均通过 |
+| Windows WebView2                       | live_ssh                   | PARTIAL   | 资源卡用例通过；见 PR #222 的最终运行 |
 | 双主机与同 tab 重连原生时序            | native_gui                 | NOT_RUN   | 单测覆盖，未做原生双主机 |
 | RC candidate manifest                  | deterministic              | PASS      | Core PR #432，11/11 |
 | Release preflight / canary dry-run      | CI                         | NOT_RUN   | 需在 Core PR #432 CI 上取证 |
