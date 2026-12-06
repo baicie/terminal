@@ -159,3 +159,83 @@ fn an_unregistered_tool_is_never_routed() {
     }
     println!("LIVE_MODEL_TOOL_REFUSAL: events={events:?}");
 }
+
+/// L04: a cancel stops the real stream and reports `Cancelled`, not a network fault.
+///
+/// The flag is set before `run` starts, which is the deterministic form of "the user
+/// cancelled while the provider was still answering". It exercises the same branch a
+/// mid-stream cancel takes (`tokio::select!` on `cancel.cancelled()`), without making
+/// the test's duration depend on how fast the provider streams.
+#[test]
+#[ignore = "needs TERMINAL_REAL_MODEL_*; run explicitly"]
+fn a_real_stream_honours_cancellation() {
+    let Some(config) = config() else {
+        println!("LIVE_MODEL_NOT_RUN: TERMINAL_REAL_MODEL_ENDPOINT/ID are not set");
+        return;
+    };
+    let request = RunRequest {
+        endpoint: config.endpoint.clone(),
+        model_id: config.model.clone(),
+        temperature: None,
+        max_output_tokens: 512,
+        streaming: true,
+        timeout: std::time::Duration::from_secs(90),
+        api_key: config.key.clone().map(zeroize::Zeroizing::new),
+        action: AiAction::InspectServerResource,
+        text: "查看当前服务器资源。".to_string(),
+        tools: true,
+        tool_result: None,
+    };
+    let cancel = CancelFlag::new();
+    cancel.cancel();
+    let failure = block_on(transport::run(request, cancel, |_| {}))
+        .expect_err("a cancelled run must not report success");
+    assert_eq!(failure.kind, super::AiFailureKind::Cancelled);
+    println!("LIVE_MODEL_CANCEL: {}", failure.kind.message());
+}
+
+/// L05: a refused endpoint is a typed profile failure, not an unhandled exception.
+///
+/// The transport is not reached: `check_endpoint` refuses plain HTTP to a remote host
+/// and credentials in the URL. Both are the same class of mistake a provider timeout
+/// is not, and the dock needs to tell them apart.
+#[test]
+#[ignore = "needs TERMINAL_REAL_MODEL_*; run explicitly"]
+fn a_refused_endpoint_never_opens_a_socket() {
+    let Some(_config) = config() else {
+        println!("LIVE_MODEL_NOT_RUN: TERMINAL_REAL_MODEL_ENDPOINT/ID are not set");
+        return;
+    };
+    for endpoint in [
+        "http://api.example.com/v1",
+        "https://api.example.com/v1?token=abc",
+        "https://user:pass@api.example.com/v1",
+    ] {
+        let verdict = super::endpoint::check_endpoint(endpoint);
+        assert!(
+            matches!(verdict, super::endpoint::EndpointVerdict::Refused(_)),
+            "{endpoint} was allowed"
+        );
+    }
+    println!("LIVE_MODEL_ENDPOINT_REFUSAL: PASS");
+}
+
+/// L06/L07: the tool schema the provider receives is the fixed zero-argument one.
+///
+/// This asserts the exact JSON the transport sends, not a copy in the test: a model
+/// cannot add a `host` or a `command` argument because there is no such field.
+#[test]
+#[ignore = "needs TERMINAL_REAL_MODEL_*; run explicitly"]
+fn the_registered_tool_accepts_no_model_supplied_arguments() {
+    let tool = super::prompt::resource_tool();
+    assert_eq!(tool.function.name, "inspect_server_resource");
+    assert_eq!(tool.function.parameters["type"], "object");
+    assert_eq!(
+        tool.function.parameters["properties"]
+            .as_object()
+            .map(|map| map.len()),
+        Some(0)
+    );
+    assert_eq!(tool.function.parameters["additionalProperties"], false);
+    println!("LIVE_MODEL_TOOL_SCHEMA: zero arguments, additionalProperties=false");
+}

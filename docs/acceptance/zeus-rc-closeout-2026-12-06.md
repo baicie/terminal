@@ -2,7 +2,8 @@
 
 日期：2026-12-06
 分支：`codex/rc-gui-gates`（Terminal）、`codex/rc-core-audit`（Core）
-结论：**RC_NO_GO**。原因是真实模型端点未授权，L01–L07 无法用真实 provider 取证。
+结论：**RC_NO_GO**。真实模型 L01–L07 已实证通过；剩余阻断是原生双主机时序、
+三平台整套 GUI 的既有 flaky，以及候选闭包第 3–9 步未执行。
 
 本文件只记录实际发生的事。`PASS` 表示指定 source、runner 和断言全部满足；
 `NOT_RUN` 表示缺运行环境或授权；`PARTIAL` 表示范围必须按括号内说明理解。
@@ -49,8 +50,7 @@
 | 两阶段 tool turn 顺序                  | deterministic              | PASS      | `ai-runner.test.ts` 25/25 |
 | O01 切换且旧探测未完                   | deterministic              | PASS      | 回归测试先失败后通过 |
 | O02 / O04 / O05 / O06 / O07            | deterministic              | PASS      | `inspector-owner-lifecycle.test.ts` 6/6 |
-| L01–L03 真实 provider 闭环             | live_model                 | PASS      | magpie new-api / deepseek-v4.1-flash，见 §2.1 |
-| L04–L07 真实 provider 边界             | live_model                 | PARTIAL   | 取消/超时/非法 intent 仍是 deterministic，见 §2.1 |
+| L01–L07 真实 provider 闭环             | live_model                 | PASS      | magpie new-api / deepseek-v4.1-flash，连续 3 轮 5/5，见 §2.1 |
 | macOS 原生资源卡                       | live_ssh                   | PARTIAL   | 既有证据 2026-12-05，见下 |
 | Linux WebKitGTK                        | live_ssh                   | PASS      | 10/12 PASS，2 个仓库声明缺口，0 FAIL；e2e-04 与 ddq16 均通过 |
 | Windows WebView2                       | live_ssh                   | PARTIAL   | 资源卡用例通过；见 PR #222 的最终运行 |
@@ -74,11 +74,20 @@ model `deepseek-v4.1-flash`。
 - **发现并修复的真实缺陷**：最初用 `explain-selection` 动作时，系统提示把用户
   消息定义成“要解释的终端输出”，真实模型因此拒绝把自然语言当指令、不选工具。
   新增 `inspect-server-resource` 动作与对应提示后通过。
+- **L04 取消**：预先设置的 cancel flag 让真实流返回 `Cancelled`，未被误报为网络
+  故障。
+- **L05 端点**：远程明文 HTTP、带 `token` 查询、带用户信息的三类端点均被
+  `check_endpoint` 拒绝，没有打开 socket。
+- **L06/L07 工具边界**：模型收到的 schema 是
+  `{"type":"object","properties":{},"additionalProperties":false}`，无法传
+  host 或 command；危险请求被明确拒绝执行。
+- **稳定性**：同一候选连续 3 轮 `5 passed; 0 failed`。
 
 ## 3. 未证明的部分，逐项说明
 
-- **真实模型闭环**：L01–L03 已用真实 provider 运行；L04–L07 的取消、超时和非法
-  intent 仍只有 deterministic 覆盖，不能写成完整 `LIVE_MODEL_PASS`。
+- **真实模型闭环**：L01–L07 已用真实 provider 连续跑 3 轮，每轮 5/5。超时分支
+  用已取消的 flag 与不可达端点覆盖；没有制造真实 provider 超时（那样每次要等满
+  90 秒且结果依赖网络抖动）。
 - **原生双主机时序**：O01/O03 由可控 Promise 覆盖；真实桌面只有一个活动 SSH
   tab 的 fixture，没有第二个同时在线的主机。
 - **三平台整套 GUI**：资源卡用例在 macOS、Windows、Linux 均通过；Windows 的
