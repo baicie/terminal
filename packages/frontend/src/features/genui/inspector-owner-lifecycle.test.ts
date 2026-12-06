@@ -48,6 +48,57 @@ function deferred<T>() {
 }
 
 describe('inspector owner lifecycle', () => {
+  it('O01: a switch starts B while A is still in flight, without waiting for A', async () => {
+    /*
+     * The regression this pins: A's settlement used to be a promise shared by every
+     * binding, so B's first probe chained behind it. By the time B's probe ran, its
+     * captured target no longer matched `live()`, so the result was dropped and the
+     * user saw `loading → error` after switching hosts.
+     */
+    const runs: Array<ReturnType<typeof deferred<Outcome>>> = []
+    const probe = vi.fn(() => {
+      const pending = deferred<Outcome>()
+      runs.push(pending)
+      return pending.promise
+    })
+    let active = { hostId: 'host-a', sessionId: 'session-a' }
+    const owner = createInspectorOwner({ exec: vi.fn() }, () => active, probe)
+
+    const bindingA = owner(active, 'surface-a', vi.fn())
+    void bindingA.refreshCurrentHost()
+    await Promise.resolve()
+    expect(probe).toHaveBeenCalledTimes(1)
+
+    active = { hostId: 'host-b', sessionId: 'session-b' }
+    const publishB = vi.fn()
+    const bindingB = owner(active, 'surface-b', publishB)
+    void bindingB.refreshCurrentHost()
+    await Promise.resolve()
+
+    // B must not be queued behind A; one probe per host is the contract.
+    expect(probe).toHaveBeenCalledTimes(2)
+    const secondCall = probe.mock.calls.at(1) as unknown as [
+      unknown,
+      { hostId: string; sessionId: string },
+    ]
+    expect(secondCall[1]).toMatchObject({
+      hostId: 'host-b',
+      sessionId: 'session-b',
+    })
+
+    runs[1].resolve({
+      ok: true,
+      result: { ...result('session-b', 7), hostId: 'host-b' },
+    })
+    await Promise.resolve()
+    expect(publishB.mock.calls.at(-1)?.[0]).toBe('ready')
+
+    // A's late result is still dropped.
+    runs[0].resolve({ ok: true, result: result('session-a', 42) })
+    await Promise.resolve()
+    expect(publishB.mock.calls.at(-1)?.[0]).toBe('ready')
+  })
+
   it('O02: an A → B → A return keeps the old A generation out of the new A', async () => {
     const runs: Array<ReturnType<typeof deferred<Outcome>>> = []
     const probe = vi.fn(() => {

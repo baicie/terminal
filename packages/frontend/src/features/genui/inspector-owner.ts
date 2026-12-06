@@ -64,7 +64,6 @@ export function createInspectorOwner(
 ) {
   let generation = 0
   let releaseCurrent: () => void = noop
-  let drained: Promise<void> = Promise.resolve()
   let nextRequest = 0
   const now = options.now ?? (() => Date.now())
   const maxAge = options.actionMaxAgeMs ?? DEFAULT_ACTION_MAX_AGE_MS
@@ -78,6 +77,17 @@ export function createInspectorOwner(
     releaseCurrent()
     const mine = ++generation
     let pending: Promise<void> | undefined
+    /**
+     * This owner's own last settlement, never another owner's.
+     *
+     * It used to be one counter shared by every binding, so a new host waited for
+     * the previous host's probe before it could start — and by the time it ran,
+     * `live()` no longer matched the target it captured, so the first probe of a
+     * switch was always discarded. The user saw `loading → error` and had to press
+     * Refresh again. Serialising *within* one owner is what makes repeated clicks
+     * single-flight; serialising across owners only delays the new host.
+     */
+    let drained: Promise<void> = Promise.resolve()
     let currentRequest: string | null = null
     let last: ProbeResult | null = null
 

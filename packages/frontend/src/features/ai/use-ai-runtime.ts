@@ -30,6 +30,7 @@ import { cancelRun, generate, isAvailable } from '@/features/ai/ai-ipc'
 import type { ModelProfilePublic } from '@/features/ai/model-profile'
 import { listModelProfiles } from '@/service/database/ai-profiles'
 import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
+import { inspectActiveServerForTool } from '@/features/genui/resource-tool'
 
 export interface AiRuntime {
   runner: AiRunner
@@ -64,6 +65,15 @@ function getRunner(): AiRunner {
       const activeTabId = useAppStore.getState().activeTabId
       return activeTabId ? sessionIdForTab(activeTabId) : null
     },
+    /*
+     * The model chose the tool; the host decides what it reads.
+     *
+     * The tool reads the **active** SSH tab at execution time, not the tab that was
+     * active when the request started, and refuses when there is no session. A
+     * switch while the model was thinking therefore cannot make the answer describe
+     * the wrong machine.
+     */
+    runResourceTool: input => inspectActiveServerForTool(input),
     onState: () => undefined,
     nextRunId: () => `ai-run-${++runCounter}`,
   })

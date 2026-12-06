@@ -28,7 +28,9 @@ use std::time::Duration;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
-use super::prompt::{build_messages, ChatCompletionBody};
+use super::prompt::{
+    build_messages_with_tool_result, resource_tool, ChatCompletionBody, RESOURCE_TOOL_NAME,
+};
 use super::{AiAction, AiFailure, AiFailureKind};
 
 /// How many bytes one completion may stream before it is cut off.
@@ -117,6 +119,12 @@ impl CancelFlag {
 pub enum AiEvent {
     /// A piece of the answer.
     Chunk { text: String },
+    /// The model chose the one registered resource tool.
+    ///
+    /// The host executes it and starts a second run with the result; the backend
+    /// never runs a tool itself, so the SSH target and the probe stay in the
+    /// process that owns the session.
+    ToolCall { id: String, name: String },
     /// The stream ended normally.
     Done,
     /// The run failed. `failure` carries a kind and our own sentence.
@@ -135,6 +143,10 @@ pub struct RunRequest {
     pub api_key: Option<Zeroizing<String>>,
     pub action: AiAction,
     pub text: String,
+    /// Whether this run may choose the read-only resource tool.
+    pub tools: bool,
+    /// A bounded, host-produced tool result for the second pass.
+    pub tool_result: Option<String>,
 }
 
 /// Map an HTTP status onto the app's failure vocabulary.
@@ -225,6 +237,56 @@ pub fn full_text(payload: &serde_json::Value) -> Option<&str> {
         .as_str()
 }
 
+/// The tool call in a non-streamed response, if the model asked for one.
+///
+/// Only the fixed resource tool is accepted. A provider that invents another name
+/// gets no call routed: the host would refuse it anyway, and returning an empty
+/// answer is the honest result rather than a fabricated function.
+pub fn tool_call(payload: &serde_json::Value) -> Option<(String, String)> {
+    let calls = payload
+        .get("choices")?
+        .get(0)?
+        .get("message")?
+        .get("tool_calls")?
+        .as_array()?;
+    let call = calls.first()?;
+    let name = call.get("function")?.get("name")?.as_str()?;
+    if name != RESOURCE_TOOL_NAME {
+        return None;
+    }
+    let id = call
+        .get("id")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    Some((id.to_string(), name.to_string()))
+}
+
+/// The tool call assembled from streamed deltas.
+///
+/// Providers stream the name in one delta and (sometimes) the id in another. The
+/// name is what matters; the id is recorded for provenance but cannot be required,
+/// because a provider that omits it still made a valid choice.
+pub fn streamed_tool_call(calls: &[serde_json::Value]) -> Option<(String, String)> {
+    let mut id = String::new();
+    let mut name = String::new();
+    for call in calls {
+        if let Some(value) = call.get("id").and_then(|value| value.as_str()) {
+            id.push_str(value);
+        }
+        if let Some(value) = call
+            .get("function")
+            .and_then(|function| function.get("name"))
+            .and_then(|value| value.as_str())
+        {
+            name.push_str(value);
+        }
+    }
+    if name != RESOURCE_TOOL_NAME {
+        return None;
+    }
+    Some((id, name))
+}
+
 fn client(request_timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
         // The whole-request budget, so a hung endpoint cannot pin a run. The
@@ -272,10 +334,16 @@ pub async fn run(
 ) -> Result<(), AiFailure> {
     let body = ChatCompletionBody {
         model: request.model_id.clone(),
-        messages: build_messages(request.action, &request.text),
+        messages: build_messages_with_tool_result(
+            request.action,
+            &request.text,
+            request.tool_result.as_deref(),
+        ),
         max_tokens: request.max_output_tokens,
         stream: request.streaming,
         temperature: request.temperature,
+        tools: request.tools.then(|| vec![resource_tool()]),
+        tool_choice: request.tools.then_some("auto"),
     };
     let url = super::endpoint::chat_completions_url(&request.endpoint);
     let http = client(request.timeout);
@@ -319,6 +387,12 @@ pub async fn run(
             .json()
             .await
             .map_err(|_| AiFailure::new(AiFailureKind::BadResponse))?;
+        if request.tools {
+            if let Some((id, name)) = tool_call(&payload) {
+                emit(AiEvent::ToolCall { id, name });
+                return Ok(());
+            }
+        }
         let Some(text) = full_text(&payload) else {
             let failure = AiFailure::new(AiFailureKind::BadResponse);
             emit(AiEvent::Failed {
@@ -346,6 +420,7 @@ pub async fn run(
     let mut buffer: Vec<u8> = Vec::new();
     let mut bytes_seen = 0usize;
     let mut saw_content = false;
+    let mut tool_calls: Vec<serde_json::Value> = Vec::new();
 
     loop {
         if cancel.is_cancelled() {
@@ -401,6 +476,16 @@ pub async fn run(
             };
             match parse_sse_line(&line) {
                 SseLine::Done => {
+                    // A provider may stream the call and then the sentinel. Checking
+                    // here is what keeps the choice from being lost on the normal
+                    // completion path; the check after the loop only covers a stream
+                    // that closed without `[DONE]`.
+                    if request.tools {
+                        if let Some((id, name)) = streamed_tool_call(&tool_calls) {
+                            emit(AiEvent::ToolCall { id, name });
+                            return Ok(());
+                        }
+                    }
                     emit(AiEvent::Done);
                     return Ok(());
                 }
@@ -410,6 +495,26 @@ pub async fn run(
                     let Ok(payload) = serde_json::from_str::<serde_json::Value>(&json) else {
                         continue;
                     };
+                    if let Some(calls) = payload
+                        .get("choices")
+                        .and_then(|choices| choices.get(0))
+                        .and_then(|choice| choice.get("delta"))
+                        .and_then(|delta| delta.get("tool_calls"))
+                        .and_then(|calls| calls.as_array())
+                    {
+                        for call in calls {
+                            match call.get("index").and_then(|index| index.as_u64()) {
+                                Some(index) => {
+                                    let slot = index as usize;
+                                    if tool_calls.len() <= slot {
+                                        tool_calls.resize(slot + 1, serde_json::Value::Null);
+                                    }
+                                    tool_calls[slot] = merge_tool_delta(&tool_calls[slot], call);
+                                }
+                                None => tool_calls.push(call.clone()),
+                            }
+                        }
+                    }
                     if let Some(text) = chunk_text(&payload) {
                         saw_content = true;
                         emit(AiEvent::Chunk {
@@ -428,6 +533,12 @@ pub async fn run(
             failure: failure.clone(),
         });
         return Err(failure);
+    }
+    if request.tools {
+        if let Some((id, name)) = streamed_tool_call(&tool_calls) {
+            emit(AiEvent::ToolCall { id, name });
+            return Ok(());
+        }
     }
     if !saw_content {
         // A 200 with an empty body or only keep-alives: the run produced nothing,
@@ -460,6 +571,41 @@ pub async fn run(
         failure: failure.clone(),
     });
     Err(failure)
+}
+
+/// Merge one streamed tool-call delta into the value accumulated so far.
+///
+/// `id` and `function.name` usually arrive once; `arguments` may arrive in pieces.
+/// Concatenating strings is what the wire format asks for.
+fn merge_tool_delta(existing: &serde_json::Value, delta: &serde_json::Value) -> serde_json::Value {
+    fn read<'a>(value: &'a serde_json::Value, path: &[&str]) -> Option<&'a str> {
+        let mut cursor = value;
+        for key in path {
+            cursor = cursor.get(*key)?;
+        }
+        cursor.as_str()
+    }
+    let merge = |path: &[&str]| {
+        let mut combined = read(existing, path).unwrap_or("").to_string();
+        combined.push_str(read(delta, path).unwrap_or(""));
+        combined
+    };
+    let id = merge(&["id"]);
+    let name = merge(&["function", "name"]);
+    let arguments = merge(&["function", "arguments"]);
+    let mut merged = serde_json::Map::new();
+    if !id.is_empty() {
+        merged.insert("id".into(), serde_json::Value::String(id));
+    }
+    let mut function = serde_json::Map::new();
+    if !name.is_empty() {
+        function.insert("name".into(), serde_json::Value::String(name));
+    }
+    if !arguments.is_empty() {
+        function.insert("arguments".into(), serde_json::Value::String(arguments));
+    }
+    merged.insert("function".into(), serde_json::Value::Object(function));
+    serde_json::Value::Object(merged)
 }
 
 /// Classify a transport error without ever echoing its text.

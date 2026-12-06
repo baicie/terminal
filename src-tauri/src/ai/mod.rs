@@ -184,6 +184,9 @@ pub struct GenerateRequest {
     pub profile_id: String,
     pub action: prompt::AiAction,
     pub context: ApprovedContext,
+    /// A bounded host-produced tool result for the second pass.
+    #[serde(default)]
+    pub tool_result: Option<String>,
 }
 
 /// The approval payload version. A mismatch is refused, not migrated: an old
@@ -439,6 +442,8 @@ pub async fn ai_generate<R: Runtime>(
         api_key,
         action: request.action,
         text: request.context.text,
+        tools: true,
+        tool_result: request.tool_result,
     };
 
     // Registered *before* the first byte so a Cancel that arrives while the request
