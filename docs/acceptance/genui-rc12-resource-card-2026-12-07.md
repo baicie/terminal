@@ -15,6 +15,9 @@
 | Core tag / 提交 | `v0.2.0-rc.11` / `2cbe17357361d03a253b8a47f861b07bbcede070` |
 | 配对模式 | `artifact` |
 | Core 记录声明 | UI `1af4f853…` / `0.2.0-rc.11`（声明值，非 commit 门禁） |
+| Terminal 分支 | `codex/rc12-vendor`（基于 `7dce4368`） |
+| Terminal 提交 | `3852e336` vendor/验收；`e650c343` serde_json 安全更新 |
+| Terminal 合并 | PR #224 → `2c821bca` |
 
 配对报告来自 Release run `47795521627` / Publish run `47795624442` 的
 `ui-release-pairing` artifact。
@@ -66,12 +69,38 @@ node scripts/run-gui-e2e.mjs --spec ./specs/e2e-12-resource-two-hosts.e2e.mjs
   - initial gzip 132.60 KB
   - total gzip 767.83 KB（预算 776 KB）
 - `pnpm check:source-size`：909 个生产文件通过
+- `cargo check`：通过
+- `cargo audit` + `scripts/security-gate.mjs`：18 条 advisory 全部在既有 baseline 内；
+  `serde_json` 从 1.0.149 升到 1.0.157，移除 RUSTSEC-2026-0649/0650
 
-## Windows / Linux
+## 三平台真实 GUI 结果
 
-Windows WebView2 与 Linux WebKitGTK 的结果以本候选 PR 的
-`Native GUI E2E` workflow 为准。若平台 runner 未产出 `e2e-12` PASS，
-将按 `NOT_RUN` / `FAIL` 如实记录，不用 macOS 结果替代。
+CI run：`baicie/terminal` Native GUI E2E `47804462135`。
+
+| 平台 | e2e-12 | 整 job | 读数 |
+| --- | --- | --- | --- |
+| macOS 26 (arm64, WKWebView) | **PASS** | **SUCCESS** | 磁盘 4%，load 6.11 / 4.85；Memory N/A |
+| Windows Server 2025 (WebView2) | **PASS** | informational FAIL（其他 PARTIAL 用例） | 内存 24% → 23%，磁盘 81%，load N/A |
+| Linux Ubuntu 7.0 (WebKitGTK) | **PASS** | informational FAIL（既有 `ddq16-reconnect-settings`） | 内存 13%，磁盘 44%，load 3.28 / 2.35 |
+
+三平台共同验证：
+
+- 连接两台独立 sshd，两个 remote tab 均建立；
+- 卡片随 active tab 切换，host 标签与采集时间归属当前 tab；
+- 关闭卡片后 `card=false`、`canvas=true`、`remoteTabs=2`；
+- `e2e-12` 的 `failures` 均为空。
+
+macOS CI 的 `back` 步骤记录了一次 `Refresh failed · disconnected`，但没有把
+A 的旧读数写入 B；本地 macOS 同一分支的 `back` 步骤成功采集到新时间。
+这说明“迟到结果不覆盖当前主机”成立，但同一 tab 切回后的重连刷新仍有一次
+平台相关波动，保留为 RC 后续跟踪项，不用 PASS 掩盖。
+
+证据：
+
+- macOS 本地：`docs/acceptance/assets/genui-rc12-macos-2026-12-07.{json,png}`
+- macOS CI：`docs/acceptance/assets/genui-rc12-macos-ci-2026-12-07.{json,png}`
+- Windows：`docs/acceptance/assets/genui-rc12-windows-2026-12-07.{json,png}`
+- Linux：`docs/acceptance/assets/genui-rc12-linux-2026-12-07.{json,png}`
 
 ## 真实模型说明
 

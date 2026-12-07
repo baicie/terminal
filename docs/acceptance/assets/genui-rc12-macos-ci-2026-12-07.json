@@ -1,0 +1,48 @@
+{
+  "case": "e2e-12",
+  "verdict": "PASS",
+  "recordedAt": "2026-12-07T11:21:39.238Z",
+  "runId": "gui-1796642029289-1703",
+  "invocationId": "gui-1796642029289-1703/e2e-12",
+  "provenance": {
+    "sourceFingerprint": "a4730483980554e7e96b22a73319fdeca9550529c72cb75673469b308645b14b",
+    "binarySha256": "1586ddfcc5ac069e66c58c7d63225550e146a4f05d285d371d1b274731c5781e",
+    "buildManifestSha256": "b2f0036e9314c34448fe8b8c9cb98f0ef8e9f18e85018bbb7b42be57db100d18",
+    "runtimePreflightResult": "PASS",
+    "workflowRunId": "47804462135",
+    "jobId": "macos"
+  },
+  "platform": {
+    "platform": "darwin",
+    "release": "25.6.0",
+    "arch": "arm64",
+    "node": "v24.16.0",
+    "osVersion": "Darwin Kernel Version 25.6.0: Mon Oct 12 00:39:04 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_VMAPPLE"
+  },
+  "source": {
+    "sha": "12445295cc69afa878edb1cb848a559f352cc034",
+    "branch": "HEAD",
+    "dirty": false
+  },
+  "binary": {
+    "path": "src-tauri/target/release/terminal",
+    "sha256": "1586ddfcc5ac069e66c58c7d63225550e146a4f05d285d371d1b274731c5781e",
+    "bytes": 37706608
+  },
+  "window": null,
+  "terminal": null,
+  "command": null,
+  "screenshot": "e2e/gui/artifacts/e2e-12/screens/e2e-12-1796642498598.png",
+  "extra": {
+    "notes": [
+      "connect E2E Local: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
+      "connect E2E Second: {\"connected\":true,\"label\":\"E2E Second\",\"remote\":2}",
+      "open card: {\"opened\":true}",
+      "host A: {\"disk\":\"Disk (/)4\",\"host\":\"E2E Second\",\"memory\":\"MemoryN/A\",\"observed\":\"Observed: 12/7/2026, 11:20:32 AM\",\"status\":\"Collected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E SecondMemoryN/AMemory detail: N/A / N/ADisk (/)4Disk detail: 11.8 GiB / 319.5 GiBCPUN/A1-minute load6.11Uptime: 23mObserved: 12/7/2026, 11:20:32 AMCollectedCollected with: uname -s · echo \\\"os=$(uname -s)\\\"; echo \\\"load=$(sysctl -n vm.loadavg 2>/dev/null | tr -d \\\"{}\\\" | xargs)\\\"; echo \\\"uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/[^0-9]*sec = \\\\([0-9]*\\\\).*/\\\\1/')\\\"; echo \\\"mem=$(vm_stat 2>/dev/null | head -3 | tr \\\"\\\\n\\\" \\\" \\\")\\\"; echo \\\"disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024\\\" \\\"$3*1024}')\\\"Refresh\"}",
+      "host B: {\"disk\":\"Disk (/)4\",\"host\":\"E2E Local\",\"memory\":\"MemoryN/A\",\"observed\":\"Observed: 12/7/2026, 11:20:52 AM\",\"status\":\"Collected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E LocalMemoryN/AMemory detail: N/A / N/ADisk (/)4Disk detail: 11.8 GiB / 319.5 GiBCPUN/A1-minute load4.85Uptime: 23mObserved: 12/7/2026, 11:20:52 AMCollectedCollected with: uname -s · echo \\\"os=$(uname -s)\\\"; echo \\\"load=$(sysctl -n vm.loadavg 2>/dev/null | tr -d \\\"{}\\\" | xargs)\\\"; echo \\\"uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/[^0-9]*sec = \\\\([0-9]*\\\\).*/\\\\1/')\\\"; echo \\\"mem=$(vm_stat 2>/dev/null | head -3 | tr \\\"\\\\n\\\" \\\" \\\")\\\"; echo \\\"disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024\\\" \\\"$3*1024}')\\\"Refresh\"}",
+      "back: {\"disk\":\"Disk (/)N/A\",\"host\":\"E2E Second\",\"memory\":\"MemoryN/A\",\"observed\":\"Observed: —\",\"status\":\"Refresh failed · disconnected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E SecondMemoryN/A—Disk (/)N/A—CPUN/A1-minute loadN/AUptime: —Observed: —Refresh failed · disconnectedRefresh\"}",
+      "after close: {\"canvas\":true,\"card\":false,\"remoteTabs\":2}"
+    ],
+    "failures": []
+  }
+}
