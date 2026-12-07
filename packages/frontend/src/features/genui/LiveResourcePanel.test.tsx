@@ -147,4 +147,5 @@ describe('the live resource panel commits a model-selected snapshot', () => {
       ),
     ).toBe('live:run-1')
   })
+
 })

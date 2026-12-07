@@ -263,7 +263,7 @@ fn validate_tool_call(
         return Err(bad_response());
     }
     match arguments {
-        None => {}
+        None => return Err(bad_response()),
         Some(serde_json::Value::String(raw)) => {
             let parsed: serde_json::Value =
                 serde_json::from_str(raw).map_err(|_| bad_response())?;

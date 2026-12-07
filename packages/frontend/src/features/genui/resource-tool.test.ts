@@ -187,4 +187,55 @@ describe('the live resource tool binds the active host at execution time', () =>
       retryable: true,
     })
   })
+
+  it('cancels the probe transport when the run is aborted', async () => {
+    const cancel = vi.fn(() => Promise.resolve())
+    let resolveProbe: ((value: { ok: true; result: ProbeResult }) => void) | undefined
+    const probe = vi.fn(
+      () =>
+        new Promise<{ ok: true; result: ProbeResult }>(resolve => {
+          resolveProbe = resolve
+        }),
+    )
+    const { tool } = liveTool({
+      probe,
+      exec: { exec: vi.fn(), cancel },
+    })
+    const controller = new AbortController()
+    const pending = tool({
+      toolCallId: 'call-cancel',
+      requestId: 'run-cancel',
+      correlationId: 'live:run-cancel',
+      signal: controller.signal,
+    })
+    await Promise.resolve()
+    controller.abort()
+    expect(cancel).toHaveBeenCalledWith('tool:run-cancel')
+    resolveProbe?.({ ok: true, result: result() })
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      code: 'cancelled',
+    })
+  })
+
+  it('bounds the tool text by UTF-8 bytes, not UTF-16 length', async () => {
+    const long = '中文😀'.repeat(2000)
+    const { tool } = liveTool({
+      probe: vi.fn().mockResolvedValue({
+        ok: true,
+        result: { ...result(), source: [long] },
+      }),
+    })
+    const output = await tool({
+      toolCallId: 'call-bytes',
+      requestId: 'run-bytes',
+      correlationId: 'live:run-bytes',
+    })
+    expect(output.ok).toBe(true)
+    if (!output.ok) throw new Error('expected a snapshot')
+    expect(output.text).toContain(long.slice(0, 1))
+    expect(new TextEncoder().encode(output.text).length).toBeLessThanOrEqual(
+      4 * 1024 + 12,
+    )
+  })
 })

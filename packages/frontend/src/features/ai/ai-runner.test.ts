@@ -14,7 +14,7 @@ import { AiRunner, type AiRuntimeDeps } from './ai-runner'
 import { buildContext, type ApprovedContext } from './context-review'
 import type { ModelProfilePublic } from './model-profile'
 import type { AiBackendEvent, AiGenerateOutcome } from './ai-ipc'
-import type { AiRun } from './ai-run-state'
+import type { AiAction, AiRun } from './ai-run-state'
 import {
   __resetLiveResourceForTests,
   getLiveTrace,
@@ -42,12 +42,16 @@ function profile(
 }
 
 function approvedContext(
-  overrides: { text?: string; sessionId?: string | null } = {},
+  overrides: {
+    text?: string
+    sessionId?: string | null
+    action?: AiAction
+  } = {},
 ): ApprovedContext {
   const text = overrides.text ?? 'kubectl get pods'
   const built = buildContext({
     kind: 'selection',
-    action: 'explain-selection',
+    action: overrides.action ?? 'explain-selection',
     hostId: 'h-1',
     sessionId:
       overrides.sessionId === undefined ? 'tab-1' : overrides.sessionId,
@@ -242,9 +246,9 @@ describe('refusals happen before anything is sent', () => {
   it('refuses a second run while one is in progress', async () => {
     const { runner, backend } = setup({}, { hang: true })
     await runner.start({
-      action: 'explain-selection',
+      action: 'inspect-server-resource',
       profile: profile(),
-      context: approvedContext(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
     })
     const second = await runner.start({
       action: 'explain-selection',
@@ -298,9 +302,9 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
     }
     const runner = new AiRunner(deps)
     await runner.start({
-      action: 'explain-selection',
+      action: 'inspect-server-resource',
       profile: profile(),
-      context: approvedContext(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
     })
     await settle()
     await settle()
@@ -310,6 +314,7 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
         toolCallId: 'call-1',
         requestId: expect.stringMatching(/:run-tool$/),
         correlationId: expect.stringMatching(/^live:/),
+        signal: expect.any(AbortSignal),
       },
     ])
     expect(calls).toHaveLength(2)
@@ -357,6 +362,86 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
     // The transport only routes the registered name; the runner never sees this
     // shape from a real backend, and must not invent an execution for it either.
     expect(toolRuns).toHaveLength(0)
+  })
+
+  it('refuses a tool call on the second pass', async () => {
+    const states: AiRun[] = []
+    let pass = 0
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        pass += 1
+        onEvent({
+          type: 'toolCall',
+          id: `call-${pass}`,
+          name: 'inspect_server_resource',
+        })
+        return { sent: true }
+      },
+      runResourceTool: async () => ({ ok: true, text: 'host: Host A' }),
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-second-tool',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
+    })
+    await settle()
+    await settle()
+    expect(pass).toBe(2)
+    expect(states.at(-1)?.status).toBe('failed')
+    expect(states.at(-1)?.failure?.kind).toBe('bad-response')
+  })
+
+  it('aborts the probe and never starts a second pass after cancel', async () => {
+    const states: AiRun[] = []
+    const calls: GenerateInput[] = []
+    let signal: AbortSignal | undefined
+    let resolveTool: ((value: { ok: true; text: string }) => void) | undefined
+    const deps: AiRuntimeDeps = {
+      generate: async (input, onEvent) => {
+        calls.push(input)
+        if (calls.length === 1) {
+          onEvent({
+            type: 'toolCall',
+            id: 'call-cancel',
+            name: 'inspect_server_resource',
+          })
+        } else {
+          onEvent({ type: 'chunk', text: 'should not arrive' })
+          onEvent({ type: 'done' })
+        }
+        return { sent: true }
+      },
+      runResourceTool: input => {
+        signal = input.signal
+        return new Promise(resolve => {
+          resolveTool = resolve
+        })
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-cancel-tool',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
+    })
+    await settle()
+    expect(signal).toBeDefined()
+    runner.cancel()
+    expect(signal?.aborted).toBe(true)
+    resolveTool?.({ ok: true, text: 'host: Host A' })
+    await settle()
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(states.at(-1)?.status).toBe('cancelled')
   })
 })
 

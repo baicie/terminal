@@ -230,6 +230,42 @@ export function publishLiveResource(
   return true
 }
 
+/**
+ * Record a successful manual refresh of the live surface.
+ *
+ * The action is dispatched through the same surface, so it must advance the same
+ * revision counter as a model probe; otherwise a later model result would reuse a
+ * stale revision and could overwrite the newer DOM state.
+ */
+export function recordLiveRefresh(
+  snapshot: ProbeResult,
+  digest: string,
+): boolean {
+  const current = surface
+  const previous = stored
+  if (!current || !current.alive || !previous) return false
+  if (previous.surfaceId !== current.surfaceId) return false
+
+  const revision = current.revision + 1
+  const identity: RequestIdentity = {
+    ...previous.identity,
+    revision,
+    snapshotDigest: digest,
+  }
+  current.revision = revision
+  stored = { ...previous, snapshot, identity }
+  recordLiveTrace({
+    type: 'surface.commit',
+    correlationId: identity.correlationId,
+    surfaceId: current.surfaceId,
+    revision,
+    snapshotDigest: digest,
+    schemaValid: true,
+  })
+  notify()
+  return true
+}
+
 export function getLiveResourceState(): LiveResourceState | null {
   return stored
 }
@@ -239,17 +275,6 @@ export function subscribeLiveResource(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** A stable digest over every field the model is allowed to see in the snapshot. */
-export async function digestResourceSnapshot(
-  snapshot: ProbeResult,
-): Promise<string> {
-  const bytes = new TextEncoder().encode(stableStringify(snapshot))
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest))
-    .map(value => value.toString(16).padStart(2, '0'))
-    .join('')
-}
-
 export function __resetLiveResourceForTests(): void {
   generation = 0
   lastOwnerKey = ''
@@ -257,20 +282,6 @@ export function __resetLiveResourceForTests(): void {
   surface = null
   correlationCounter = 0
   resetLiveTraceForTests()
-}
-
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(stableStringify).join(',')}]`
-  }
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    return `{${Object.keys(record)
-      .sort()
-      .map(key => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value)
 }
 
 function notify(): void {

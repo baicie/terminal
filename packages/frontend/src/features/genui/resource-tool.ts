@@ -9,12 +9,7 @@
  */
 
 import { useAppStore } from '@/store/app'
-import {
-  formatBytes,
-  formatUptime,
-  ratioPercent,
-  type ProbeResult,
-} from '@/features/inspector/server-inspector'
+import type { ProbeResult } from '@/features/inspector/server-inspector'
 import {
   runInspectorProbe,
   type InspectorExec,
@@ -23,7 +18,6 @@ import {
 import { tauriInspectorExec } from '@/features/inspector/tauri-inspector-exec'
 import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
 import {
-  digestResourceSnapshot,
   liveSurfaceId,
   publishLiveResource,
   readActiveResourceOwner,
@@ -33,10 +27,9 @@ import {
   type RequestIdentity,
   type ResourceOwner,
 } from './live-resource'
+import { digestResourceSnapshot } from './snapshot-digest'
+import { serializeBoundedToolResult } from './resource-tool-result'
 import type { ResourceTarget } from './server-resource'
-
-/** Kept bounded so a hostile or broken probe cannot fill the context window. */
-const MAX_TOOL_RESULT_BYTES = 4 * 1024
 
 export type ResourceToolFailureCode =
   | 'cancelled'
@@ -67,6 +60,7 @@ export interface ResourceToolInput {
   requestId: string
   /** The run-level correlation shared by provider, probe and surface. */
   correlationId: string
+  signal?: AbortSignal
 }
 
 export interface LiveResourceToolDeps {
@@ -136,6 +130,9 @@ export function createLiveResourceTool(
         true,
       )
     }
+    if (input.signal?.aborted) {
+      return failure('Cancelled.', 'cancelled', false)
+    }
 
     const correlationId = input.correlationId
     const identityBase: RequestIdentity = {
@@ -160,11 +157,21 @@ export function createLiveResourceTool(
       surfaceId,
     })
 
-    const outcome = await deps.probe(deps.exec, {
-      hostId: owner.hostId,
-      sessionId: owner.backendSessionId,
-      requestId: 'tool:' + input.requestId,
-    })
+    const probeRequestId = 'tool:' + input.requestId
+    const cancelProbe = () => {
+      void deps.exec.cancel?.(probeRequestId)
+    }
+    input.signal?.addEventListener('abort', cancelProbe, { once: true })
+    let outcome: InspectorOutcome
+    try {
+      outcome = await deps.probe(deps.exec, {
+        hostId: owner.hostId,
+        sessionId: owner.backendSessionId,
+        requestId: probeRequestId,
+      })
+    } finally {
+      input.signal?.removeEventListener('abort', cancelProbe)
+    }
     if (!outcome.ok) {
       recordLiveTrace({
         type: 'ssh.probe.failed',
@@ -181,6 +188,9 @@ export function createLiveResourceTool(
     }
 
     const snapshotDigest = await deps.digest(outcome.result)
+    if (input.signal?.aborted) {
+      return failure('Cancelled.', 'cancelled', false)
+    }
     const identity: RequestIdentity = { ...identityBase, snapshotDigest }
     recordLiveTrace({
       type: 'ssh.probe.result',
@@ -235,51 +245,4 @@ function codeForFailure(
   if (reason === 'timeout') return 'timeout'
   if (reason === 'disconnected') return 'disconnected'
   return 'probe-failed'
-}
-
-function serializeBoundedToolResult(
-  result: ProbeResult,
-  label: string,
-): string {
-  const memory = ratioPercent(
-    result.metrics.memoryUsedBytes,
-    result.metrics.memoryTotalBytes,
-  )
-  const disk = ratioPercent(
-    result.metrics.diskUsedBytes,
-    result.metrics.diskTotalBytes,
-  )
-  const lines = [
-    `host: ${label}`,
-    `platform: ${result.platform ?? 'unknown'}`,
-    `collectedAt: ${new Date(result.observedAt).toISOString()}`,
-    `memory: ${
-      memory === null
-        ? 'unavailable'
-        : `${memory}% (${formatBytes(result.metrics.memoryUsedBytes)} / ${formatBytes(
-            result.metrics.memoryTotalBytes,
-          )})`
-    }`,
-    `disk: ${
-      disk === null
-        ? 'unavailable'
-        : `${disk}% (${formatBytes(result.metrics.diskUsedBytes)} / ${formatBytes(
-            result.metrics.diskTotalBytes,
-          )})`
-    }`,
-    `load: ${
-      result.metrics.load1 === null
-        ? 'unavailable'
-        : [result.metrics.load1, result.metrics.load5, result.metrics.load15]
-            .map(value => (value === null ? 'unavailable' : value.toFixed(2)))
-            .join(' / ')
-    }`,
-    `uptime: ${formatUptime(result.metrics.uptimeSeconds)}`,
-    `source: ${result.source.join(' | ')}`,
-  ]
-  let text = lines.join('\n')
-  if (text.length > MAX_TOOL_RESULT_BYTES) {
-    text = text.slice(0, MAX_TOOL_RESULT_BYTES) + '\n[truncated]'
-  }
-  return text
 }
