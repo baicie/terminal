@@ -3,7 +3,8 @@
 日期：2026-12-06
 分支：`codex/rc-gui-gates`（Terminal）、`codex/rc-core-audit`（Core）
 结论：**RC_NO_GO**。真实模型 L01–L07 与原生双主机切换已实证通过；剩余阻断是
-Windows/Linux 的整套 GUI flaky、原生同 tab 重连，以及候选闭包第 3–9 步未执行。
+Core/UI 候选版本未对齐（UI rc.8 vs Core rc.9）、Windows/Linux 整套 GUI 的声明缺口，
+以及原生同 tab 重连未取证。
 
 本文件只记录实际发生的事。`PASS` 表示指定 source、runner 和断言全部满足；
 `NOT_RUN` 表示缺运行环境或授权；`PARTIAL` 表示范围必须按括号内说明理解。
@@ -55,9 +56,11 @@ Windows/Linux 的整套 GUI flaky、原生同 tab 重连，以及候选闭包第
 | Linux WebKitGTK                        | live_ssh                   | PASS      | 10/12 PASS，2 个仓库声明缺口，0 FAIL；e2e-04 与 ddq16 均通过 |
 | Windows WebView2                       | live_ssh                   | PARTIAL   | 资源卡用例通过；见 PR #222 的最终运行 |
 | 双主机切换、关闭隔离（O01/O04/O06）    | native_gui                 | PASS      | `e2e-12` 在 macOS WKWebView：A→B→A、采集时间更新、关闭后 2 tab + canvas 存活 |
-| 同 tab 断线重连（O03）                 | native_gui                 | NOT_RUN   | deterministic 覆盖；原生重连时序待 CI |
+| 同 tab 断线重连（O03）                 | native_gui                 | NOT_RUN   | deterministic 覆盖；gated fixture 未在本机发布连接状态 |
 | RC candidate manifest                  | deterministic              | PASS      | Core PR #432，11/11 |
-| Release preflight / canary dry-run      | CI                         | NOT_RUN   | 需在 Core PR #432 CI 上取证 |
+| SBOM（CycloneDX）                     | deterministic              | PASS      | 81 components / 25 runtime dependencies，`check:sbom` current |
+| Core/UI 配对                          | release gate               | FAIL      | UI 0.2.0-rc.8 固定 Core rc.8，Core 计划切 rc.9 |
+| Release RC dry-run                     | release gate               | FAIL      | `release:rc-dry-run` NO_GO，三项见 §6 |
 
 ## 2.1 真实模型实测记录（2026-12-06）
 
@@ -90,7 +93,8 @@ model `deepseek-v4.1-flash`。
   用已取消的 flag 与不可达端点覆盖；没有制造真实 provider 超时（那样每次要等满
   90 秒且结果依赖网络抖动）。
 - **原生双主机时序**：O01/O04/O06 已由 `e2e-12` 在真实 WKWebView 用第二台 sshd
-  验证；O03 的同 tab 断线重连仍是 deterministic，原生重连时序待 CI。
+  验证；O03 的原生重连用例在本地未能让 gated 会话发布连接状态，未合入，保持
+  deterministic 覆盖。
 - **三平台整套 GUI**：资源卡用例在 macOS、Windows、Linux 均通过；Windows 的
   Inspector uptime 与 Linux 的 `ddq16-reconnect-reset` 已在本 PR 修复 harness，
   但结论要等本 PR 的 CI 运行完成后再更新，不能提前写 PASS。
@@ -126,7 +130,25 @@ pnpm audit --prod --audit-level=high --registry=https://registry.npmjs.org
 pnpm rc:candidate:verify -- --manifest temp/rc-candidate-fixture/manifest.json
 ```
 
-## 5. 回滚
+## 5. 候选闭包实测（2026-12-06）
+
+在 Core `289a5eec` + UI `f3326dfa` + Terminal `c93cadef` 上执行：
+
+- `pnpm check:release-pairing`：PASS（`release pairing records passed`）
+- `pnpm check:sbom`：PASS（81 components，25 runtime dependencies）
+- `pnpm check:ui-pairing --core-version 0.2.0-rc.9 --ui-version 0.2.0-rc.8`：**FAIL**
+  - 例：`@zeus-web/switch: @zeus-js/zeus 0.2.0-rc.8 != 0.2.0-rc.9`
+  - 例：`@zeus-web/zeus-compat: @zeus-js/zeus 0.2.0-rc.8 != 0.2.0-rc.9`
+- `pnpm release:rc-dry-run --mode release-strict --version 0.2.0-rc.9 --skip-registry`：**NO_GO**
+  1. Core checkout 在 `df1895e1`，不是候选 `289a5eec`
+  2. UI manifests 仍是 `0.2.0-rc.8`，计划切 `0.2.0-rc.9`
+  3. `@zeus-web/zeus-compat` 的 peer 仍固定 `@zeus-js/zeus@0.2.0-rc.8`
+
+结论：候选闭包没通过。这不是代码缺陷，而是**跨仓版本切点未发生**：UI 必须先以
+rc.9 重新发版并重钉 Core 0.2.0-rc.9，再重建 11 个 tarball 交给 Terminal。
+本轮未执行这一步，因为它是发布决策，且有不可逆的版本线影响。
+
+## 6. 回滚
 
 本轮没有发布，因此回滚是把 Terminal 的 UI tarball 固定回上一个已合并的
 `f3326dfa`，并把 Core 的 `cross-spawn` override 恢复为 `7.1.0`。两者都是
