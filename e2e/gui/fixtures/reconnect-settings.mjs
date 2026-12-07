@@ -200,21 +200,33 @@ export async function setReconnectField(browser, testid, value) {
    * persisted row after the event, so the assertion is the field's value, not the
    * dispatch.
    */
-  await waitForReconnectControls(browser)
-  await browser.execute(
-    (id, next) => {
-      const input = document.querySelector(`[data-testid="${id}"]`)
-      if (!(input instanceof HTMLInputElement))
-        throw new Error(`${id} is not an input`)
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )?.set
-      setter?.call(input, next)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+  /*
+   * Write inside the poll, not after it. A missing node returns false so the next
+   * attempt writes into the replacement; throwing here would turn a re-render into a
+   * product-looking failure, which is what the first version measured.
+   */
+  await browser.waitUntil(
+    async () =>
+      browser.execute(
+        (id, next) => {
+          const input = document.querySelector(`[data-testid="${id}"]`)
+          if (!(input instanceof HTMLInputElement)) return false
+          const setter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )?.set
+          setter?.call(input, next)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          return true
+        },
+        testid,
+        value,
+      ),
+    {
+      timeout: 15_000,
+      interval: 100,
+      timeoutMsg: `${testid} never mounted to accept ${value}`,
     },
-    testid,
-    value,
   )
   await browser.waitUntil(
     async () =>
@@ -236,22 +248,48 @@ export async function setReconnectField(browser, testid, value) {
 
 /** The rendered values, placeholders and the reset button's state. */
 export async function readReconnectUi(browser) {
-  await waitForReconnectControls(browser)
-  return browser.execute(() => {
-    const read = id => {
-      const input = document.querySelector(`[data-testid="${id}"]`)
-      if (!(input instanceof HTMLInputElement)) return null
-      return { value: input.value, placeholder: input.placeholder }
-    }
-    const reset = document.querySelector(
-      '[data-testid="reconnect-reset-default"]',
-    )
-    return {
-      attempts: read('reconnectMaxAttempts'),
-      delay: read('reconnectBaseDelayMs'),
-      resetEnabled: reset instanceof HTMLButtonElement ? !reset.disabled : null,
-    }
-  })
+  /*
+   * The read *is* the readiness check.
+   *
+   * Waiting for the inputs and then reading them is two round trips, and the settings
+   * page can replace the form between them after its async row load. Measured on
+   * WebKitGTK: the wait passed, the next execute saw no input, and the assertion read
+   * `undefined` — which looks like "the value is wrong" rather than "the node moved".
+   * Returning null from inside the execute makes one call both the poll and the
+   * observation, so there is no window to lose.
+   */
+  let ui = null
+  await browser.waitUntil(
+    async () => {
+      ui = await browser.execute(() => {
+        const read = id => {
+          const input = document.querySelector(`[data-testid="${id}"]`)
+          if (!(input instanceof HTMLInputElement)) return null
+          return { value: input.value, placeholder: input.placeholder }
+        }
+        const reset = document.querySelector(
+          '[data-testid="reconnect-reset-default"]',
+        )
+        const attempts = read('reconnectMaxAttempts')
+        const delay = read('reconnectBaseDelayMs')
+        if (attempts === null || delay === null) return null
+        return {
+          attempts,
+          delay,
+          resetEnabled:
+            reset instanceof HTMLButtonElement ? !reset.disabled : null,
+        }
+      })
+      return ui !== null
+    },
+    {
+      timeout: 15_000,
+      interval: 100,
+      timeoutMsg:
+        'the reconnect controls never stayed mounted long enough to read',
+    },
+  )
+  return ui
 }
 
 /**
@@ -290,17 +328,30 @@ export async function waitForReconnectControls(browser, timeout = 15_000) {
  * a test-only need. Tagging it at runtime gives WebDriver the same element to click.
  */
 export async function clickSave(browser) {
-  await waitForReconnectControls(browser)
-  const marked = await browser.execute(() => {
-    const button = Array.from(document.querySelectorAll('button')).find(
-      candidate =>
-        !candidate.disabled &&
-        /^(save|保存|enregistrer)$/i.test((candidate.textContent ?? '').trim()),
+  // Mark inside the poll: the same re-render that replaces the inputs also
+  // replaces the button, and a mark on a detached node is not clickable.
+  const marked = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = Array.from(document.querySelectorAll('button')).find(
+            candidate =>
+              !candidate.disabled &&
+              /^(save|保存|enregistrer)$/i.test(
+                (candidate.textContent ?? '').trim(),
+              ),
+          )
+          if (!(button instanceof HTMLElement)) return false
+          button.setAttribute('data-e2e-settings-save', '1')
+          return true
+        }),
+      {
+        timeout: 15_000,
+        interval: 100,
+        timeoutMsg: 'no enabled Save button was found',
+      },
     )
-    if (!(button instanceof HTMLElement)) return false
-    button.setAttribute('data-e2e-settings-save', '1')
-    return true
-  })
+    .catch(() => false)
   if (!marked) throw new Error('no enabled Save button was found')
   const save = await browser.$('[data-e2e-settings-save="1"]')
   await save.click()
@@ -335,8 +386,25 @@ export async function clickSave(browser) {
 
 /** Click the explicit Reset control through a real WebDriver pointer. */
 export async function clickReset(browser) {
-  await waitForReconnectControls(browser)
-  await browser.$('[data-testid="reconnect-reset-default"]').click()
+  // Click inside the poll for the same reason the save button is marked there.
+  await browser.waitUntil(
+    async () =>
+      browser.execute(() => {
+        const reset = document.querySelector(
+          '[data-testid="reconnect-reset-default"]',
+        )
+        if (reset instanceof HTMLButtonElement) {
+          reset.click()
+          return true
+        }
+        return false
+      }),
+    {
+      timeout: 15_000,
+      interval: 100,
+      timeoutMsg: 'the Reset control never appeared',
+    },
+  )
 }
 
 /** Wait for a stored-state predicate, returning the last observation. */

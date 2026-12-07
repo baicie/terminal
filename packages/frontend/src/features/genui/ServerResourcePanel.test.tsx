@@ -108,4 +108,37 @@ describe('server resource GenUI panel', () => {
       screen.getByText('Connect an SSH host to inspect its resources.'),
     ).toBeTruthy()
   })
+
+  it('keeps the card open and follows a switch to another host', async () => {
+    const { rerender } = render(
+      <ServerResourcePanel
+        hostId="host-a"
+        sessionId="session-a"
+        hostLabel="prod-a"
+      />,
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'View server resources' }),
+    )
+    expect(await screen.findByTestId('genui-resource-card')).toBeTruthy()
+
+    /*
+     * The old panel keyed its open state on the target, so switching hosts closed the
+     * card and the user had to reopen it on every machine. The card must instead
+     * remount for the new target; the previous controller is disposed with the old key.
+     */
+    rerender(
+      <ServerResourcePanel
+        hostId="host-b"
+        sessionId="session-b"
+        hostLabel="prod-b"
+      />,
+    )
+    expect(await screen.findByTestId('genui-resource-card')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.getByTestId('genui-resource-card').textContent).toContain(
+        'prod-b',
+      )
+    })
+  })
 })
