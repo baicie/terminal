@@ -73,6 +73,12 @@ use crate::vault::{vault_read_secret, VaultReadError};
 /// Checked again here, on the text that is about to be sent: the frontend's check
 /// runs in the process this migration does not trust for it.
 pub const MAX_CONTEXT_BYTES: usize = 64 * 1024;
+/// The same bound the frontend applies to the bounded resource result.
+pub const MAX_TOOL_RESULT_BYTES: usize = 4 * 1024;
+
+fn tools_allowed(action: prompt::AiAction, tool_result: Option<&str>) -> bool {
+    action == prompt::AiAction::InspectServerResource && tool_result.is_none()
+}
 
 /// The floor and ceiling for a stored `timeout_ms`, so a corrupt row cannot turn
 /// into "no timeout at all" or "give up before the TCP handshake".
@@ -383,6 +389,27 @@ pub async fn ai_generate<R: Runtime>(
     if request.request_id.trim().is_empty() {
         return Err("a run needs a request id".to_string());
     }
+    if let Some(tool_result) = request.tool_result.as_deref() {
+        if request.action != prompt::AiAction::InspectServerResource {
+            return Ok(GenerateOutcome {
+                sent: false,
+                failure: Some(AiFailure::with_message(
+                    AiFailureKind::BadResponse,
+                    "A tool result is only valid for inspect-server-resource.",
+                )),
+            });
+        }
+        if tool_result.len() > MAX_TOOL_RESULT_BYTES {
+            return Ok(GenerateOutcome {
+                sent: false,
+                failure: Some(AiFailure::with_message(
+                    AiFailureKind::BadResponse,
+                    "The tool result is too large.",
+                )),
+            });
+        }
+    }
+    let allow_tools = tools_allowed(request.action, request.tool_result.as_deref());
 
     // ---- the profile, re-read rather than trusted ----
     let pool = application_pool(&app).await?;
@@ -444,7 +471,7 @@ pub async fn ai_generate<R: Runtime>(
         api_key,
         action: request.action,
         text: request.context.text,
-        tools: true,
+        tools: allow_tools,
         tool_result: request.tool_result,
     };
 

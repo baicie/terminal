@@ -20,6 +20,17 @@ use super::transport::{self, AiEvent, CancelFlag, RunRequest};
 use super::{approval_destination_matches, AiFailureKind, AiRuns, ApprovedDestination};
 
 #[test]
+fn tools_are_only_enabled_for_the_first_resource_turn() {
+    assert!(super::tools_allowed(AiAction::InspectServerResource, None));
+    assert!(!super::tools_allowed(
+        AiAction::InspectServerResource,
+        Some("{}"),
+    ));
+    assert!(!super::tools_allowed(AiAction::ExplainSelection, None));
+    assert!(!super::tools_allowed(AiAction::DraftCommand, None));
+}
+
+#[test]
 fn approval_destination_must_match_the_profile_that_will_be_used() {
     let destination = ApprovedDestination {
         profile_id: "p-1".into(),
@@ -413,6 +424,7 @@ fn the_resource_tool_call_is_recognised_and_nothing_else_is() {
         r#"{"choices":[{"message":{"tool_calls":[{"id":"call_3","function":{"name":"inspect_server_resource","arguments":"{\"host\":\"other\"}"}}]}}]}"#,
         r#"{"choices":[{"message":{"tool_calls":[{"id":"call_4","function":{"name":"inspect_server_resource","arguments":"{"}}]}}]}"#,
         r#"{"choices":[{"message":{"tool_calls":[{"function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_no_args","function":{"name":"inspect_server_resource"}}]}}]}"#,
         r#"{"choices":[{"message":{"tool_calls":[{"id":"call_5","function":{"name":"inspect_server_resource","arguments":"{}"}},{"id":"call_6","function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
     ] {
         let payload: serde_json::Value = serde_json::from_str(invalid).unwrap();

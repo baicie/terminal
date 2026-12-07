@@ -1,6 +1,6 @@
 # Live GenUI 资源诊断实现记录
 
-日期：2026-12-07  
+日期：2026-12-07
 范围：Terminal AI Dock 的 model-selected `inspect_server_resource` 资源诊断
 
 ## 候选
@@ -83,3 +83,18 @@ probe），不是真实模型请求；测试 harness 改动未提交到产品分
 - 工具只调用固定 Inspector probe；不执行任意 shell、文件写入或 Docker 操作。
 - 模型输出不直接进入 `applyMessage`；surface 仍由宿主模板和 GenUI schema 生成。
 - key、endpoint 和完整 prompt 不进入 trace/evidence。
+
+## 2026-12-08 审查修复
+
+- 第二阶段强制 `tools: false`，只有 `inspect-server-resource` 的首轮可以选工具；
+  第二阶段出现 Tool Call 直接 `BadResponse`。
+- `AiRunner` 的取消/会话切换/重置会 abort 当前 run；Resource Tool 用
+  `tauriInspectorExec.cancel('tool:<requestId>')` 终止 Probe，取消后不再启动
+  第二次模型请求。
+- 手动 Refresh 走统一的 `action.refresh` trace，并推进 live surface revision；
+  `publishLiveResource` 拒绝旧 revision。
+- `LiveResourcePanel` 在 surface 创建失败时也会显示错误，不再被 `hidden` 遮住。
+- Tool result 按 UTF-8 字节截断到 4 KiB；Rust 侧再次校验长度和 action。
+- Tool Call 的 `arguments` 字段缺失现在拒绝；正常空对象 `{}` 仍接受。
+- 修复后验证：定向 408 tests、全量 403 files / 3526 tests、Rust AI 61 passed；
+  `typecheck`、`lint`、`source-size`、`build:budget`、`cargo fmt --check` 通过。

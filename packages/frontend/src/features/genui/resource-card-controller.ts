@@ -20,7 +20,12 @@ import {
   isStale,
   type ProbeResult,
 } from '@/features/inspector/server-inspector'
-import { getLiveResourceState, recordLiveTrace } from './live-resource'
+import {
+  getLiveResourceState,
+  recordLiveRefresh,
+  recordLiveTrace,
+} from './live-resource'
+import { digestResourceSnapshot } from './snapshot-digest'
 
 let surfaceCounter = 0
 
@@ -71,9 +76,7 @@ export function mountResourceCard(
     options.surfaceId ??
     'terminal-resource-' + target.sessionId + '-' + (surfaceCounter += 1)
   const controller = createGenUiController({
-    onAction: action => {
-      if (binding) void binding.onAction(action)
-    },
+    onAction: action => void dispatchAction(action),
   })
   const created = controller.createSurface(
     createServerResourceSurface(target, labels, surfaceId),
@@ -123,7 +126,12 @@ export function mountResourceCard(
     (phase, lastSuccess, failure) => {
       if (!active) return
       if (phase === 'ready' && lastSuccess) {
-        commitSnapshot(lastSuccess)
+        const committed = commitSnapshot(lastSuccess)
+        if (committed && getLiveResourceState()?.surfaceId === surfaceId) {
+          void digestResourceSnapshot(lastSuccess).then(digest => {
+            recordLiveRefresh(lastSuccess, digest)
+          })
+        }
         return
       }
       controller.updateData(
@@ -155,18 +163,7 @@ export function mountResourceCard(
     surfaceId,
     commit: commitSnapshot,
     refresh: () => (binding ? binding.refreshCurrentHost() : Promise.resolve()),
-    onAction: input => {
-      const live = getLiveResourceState()
-      if (live?.surfaceId === surfaceId && isRefreshAction(input)) {
-        recordLiveTrace({
-          type: 'action.refresh',
-          correlationId: live.identity.correlationId,
-          surfaceId,
-          requestId: live.identity.requestId,
-        })
-      }
-      if (binding) void binding.onAction(input)
-    },
+    onAction: input => dispatchAction(input),
     close: () => {
       active = false
       if (start !== null) clearTimeout(start)
@@ -176,6 +173,19 @@ export function mountResourceCard(
       controller.dispose()
       element.remove()
     },
+  }
+
+  function dispatchAction(input: unknown): void {
+    const live = getLiveResourceState()
+    if (live?.surfaceId === surfaceId && isRefreshAction(input)) {
+      recordLiveTrace({
+        type: 'action.refresh',
+        correlationId: live.identity.correlationId,
+        surfaceId,
+        requestId: live.identity.requestId,
+      })
+    }
+    if (binding) void binding.onAction(input)
   }
 }
 

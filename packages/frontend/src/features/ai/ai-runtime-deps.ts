@@ -18,6 +18,7 @@ export interface AiRuntimeDeps {
     toolCallId: string
     requestId: string
     correlationId: string
+    signal?: AbortSignal
   }): Promise<ToolExecutionResult>
   /** Ask the backend to cancel one run. */
   cancel(requestId: string): Promise<unknown>

@@ -23,15 +23,16 @@ vi.mock('@/features/terminal/services/terminal-session-ids', () => ({
 
 import {
   __resetLiveResourceForTests,
-  digestResourceSnapshot,
   getLiveResourceState,
   getLiveTrace,
   liveSurfaceId,
   publishLiveResource,
+  recordLiveRefresh,
   readActiveResourceOwner,
   registerLiveSurface,
   type RequestIdentity,
 } from './live-resource'
+import { digestResourceSnapshot } from './snapshot-digest'
 
 function snapshot(sessionId = 'session-a'): ProbeResult {
   return {
@@ -138,6 +139,28 @@ describe('live resource owner and surface', () => {
       ),
     ).toBe(false)
     expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('advances the revision when the live card refreshes', () => {
+    const { identity } = setup()
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(true)
+    expect(recordLiveRefresh(snapshot(), 'c'.repeat(64))).toBe(true)
+    expect(getLiveResourceState()?.identity.revision).toBe(2)
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(false)
   })
 
   it('hashes a snapshot deterministically regardless of key order', async () => {

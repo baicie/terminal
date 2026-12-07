@@ -45,6 +45,7 @@ export function LiveResourcePanel({
   )
   const surfaceId = target ? liveSurfaceIdFromTarget(target) : null
   const visible = record !== null && record.surfaceId === surfaceId
+  const showPanel = visible || createError !== null
 
   useEffect(() => subscribeLiveResource(() => setRecord(getLiveResourceState())), [])
 
@@ -92,11 +93,11 @@ export function LiveResourcePanel({
   if (!target || !surfaceId) return null
   return (
     <section
-      className={visible ? 'rounded-md border bg-background p-3' : 'hidden'}
+      className={showPanel ? 'rounded-md border bg-background p-3' : 'hidden'}
       data-testid="genui-live-resource"
       data-surface-id={surfaceId}
-      data-correlation-id={visible ? record.identity.correlationId : ''}
-      data-snapshot-digest={visible ? record.identity.snapshotDigest : ''}
+      data-correlation-id={visible ? record?.identity.correlationId ?? '' : ''}
+      data-snapshot-digest={visible ? record?.identity.snapshotDigest ?? '' : ''}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <div>

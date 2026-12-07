@@ -32,6 +32,7 @@ export type ToolExecutor = (input: {
   toolCallId: string
   requestId: string
   correlationId: string
+  signal?: AbortSignal
 }) => Promise<ToolExecutionResult>
 
 export interface ToolTurnHandlers {
@@ -62,10 +63,21 @@ export async function generateWithToolTurn(
   ) => Promise<AiGenerateOutcome>,
   runTool: ToolExecutor | undefined,
   handlers: ToolTurnHandlers,
+  signal?: AbortSignal,
 ): Promise<ToolTurnResult> {
   let delegated = false
   let secondPass: Promise<void> | undefined
   const correlationId = `live:${request.requestId}`
+  const applySecondPass = (event: AiBackendEvent): void => {
+    if (event.type === 'toolCall') {
+      handlers.fail({
+        kind: 'bad-response',
+        message: 'The model requested a second tool turn.',
+      })
+      return
+    }
+    handlers.apply(event)
+  }
   const outcome = await generate(request, event => {
     if (event.type !== 'toolCall') {
       handlers.apply(event)
@@ -75,6 +87,17 @@ export async function generateWithToolTurn(
       handlers.fail({
         kind: 'bad-response',
         message: 'The model selected an unsupported tool.',
+      })
+      return
+    }
+    if (
+      request.action !== 'inspect-server-resource' ||
+      request.toolResult !== undefined ||
+      !runTool
+    ) {
+      handlers.fail({
+        kind: 'bad-response',
+        message: 'The model requested a tool on a turn that does not allow one.',
       })
       return
     }
@@ -91,16 +114,18 @@ export async function generateWithToolTurn(
       toolCallId: event.id,
       requestId: request.requestId,
       correlationId,
+      ...(signal ? { signal } : {}),
     }).then(async result => {
-      if (!handlers.live()) return
+      if (!handlers.live() || signal?.aborted) return
       if (!result.ok) {
         handlers.fail({ kind: 'bad-response', message: result.reason })
         return
       }
       handlers.start()
+      if (!handlers.live() || signal?.aborted) return
       const second = await generate(
         { ...request, toolResult: result.text },
-        handlers.apply,
+        applySecondPass,
       )
       if (!second.sent && second.failure) handlers.fail(second.failure)
     })

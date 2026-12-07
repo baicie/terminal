@@ -66,6 +66,7 @@ export type StartResult =
 export class AiRunner {
   private state: AiRun = idleRun()
   private currentRunId: string | null = null
+  private abortController: AbortController | null = null
   /** Unique request ids; see `run-id-issuer.ts` for why the caller's are not enough. */
   private readonly runIds = new RunIdIssuer()
   private readonly listeners = new Set<(state: AiRun) => void>()
@@ -135,6 +136,8 @@ export class AiRunner {
 
     const runId = this.runIds.next(this.deps.nextRunId())
     this.currentRunId = runId
+    const controller = new AbortController()
+    this.abortController = controller
     this.transition({
       type: 'prepare',
       runId,
@@ -146,40 +149,50 @@ export class AiRunner {
     const ipcContext = contextForIpc(input.context)
     this.transition({ type: 'start', runId })
 
-    // Not awaited: the caller gets the run id immediately and observes progress
-    // through `onState`. Waiting here would make the UI block for the whole answer.
-    void this.pump(runId, {
-      requestId: runId,
-      profileId: input.profile.id,
-      action: input.action,
-      context: ipcContext,
-    })
+    void this.pump(
+      runId,
+      {
+        requestId: runId,
+        profileId: input.profile.id,
+        action: input.action,
+        context: ipcContext,
+      },
+      controller.signal,
+    )
     return { ok: true, runId }
   }
 
   /** Cancel the current run. Idempotent, and a no-op when nothing is running. */
   cancel(): void {
     if (!this.state.runId) return
-    // The backend holds the flag, so the rejection here is not ours to interpret:
-    // a run that already finished has nothing to cancel, and the stream's own
-    // terminal event is what moves the state.
+    this.abortController?.abort()
     void this.deps.cancel(this.state.runId).catch(() => undefined)
     this.transition({ type: 'cancel', runId: this.state.runId })
   }
 
   /** Tell the runner the visible session changed, so a result can be marked stale. */
   sessionChanged(visibleSessionId: string | null): void {
+    if (
+      this.state.status !== 'idle' &&
+      this.state.sessionId !== visibleSessionId
+    ) {
+      this.abortController?.abort()
+      void this.deps.cancel(this.state.runId).catch(() => undefined)
+    }
     this.transition({ type: 'session-changed', visibleSessionId })
   }
 
   /** Clear the current run. */
   reset(): void {
+    this.abortController?.abort()
+    this.abortController = null
     this.transition({ type: 'reset' })
   }
 
   private async pump(
     runId: string,
     request: Parameters<AiRuntimeDeps['generate']>[0],
+    signal: AbortSignal,
   ): Promise<void> {
     try {
       const { outcome } = await generateWithToolTurn(
@@ -189,16 +202,18 @@ export class AiRunner {
         {
           apply: event => this.applyBackendEvent(runId, event),
           start: () => this.transition({ type: 'start', runId }),
-          live: () => this.state.runId === runId && isRunning(this.state),
+          live: () =>
+            this.state.runId === runId &&
+            isRunning(this.state) &&
+            this.state.status !== 'cancelling',
           fail: failure => {
             if (this.state.runId === runId) {
               this.transition({ type: 'fail', runId, failure })
             }
           },
         },
+        signal,
       )
-      // A refusal never reached a socket. The state machine shows it as a failure of
-      // this run, with the backend's sentence, so the dock has one thing to render.
       if (
         !outcome.sent &&
         outcome.failure !== undefined &&
@@ -226,11 +241,12 @@ export class AiRunner {
       }
     } finally {
       if (this.state.runId === runId && this.state.status === 'cancelling') {
-        // The stream closed after a cancel: acknowledge it so the UI stops showing
-        // "cancelling" forever.
         this.transition({ type: 'cancelled', runId })
       }
       if (this.currentRunId === runId) this.currentRunId = null
+      if (this.abortController?.signal === signal) {
+        this.abortController = null
+      }
     }
   }
 
@@ -270,7 +286,6 @@ export class AiRunner {
     this.state = next
     this.deps.onState(next)
     for (const listener of this.listeners) {
-      // One broken subscriber must not stop the others or the run itself.
       try {
         listener(next)
       } catch {
