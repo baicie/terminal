@@ -285,9 +285,7 @@ fn validate_tool_call(
 /// `Ok(None)` means the response contained no tool call at all. A response that
 /// contains calls is held to the full contract: exactly one call, the registered
 /// name, a non-empty id, and an empty JSON object for arguments.
-pub fn tool_call(
-    payload: &serde_json::Value,
-) -> Result<Option<ResourceToolCall>, AiFailure> {
+pub fn tool_call(payload: &serde_json::Value) -> Result<Option<ResourceToolCall>, AiFailure> {
     let Some(calls) = payload
         .get("choices")
         .and_then(|choices| choices.get(0))
