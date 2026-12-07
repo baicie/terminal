@@ -11,6 +11,10 @@ export default {
   'ai.action.summarize-output': 'Résumer la sortie',
   'ai.action.draft-command': 'Rédiger une commande',
   'ai.action.inspect-server-resource': 'Inspecter les ressources du serveur',
+  'ai.resourcePrompt': 'Que doit inspecter le modèle ?',
+  'ai.resourcePromptHint':
+    'Seul l’outil est choisi par le modèle. L’hôte actif, la session SSH et la commande restent dans l’application.',
+  'ai.resourcePromptDefault': 'Inspecter les ressources du serveur actif.',
   'ai.selectSomething':
     'Sélectionnez du texte dans le terminal pour utiliser l’assistant.',
   'ai.contextPreview': 'Ce texte sera envoyé ({{bytes}} octets) :',
@@ -53,6 +57,9 @@ export default {
   'genui.resource.entry': 'Résultat d’outil local',
   'genui.resource.entryHint':
     'Lit les ressources de l’hôte SSH actif sans utiliser le modèle.',
+  'genui.resource.liveTitle': 'Résultat live choisi par le modèle',
+  'genui.resource.liveHint':
+    'Le modèle a choisi l’outil en lecture seule ; l’hôte, la session et les chiffres viennent du serveur SSH.',
   'genui.resource.noSession': 'Connectez un hôte SSH pour voir ses ressources.',
   'genui.resource.open': 'Voir les ressources du serveur',
   'genui.resource.close': 'Réduire',

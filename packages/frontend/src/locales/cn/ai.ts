@@ -10,6 +10,10 @@ export default {
   'ai.action.summarize-output': '总结输出',
   'ai.action.draft-command': '起草命令',
   'ai.action.inspect-server-resource': '查看服务器资源',
+  'ai.resourcePrompt': '让模型检查什么？',
+  'ai.resourcePromptHint':
+    '模型只选择工具；活动主机、SSH 会话和探测命令都由应用固定。',
+  'ai.resourcePromptDefault': '查看当前服务器资源。',
   'ai.selectSomething': '在终端中选中文本后即可使用。',
   'ai.contextPreview': '将发送以下文本（{{bytes}} 字节）：',
   'ai.originalSelection': '原文选择',
@@ -46,6 +50,9 @@ export default {
   'ai.neverRuns': '这里生成的一切都是文本，不会自动执行。',
   'genui.resource.entry': '本地工具结果',
   'genui.resource.entryHint': '只读读取当前 SSH 主机的资源，不经过模型。',
+  'genui.resource.liveTitle': '模型选择的实时结果',
+  'genui.resource.liveHint':
+    '模型只选择了只读工具；主机、会话和数值都来自真实 SSH 主机。',
   'genui.resource.noSession': '连接 SSH 主机后可查看资源。',
   'genui.resource.open': '查看服务器资源',
   'genui.resource.close': '收起',

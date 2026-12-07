@@ -237,54 +237,125 @@ pub fn full_text(payload: &serde_json::Value) -> Option<&str> {
         .as_str()
 }
 
+/// One accepted tool call. The only registered tool takes no arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceToolCall {
+    pub id: String,
+    pub name: String,
+}
+
+fn bad_response() -> AiFailure {
+    AiFailure::new(AiFailureKind::BadResponse)
+}
+
+/// Validate one call's name, id and arguments.
+///
+/// The provider chooses *whether* to call the tool; it does not get to name a host,
+/// a command, or a second function. A malformed call is a failure, never a normal
+/// text answer: silently falling through would let a model-composed payload look
+/// like the host had executed something.
+fn validate_tool_call(
+    id: &str,
+    name: &str,
+    arguments: Option<&serde_json::Value>,
+) -> Result<ResourceToolCall, AiFailure> {
+    if id.trim().is_empty() || name != RESOURCE_TOOL_NAME {
+        return Err(bad_response());
+    }
+    match arguments {
+        None => {}
+        Some(serde_json::Value::String(raw)) => {
+            let parsed: serde_json::Value =
+                serde_json::from_str(raw).map_err(|_| bad_response())?;
+            if parsed != serde_json::json!({}) {
+                return Err(bad_response());
+            }
+        }
+        Some(serde_json::Value::Object(map)) if map.is_empty() => {}
+        Some(_) => return Err(bad_response()),
+    }
+    Ok(ResourceToolCall {
+        id: id.to_string(),
+        name: name.to_string(),
+    })
+}
+
 /// The tool call in a non-streamed response, if the model asked for one.
 ///
-/// Only the fixed resource tool is accepted. A provider that invents another name
-/// gets no call routed: the host would refuse it anyway, and returning an empty
-/// answer is the honest result rather than a fabricated function.
-pub fn tool_call(payload: &serde_json::Value) -> Option<(String, String)> {
-    let calls = payload
-        .get("choices")?
-        .get(0)?
-        .get("message")?
-        .get("tool_calls")?
-        .as_array()?;
-    let call = calls.first()?;
-    let name = call.get("function")?.get("name")?.as_str()?;
-    if name != RESOURCE_TOOL_NAME {
-        return None;
+/// `Ok(None)` means the response contained no tool call at all. A response that
+/// contains calls is held to the full contract: exactly one call, the registered
+/// name, a non-empty id, and an empty JSON object for arguments.
+pub fn tool_call(payload: &serde_json::Value) -> Result<Option<ResourceToolCall>, AiFailure> {
+    let Some(calls) = payload
+        .get("choices")
+        .and_then(|choices| choices.get(0))
+        .and_then(|message| message.get("message"))
+        .and_then(|message| message.get("tool_calls"))
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(None);
+    };
+    if calls.is_empty() {
+        return Ok(None);
     }
+    if calls.len() != 1 {
+        return Err(bad_response());
+    }
+    let call = &calls[0];
     let id = call
         .get("id")
-        .and_then(|value| value.as_str())
-        .unwrap_or("");
-    Some((id.to_string(), name.to_string()))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let name = call
+        .get("function")
+        .and_then(|function| function.get("name"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    validate_tool_call(
+        id,
+        name,
+        call.get("function")
+            .and_then(|function| function.get("arguments")),
+    )
+    .map(Some)
 }
 
 /// The tool call assembled from streamed deltas.
 ///
-/// Providers stream the name in one delta and (sometimes) the id in another. The
-/// name is what matters; the id is recorded for provenance but cannot be required,
-/// because a provider that omits it still made a valid choice.
-pub fn streamed_tool_call(calls: &[serde_json::Value]) -> Option<(String, String)> {
-    let mut id = String::new();
-    let mut name = String::new();
-    for call in calls {
-        if let Some(value) = call.get("id").and_then(|value| value.as_str()) {
-            id.push_str(value);
-        }
-        if let Some(value) = call
-            .get("function")
-            .and_then(|function| function.get("name"))
-            .and_then(|value| value.as_str())
-        {
-            name.push_str(value);
-        }
+/// Providers stream the name, id and arguments in separate frames. After the merge,
+/// the same validator as the non-streamed path is applied. More than one call is a
+/// refusal: this tool reads one active host, and two probes would be an execution
+/// surface the model does not own.
+pub fn streamed_tool_call(
+    calls: &[serde_json::Value],
+) -> Result<Option<ResourceToolCall>, AiFailure> {
+    let mut non_empty = calls
+        .iter()
+        .filter(|call| !call.is_null())
+        .collect::<Vec<_>>();
+    if non_empty.is_empty() {
+        return Ok(None);
     }
-    if name != RESOURCE_TOOL_NAME {
-        return None;
+    if non_empty.len() != 1 {
+        return Err(bad_response());
     }
-    Some((id, name))
+    let call = non_empty.pop().expect("length checked");
+    let id = call
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let name = call
+        .get("function")
+        .and_then(|function| function.get("name"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    validate_tool_call(
+        id,
+        name,
+        call.get("function")
+            .and_then(|function| function.get("arguments")),
+    )
+    .map(Some)
 }
 
 fn client(request_timeout: Duration) -> reqwest::Client {
@@ -388,9 +459,21 @@ pub async fn run(
             .await
             .map_err(|_| AiFailure::new(AiFailureKind::BadResponse))?;
         if request.tools {
-            if let Some((id, name)) = tool_call(&payload) {
-                emit(AiEvent::ToolCall { id, name });
-                return Ok(());
+            match tool_call(&payload) {
+                Ok(Some(call)) => {
+                    emit(AiEvent::ToolCall {
+                        id: call.id,
+                        name: call.name,
+                    });
+                    return Ok(());
+                }
+                Ok(None) => {}
+                Err(failure) => {
+                    emit(AiEvent::Failed {
+                        failure: failure.clone(),
+                    });
+                    return Err(failure);
+                }
             }
         }
         let Some(text) = full_text(&payload) else {
@@ -481,9 +564,21 @@ pub async fn run(
                     // completion path; the check after the loop only covers a stream
                     // that closed without `[DONE]`.
                     if request.tools {
-                        if let Some((id, name)) = streamed_tool_call(&tool_calls) {
-                            emit(AiEvent::ToolCall { id, name });
-                            return Ok(());
+                        match streamed_tool_call(&tool_calls) {
+                            Ok(Some(call)) => {
+                                emit(AiEvent::ToolCall {
+                                    id: call.id,
+                                    name: call.name,
+                                });
+                                return Ok(());
+                            }
+                            Ok(None) => {}
+                            Err(failure) => {
+                                emit(AiEvent::Failed {
+                                    failure: failure.clone(),
+                                });
+                                return Err(failure);
+                            }
                         }
                     }
                     emit(AiEvent::Done);
@@ -535,9 +630,21 @@ pub async fn run(
         return Err(failure);
     }
     if request.tools {
-        if let Some((id, name)) = streamed_tool_call(&tool_calls) {
-            emit(AiEvent::ToolCall { id, name });
-            return Ok(());
+        match streamed_tool_call(&tool_calls) {
+            Ok(Some(call)) => {
+                emit(AiEvent::ToolCall {
+                    id: call.id,
+                    name: call.name,
+                });
+                return Ok(());
+            }
+            Ok(None) => {}
+            Err(failure) => {
+                emit(AiEvent::Failed {
+                    failure: failure.clone(),
+                });
+                return Err(failure);
+            }
         }
     }
     if !saw_content {

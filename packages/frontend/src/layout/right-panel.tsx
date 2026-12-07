@@ -138,8 +138,8 @@ export function RightPanel({
           profiles={ai.profiles}
           available={ai.available}
           selectedText={selection?.text ?? null}
-          sessionId={selection?.sessionId ?? null}
-          backendSessionId={selection?.backendSessionId ?? null}
+          sessionId={selection?.sessionId ?? activeTab?.id ?? null}
+          backendSessionId={selection?.backendSessionId ?? aiSessionId}
           hostId={activeTab?.hostId ?? null}
           sshSessionId={aiSessionId}
           hostLabel={activeTab?.label ?? null}

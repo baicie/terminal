@@ -4,7 +4,11 @@ import { defineGenUiElements } from '@zeus-web/genui/wc'
 import { defineCustomElements as defineButtonElements } from '@zeus-web/button/wc'
 import type { InspectorBinding } from './inspector-owner'
 import { createInspectorOwner } from './inspector-owner'
-import type { ResourceLabels, ResourceTarget } from './server-resource'
+import type {
+  ResourceCommitMeta,
+  ResourceLabels,
+  ResourceTarget,
+} from './server-resource'
 import {
   createServerResourceSurface,
   projectPhase,
@@ -16,11 +20,13 @@ import {
   isStale,
   type ProbeResult,
 } from '@/features/inspector/server-inspector'
+import { getLiveResourceState, recordLiveTrace } from './live-resource'
 
 let surfaceCounter = 0
 
 export interface ResourceCardMount {
   readonly surfaceId: string
+  commit(snapshot: ProbeResult, meta?: ResourceCommitMeta): boolean
   refresh(): Promise<void>
   onAction(input: unknown): void
   close(): void
@@ -32,6 +38,10 @@ export interface ResourceCardMountOptions {
   host: HTMLElement
   createError: (message: string) => void
   readActive?: () => { hostId: string; sessionId: string } | null
+  /** The live path supplies a stable id; the manual card keeps its counter. */
+  surfaceId?: string
+  /** A model-owned surface must wait for a snapshot instead of probing on mount. */
+  autoRefresh?: boolean
 }
 
 /** Mount one resource card and transfer the controller's ownership here. */
@@ -58,6 +68,7 @@ export function mountResourceCard(
     runInspectorProbe,
   )
   const surfaceId =
+    options.surfaceId ??
     'terminal-resource-' + target.sessionId + '-' + (surfaceCounter += 1)
   const controller = createGenUiController({
     onAction: action => {
@@ -80,17 +91,39 @@ export function mountResourceCard(
     }
   ).binding = { controller, surfaceId }
 
+  let lastRevision = -1
+  const commitSnapshot = (
+    snapshot: ProbeResult,
+    meta?: ResourceCommitMeta,
+  ): boolean => {
+    if (meta?.revision !== undefined) {
+      if (meta.revision <= lastRevision) return false
+      lastRevision = meta.revision
+    }
+    latest = snapshot
+    stale = false
+    const projected = projectProbeResult(snapshot, labels, meta)
+    const readings = controller.updateData(
+      surfaceId,
+      '/readings',
+      projected.readings,
+    )
+    const status = controller.updateData(surfaceId, '/status', projected.status)
+    if (!readings.ok || !status.ok) return false
+    if (meta?.correlationId) element.dataset.correlationId = meta.correlationId
+    if (meta?.snapshotDigest) {
+      element.dataset.snapshotDigest = meta.snapshotDigest
+    }
+    return true
+  }
+
   binding = owner(
     { hostId: target.hostId, sessionId: target.sessionId },
     surfaceId,
     (phase, lastSuccess, failure) => {
       if (!active) return
       if (phase === 'ready' && lastSuccess) {
-        latest = lastSuccess
-        stale = false
-        const projected = projectProbeResult(lastSuccess, labels)
-        controller.updateData(surfaceId, '/readings', projected.readings)
-        controller.updateData(surfaceId, '/status', projected.status)
+        commitSnapshot(lastSuccess)
         return
       }
       controller.updateData(
@@ -100,9 +133,12 @@ export function mountResourceCard(
       )
     },
   )
-  const start = setTimeout(() => {
-    if (active) void binding?.refreshCurrentHost()
-  }, 0)
+  const start =
+    options.autoRefresh === false
+      ? null
+      : setTimeout(() => {
+          if (active) void binding?.refreshCurrentHost()
+        }, 0)
   const staleTimer = setInterval(() => {
     if (!active || latest === null) return
     const nextStale = isStale(latest, Date.now())
@@ -117,13 +153,23 @@ export function mountResourceCard(
 
   return {
     surfaceId,
+    commit: commitSnapshot,
     refresh: () => (binding ? binding.refreshCurrentHost() : Promise.resolve()),
     onAction: input => {
+      const live = getLiveResourceState()
+      if (live?.surfaceId === surfaceId && isRefreshAction(input)) {
+        recordLiveTrace({
+          type: 'action.refresh',
+          correlationId: live.identity.correlationId,
+          surfaceId,
+          requestId: live.identity.requestId,
+        })
+      }
       if (binding) void binding.onAction(input)
     },
     close: () => {
       active = false
-      clearTimeout(start)
+      if (start !== null) clearTimeout(start)
       clearInterval(staleTimer)
       binding?.dispose()
       ;(element as HTMLElement & { binding?: unknown }).binding = null
@@ -131,4 +177,14 @@ export function mountResourceCard(
       element.remove()
     },
   }
+}
+
+function isRefreshAction(input: unknown): boolean {
+  if (input === null || typeof input !== 'object') return false
+  const action = (input as { action?: unknown }).action
+  return (
+    action !== null &&
+    typeof action === 'object' &&
+    (action as { name?: unknown }).name === 'refresh_inspector'
+  )
 }

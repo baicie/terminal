@@ -17,6 +17,7 @@ export interface AiRuntimeDeps {
   runResourceTool?(input: {
     toolCallId: string
     requestId: string
+    correlationId: string
   }): Promise<ToolExecutionResult>
   /** Ask the backend to cancel one run. */
   cancel(requestId: string): Promise<unknown>

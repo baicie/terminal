@@ -17,13 +17,13 @@ import {
 } from '@/features/ai/ai-run-state'
 import { profileProblem } from '@/features/ai/model-profile'
 import { useAiDockReview } from '@/features/ai/use-ai-dock-review'
-import { AiDockResult } from './ai-dock-result'
 import { AiDockConfig } from './ai-dock-config'
-import { AiDockContextEditor } from './ai-dock-context-editor'
+import { AiDockReviewArea } from './ai-dock-review-area'
 import { AiSaveSnippetDialog } from './ai-save-snippet-dialog'
 import { AiDockHeader, AiDockNotice } from './ai-dock-chrome'
 import { AiDockFeatureOff } from './ai-dock-feature-off'
 import { AiDockResourceEntry } from './ai-dock-resource-entry'
+import { AiDockLiveResource } from './ai-dock-live-resource'
 import type { AiDockProps } from './ai-dock-props'
 
 export function AiDock({
@@ -56,7 +56,16 @@ export function AiDock({
   const [profileId, setProfileId] = useState<string>(
     () => profiles[0]?.id ?? '',
   )
+  useEffect(() => {
+    if (profiles.length === 0) return
+    if (!profiles.some(candidate => candidate.id === profileId)) {
+      setProfileId(profiles[0].id)
+    }
+  }, [profileId, profiles])
   const [action, setAction] = useState<AiAction>('explain-selection')
+  const resourcePrompt = t('ai.resourcePromptDefault')
+  const contextText =
+    action === 'inspect-server-resource' ? resourcePrompt : selectedText
 
   const profile = useMemo(
     () => profiles.find(candidate => candidate.id === profileId) ?? null,
@@ -79,7 +88,7 @@ export function AiDock({
     retry,
   } = useAiDockReview({
     runner,
-    selectedText,
+    selectedText: contextText,
     sessionId,
     backendSessionId,
     hostId,
@@ -134,49 +143,34 @@ export function AiDock({
             readActive={readActiveSshTarget}
           />
 
-          {!candidate && (
-            <p
-              className="text-sm text-muted-foreground"
-              data-testid="ai-no-selection"
-            >
-              {t('ai.selectSomething')}
-            </p>
-          )}
+          <AiDockLiveResource
+            hostId={hostId}
+            sessionId={sshSessionId}
+            hostLabel={hostLabel}
+            readActive={readActiveSshTarget}
+          />
 
-          {selectedText && !approved && (
-            <AiDockContextEditor
-              originalText={selectedText}
-              draft={draft}
-              problem={contextProblem}
-              disabled={Boolean(profileIssue)}
-              sending={sending}
-              digesting={digesting}
-              onDraftChange={setDraft}
-              onRestore={restore}
-              onSend={() => void start()}
-            />
-          )}
-
-          {refusal && (
-            <p
-              className="text-sm text-destructive"
-              role="alert"
-              data-testid="ai-refusal"
-            >
-              {refusal}
-            </p>
-          )}
-
-          {approved && (
-            <AiDockResult
-              runner={runner}
-              run={run}
-              copied={copied}
-              onCopied={() => setCopied(true)}
-              onSaveSnippet={saveSnippet}
-              onRetry={retry}
-            />
-          )}
+          <AiDockReviewArea
+            action={action}
+            candidate={candidate !== null}
+            approved={approved !== null}
+            selectedText={selectedText}
+            draft={draft}
+            contextProblem={contextProblem}
+            profileIssue={profileIssue}
+            sending={sending}
+            digesting={digesting}
+            refusal={refusal}
+            runner={runner}
+            run={run}
+            copied={copied}
+            setCopied={setCopied}
+            setDraft={setDraft}
+            onRestore={restore}
+            onStart={() => void start()}
+            onRetry={retry}
+            onSaveSnippet={saveSnippet}
+          />
         </div>
       </ScrollArea>
 
