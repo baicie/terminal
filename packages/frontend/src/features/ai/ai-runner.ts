@@ -177,6 +177,7 @@ export class AiRunner {
       this.state.sessionId !== visibleSessionId
     ) {
       this.abortController?.abort()
+      void this.deps.cancel(this.state.runId).catch(() => undefined)
     }
     this.transition({ type: 'session-changed', visibleSessionId })
   }
