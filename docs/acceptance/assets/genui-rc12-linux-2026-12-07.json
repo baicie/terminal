@@ -1,0 +1,48 @@
+{
+  "case": "e2e-12",
+  "verdict": "PASS",
+  "recordedAt": "2026-12-07T11:06:54.369Z",
+  "runId": "gui-1796641288834-5332",
+  "invocationId": "gui-1796641288834-5332/e2e-12",
+  "provenance": {
+    "sourceFingerprint": "a4730483980554e7e96b22a73319fdeca9550529c72cb75673469b308645b14b",
+    "binarySha256": "e1a00cedff1fc751d15125af3294d118d451d0cf65259726cf7a3a2fa2a3cfa7",
+    "buildManifestSha256": "4b55eaf2708bfb058cbcd93dcaf719d3403b4025eb8dbbe275695f3259abc374",
+    "runtimePreflightResult": "PASS",
+    "workflowRunId": "47804462135",
+    "jobId": "linux"
+  },
+  "platform": {
+    "platform": "linux",
+    "release": "7.0.0-1020-azure",
+    "arch": "x64",
+    "node": "v24.16.0",
+    "osVersion": "#21-Ubuntu SMP PREEMPT Tue Oct 27 22:34:38 UTC 2026"
+  },
+  "source": {
+    "sha": "12445295cc69afa878edb1cb848a559f352cc034",
+    "branch": "HEAD",
+    "dirty": false
+  },
+  "binary": {
+    "path": "src-tauri/target/release/terminal",
+    "sha256": "e1a00cedff1fc751d15125af3294d118d451d0cf65259726cf7a3a2fa2a3cfa7",
+    "bytes": 53015160
+  },
+  "window": null,
+  "terminal": null,
+  "command": null,
+  "screenshot": "e2e/gui/artifacts/e2e-12/screens/e2e-12-1796641614281.png",
+  "extra": {
+    "notes": [
+      "connect E2E Local: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
+      "connect E2E Second: {\"connected\":true,\"label\":\"E2E Second\",\"remote\":2}",
+      "open card: {\"opened\":true}",
+      "host A: {\"disk\":\"Disk (/)44\",\"host\":\"E2E Second\",\"memory\":\"Memory13\",\"observed\":\"Observed: 12/7/2026, 11:06:33 AM\",\"status\":\"Collected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E SecondMemory13Memory detail: 2.1 GiB / 15.6 GiBDisk (/)44Disk detail: 63.5 GiB / 144.3 GiBCPUN/A1-minute load3.28Uptime: 13mObserved: 12/7/2026, 11:06:33 AMCollectedCollected with: uname -s · echo \\\"os=$(uname -s)\\\"; echo \\\"uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)\\\"; echo \\\"load=$(cat /proc/loadavg 2>/dev/null | cut -d\\\" \\\" -f1-3)\\\"; echo \\\"mem=$(free -b 2>/dev/null | awk '/^Mem:/ {print $2\\\" \\\"$3}')\\\"; echo \\\"disk=$(df -B1 / 2>/dev/null | awk 'NR==2 {print $2\\\" \\\"$3}')\\\"Refresh\"}",
+      "host B: {\"disk\":\"Disk (/)44\",\"host\":\"E2E Local\",\"memory\":\"Memory13\",\"observed\":\"Observed: 12/7/2026, 11:06:53 AM\",\"status\":\"Collected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E LocalMemory13Memory detail: 2.0 GiB / 15.6 GiBDisk (/)44Disk detail: 63.5 GiB / 144.3 GiBCPUN/A1-minute load2.35Uptime: 14mObserved: 12/7/2026, 11:06:53 AMCollectedCollected with: uname -s · echo \\\"os=$(uname -s)\\\"; echo \\\"uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)\\\"; echo \\\"load=$(cat /proc/loadavg 2>/dev/null | cut -d\\\" \\\" -f1-3)\\\"; echo \\\"mem=$(free -b 2>/dev/null | awk '/^Mem:/ {print $2\\\" \\\"$3}')\\\"; echo \\\"disk=$(df -B1 / 2>/dev/null | awk 'NR==2 {print $2\\\" \\\"$3}')\\\"Refresh\"}",
+      "back: {\"disk\":\"Disk (/)44\",\"host\":\"E2E Second\",\"memory\":\"Memory13\",\"observed\":\"Observed: 12/7/2026, 11:06:53 AM\",\"status\":\"Collected\",\"text\":\"Local tool result · Server resourcesCollapseServer resourcesE2E SecondMemory13Memory detail: 2.0 GiB / 15.6 GiBDisk (/)44Disk detail: 63.5 GiB / 144.3 GiBCPUN/A1-minute load2.35Uptime: 14mObserved: 12/7/2026, 11:06:53 AMCollectedCollected with: uname -s · echo \\\"os=$(uname -s)\\\"; echo \\\"uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null)\\\"; echo \\\"load=$(cat /proc/loadavg 2>/dev/null | cut -d\\\" \\\" -f1-3)\\\"; echo \\\"mem=$(free -b 2>/dev/null | awk '/^Mem:/ {print $2\\\" \\\"$3}')\\\"; echo \\\"disk=$(df -B1 / 2>/dev/null | awk 'NR==2 {print $2\\\" \\\"$3}')\\\"Refresh\"}",
+      "after close: {\"canvas\":true,\"card\":false,\"remoteTabs\":2}"
+    ],
+    "failures": []
+  }
+}
