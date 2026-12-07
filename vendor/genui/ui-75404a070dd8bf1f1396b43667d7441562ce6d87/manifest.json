@@ -1,0 +1,61 @@
+{
+  "uiCommit": "75404a070dd8bf1f1396b43667d7441562ce6d87",
+  "version": "0.2.0-rc.12",
+  "packages": {
+    "@zeus-web/ai-core": {
+      "fileName": "ai-core-0.2.0-rc.12.tgz",
+      "integrity": "sha512-63VGYgppeGDTcybXr7VSBfFPRlBWcTK7SG4Fgh4QqiG2Tyj3CjVBNX1197B/u0PqCLpKKsKYoFVpU+WFWfqz/g==",
+      "sha256": "91605e4b69dda16cdc2941d8d72ac0fcc709c41d710fdb9a2852867452639a85"
+    },
+    "@zeus-web/ai-primitives": {
+      "fileName": "ai-primitives-0.2.0-rc.12.tgz",
+      "integrity": "sha512-OkRdFd7K56fvh93clyESM4b9eVJwnWJHSoJOJ3roi0ljJ5zKf8UoenRqQas26JK9R6JZpxlYdiF2Ia96ShyoeA==",
+      "sha256": "8fa86e9c924b939937e7991e44df90437d472413a38a7f474c77f834581feed6"
+    },
+    "@zeus-web/ai-wc": {
+      "fileName": "ai-wc-0.2.0-rc.12.tgz",
+      "integrity": "sha512-+aSCnnW5aKT3ZlqRy3jy3fvsi9Gi8qcq5ORPZrbFr2jP6/zxF6EUhjynR8U2mUbimimkLKB5SYo7MMhC63WyoA==",
+      "sha256": "42e4300e9ae259602148ba51eaad2094a0b25e2d08f1253fbde3376d2e8ffe28"
+    },
+    "@zeus-web/button": {
+      "fileName": "button-0.2.0-rc.12.tgz",
+      "integrity": "sha512-fHsN8DviXksRBjgFZjyU4LAZuNPn3igCAvB1D/gWDg/w44WZR/u5GoYFzPvj2CQpoGnTeKK8Q12/VGwgJN39ZA==",
+      "sha256": "bfaf75a8c5c1d830bac6643f57b68e15cf613b010e122069131d2bef9264406e"
+    },
+    "@zeus-web/card": {
+      "fileName": "card-0.2.0-rc.12.tgz",
+      "integrity": "sha512-zz4j+n1L8tdovmt3nC6IIuaYSsaBq/jcquElBpIrJotTHdLeeIvjY7bS0Yp4TvmBaUAIeT9r5aUUlp772O1nCA==",
+      "sha256": "bfd5a793cfc6b9ff042022a2ee42ee320b22f0e0bcba8fa61fb778c867227d9e"
+    },
+    "@zeus-web/data-grid": {
+      "fileName": "data-grid-0.2.0-rc.12.tgz",
+      "integrity": "sha512-XvpeZGzMuQCA34mN869Wf6WZ2aOFVAXXgnHABdUje2D/Gd6fcGngqbWXvXrxbUhchbjJy47uwe8r5CK8hA+rcQ==",
+      "sha256": "4dfe2cd94081b7f301113fd992b3adb2542fef5347bb907000b50ba5ef03c14b"
+    },
+    "@zeus-web/genui": {
+      "fileName": "genui-0.2.0-rc.12.tgz",
+      "integrity": "sha512-82xWqLAppS2weDLhktpLBSwkNF0MUaYAvmC0cdYVJJJt2vFapzhuiU4mqRqPCxk+rRyy8E9T5UUfUEvQF8wFMQ==",
+      "sha256": "2a18033e8362cfd4125d07fdd648c25750236c4ee48b50e130d0bbca0e688206"
+    },
+    "@zeus-web/input": {
+      "fileName": "input-0.2.0-rc.12.tgz",
+      "integrity": "sha512-dpZujVZDss5jLQUtNA6Dm1X//Yj8YpB5C/tEGT1SVdjIvPwc3HjUMxQDS/oOprE9hnaWbZMc69fbRkoLib4Huw==",
+      "sha256": "632d3befc4cf18755dd4ae616e10e9eb2fadfe5a69c4d7d06663cebb13f9c893"
+    },
+    "@zeus-web/select": {
+      "fileName": "select-0.2.0-rc.12.tgz",
+      "integrity": "sha512-bS0VsB+Wfs6JJQkm+Tj2wc4c0L4zYkcABI7YkusW6lOmp39vxcRmQD+i9M8Ze94ikYj/JNpFbKoH8L+un9Uspg==",
+      "sha256": "408d5170be77b27ec929e798f059372bf1afc7d554745a6e1043c267522bae8b"
+    },
+    "@zeus-web/virtual": {
+      "fileName": "virtual-0.2.0-rc.12.tgz",
+      "integrity": "sha512-Y58DC04q5mhCiRhu+HUIudIw4JErrXYSmHYm9GwRsW4K1Giig4rSN1+Nd8qwS9rdQFRZ51An7mk98ksqgUE+PQ==",
+      "sha256": "0a03e5951d7adadb8981dca579618a4f0ca76092d83b0012da62cc00a8b3b6da"
+    },
+    "@zeus-web/zeus-compat": {
+      "fileName": "zeus-compat-0.2.0-rc.12.tgz",
+      "integrity": "sha512-Vou7HFonMI7Plz1QE8Fj0Qccz1wkXW2dzIvNILzvmeStguDJhLjKCRAuG7poEVIb7aCG8M28EE55N1hGnN7eOg==",
+      "sha256": "354a80cd89aae5fceef55a2d844215e21e2ddafa297d8acf65aae747405d6af1"
+    }
+  }
+}

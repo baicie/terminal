@@ -5,17 +5,17 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@zeus-web/ai-core': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz
-  '@zeus-web/ai-primitives': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz
-  '@zeus-web/ai-wc': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz
-  '@zeus-web/button': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz
-  '@zeus-web/card': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz
-  '@zeus-web/data-grid': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz
-  '@zeus-web/genui': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz
-  '@zeus-web/input': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz
-  '@zeus-web/select': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz
-  '@zeus-web/virtual': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz
-  '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz
+  '@zeus-web/ai-core': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz
+  '@zeus-web/ai-primitives': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz
+  '@zeus-web/ai-wc': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz
+  '@zeus-web/button': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz
+  '@zeus-web/card': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz
+  '@zeus-web/data-grid': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz
+  '@zeus-web/genui': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz
+  '@zeus-web/input': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz
+  '@zeus-web/select': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz
+  '@zeus-web/virtual': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz
+  '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz
   body-parser: 2.4.0
   cross-spawn: 7.1.1
   deepmerge-ts: 8.0.1
@@ -170,38 +170,38 @@ importers:
         specifier: 0.19.0
         version: 0.19.0
       '@zeus-web/ai-core':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz
       '@zeus-web/ai-primitives':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz
       '@zeus-web/ai-wc':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz
       '@zeus-web/button':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/card':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/data-grid':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/genui':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/input':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/select':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/virtual':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
       '@zeus-web/zeus-compat':
-        specifier: file:../../vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz
-        version: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+        specifier: file:../../vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz
+        version: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -3217,8 +3217,8 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@zeus-js/bundler-plugin@0.2.0-rc.8':
-    resolution: {integrity: sha512-nK7ge9UpoaDvXeuYCpbiG+lxb9bTYGwUClAXFW9tjDh2gQ1w5pPr8zmqRwkWJviICiWv6gxfyp2kVLnbEbpRwA==}
+  '@zeus-js/bundler-plugin@0.2.0-rc.11':
+    resolution: {integrity: sha512-ebU+6lEH1XVu8pgsMZ6tCNbHIH4uGE4KCsbpZQoX5JyGm2Jif7VyNrChmRlRmvusBRdw/NqIh7I92LuWdbVUZA==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       rolldown: ^1.0.0
@@ -3232,67 +3232,67 @@ packages:
       vite:
         optional: true
 
-  '@zeus-js/compiler-native-darwin-arm64@0.2.0-rc.8':
-    resolution: {integrity: sha512-h76e5bfp1TUntCV8qwNleO/+u9Y7HVPHCqhIQVru4d/3WCPhJMpHJ99vTUNbGeKrF695+Qxy4seMeasfmrnfqw==}
+  '@zeus-js/compiler-native-darwin-arm64@0.2.0-rc.11':
+    resolution: {integrity: sha512-B/5FxNFdhtnlSoSEsfrNOPnMHqJ4ZNKFSGBEpGcHlhsLoxkOm0oN79qkf5U226pIPNolYWwF3rKXd8WUxPLQsw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@zeus-js/compiler-native-darwin-x64@0.2.0-rc.8':
-    resolution: {integrity: sha512-crw9a2Q/TkgVtflcgHjIgsrskxb3z1A8AQJ0b1xAyRCXehzUSpUcBB4hxpOSyViJUP1nnmzLsk+Or9ys9hc2MA==}
+  '@zeus-js/compiler-native-darwin-x64@0.2.0-rc.11':
+    resolution: {integrity: sha512-UtfL0V+ukc5jxVuV2aBSkpKyZWtNvD6KCOEwCF7gdusUWi7tLee2wjXFLY7ymxUDEB5PrEPn/3wXSqoOa7yhZw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [x64]
     os: [darwin]
 
-  '@zeus-js/compiler-native-linux-arm64-gnu@0.2.0-rc.8':
-    resolution: {integrity: sha512-/nBt/TU7h/KJWXcIsz7sbtFfQXPb1qaeSIa5Kh4KaC5DQEq42K/PXICbxB0xeXb202cp6ZAdGCnfON3cKUgYPw==}
+  '@zeus-js/compiler-native-linux-arm64-gnu@0.2.0-rc.11':
+    resolution: {integrity: sha512-sRWxP4qw9EurzZxWky5g+s0CFtzTLiBSIRzD+fGeOQuXcWu28Kmnkc1f0EVsaTHTRbAgIRQipUkKaMHF5ZIecw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@zeus-js/compiler-native-linux-x64-gnu@0.2.0-rc.8':
-    resolution: {integrity: sha512-JMhuCK12xR8a3CeFivuHoZEOraP8+EJE05oZE/20dOD8q5hAgQDa2QTUez0DqfPLqTID4m9KXTlIbnIPG8YPOQ==}
+  '@zeus-js/compiler-native-linux-x64-gnu@0.2.0-rc.11':
+    resolution: {integrity: sha512-TJVux8veIof9ovNyikebLG3aWOmMMFso0V5UsHjKsDtwPCe2mXbIzQ7t6/GNTtrkkkdsMlmA07IcPi63EyTPAw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@zeus-js/compiler-native-linux-x64-musl@0.2.0-rc.8':
-    resolution: {integrity: sha512-8pY7dVP9S35EhfvHQgEh20Rha7VL4Ge62iglNmJ2qjrl+gmHh3KKI6//+YVtXjkxepqIqMOKpgVolevyucfjJQ==}
+  '@zeus-js/compiler-native-linux-x64-musl@0.2.0-rc.11':
+    resolution: {integrity: sha512-lTfKHUMvqKQwLTJDDgO9h+AHKz8XAUq/BhB6PgaRYdXuQbzJf4wbmhdeY51vSB6b5TbHu0bOXAiBnaAc5/IQ3w==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@zeus-js/compiler-native-win32-arm64-msvc@0.2.0-rc.8':
-    resolution: {integrity: sha512-0ICNGebDhkCUhmSpidLiQxOQE5rY0ukFMXbrWi7OfQDlBZpfYQE/JLkCMfztSTWLgXpQmMgH/y7CXANncsLjMA==}
+  '@zeus-js/compiler-native-win32-arm64-msvc@0.2.0-rc.11':
+    resolution: {integrity: sha512-7G3zKSUM/HMoYnwZT7iMBfnH7miIbp/S5dGlHqc9OQehkLczbLlqni4Xe2uDDIgQtgoC1PLq0NalWsMxcziDtg==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [arm64]
     os: [win32]
 
-  '@zeus-js/compiler-native-win32-x64-msvc@0.2.0-rc.8':
-    resolution: {integrity: sha512-V+ZLm9l0xwisvwVS3R5FU4m4cFq/MZKZyw3gadShzVn9hV6Xi2Fr0t1aU+Vb4QnI8X+EA9+LdnR4DePx31a9lw==}
+  '@zeus-js/compiler-native-win32-x64-msvc@0.2.0-rc.11':
+    resolution: {integrity: sha512-zXav+HhpMOoCbjxHpAIdwgHzVZE0yHKwXRm0XChtJPmsx+W/WG+qqGAzfYajL1q5q9lCAGtjr96sLimHUn27Gw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     cpu: [x64]
     os: [win32]
 
-  '@zeus-js/compiler-native@0.2.0-rc.8':
-    resolution: {integrity: sha512-NoW0NZYkL3S3zJOMPq2DJzjGKP7G32eyIzVpQ13zpYDcUpC/CMo3PtZi/bclwIXMNG7vN2YjOyYgBb++un4D8w==}
+  '@zeus-js/compiler-native@0.2.0-rc.11':
+    resolution: {integrity: sha512-SuCZIFFM0aM8jbnWDzWqzowl3Oyu4jWDuf6YX9JfevnDeqpFSX+nTDNL8wL6V4adpxo2OsCwaU4txNKQzZJofQ==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@zeus-js/component-analyzer@0.2.0-rc.8':
-    resolution: {integrity: sha512-ZOSML5wQEP7rBUV/R6I2jTO23xMfx+vxAJeck/oRE7/SUSY8h0aZnHPHvzKKNDh10L1p7bP3pdbm1RGOur1Vcw==}
+  '@zeus-js/component-analyzer@0.2.0-rc.11':
+    resolution: {integrity: sha512-csjI26jvw4AQUu+jVt6yMaGdOV1sSWNLh+v6GiS69lccNDg/mQd9xXCClo22L6Ss1EuIq7X+i4zntjge275t9g==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@zeus-js/component-dts@0.2.0-rc.8':
-    resolution: {integrity: sha512-2DGvNePMgkKMSz9ZNuHdh0kpBg3z0sxzEOQm1epB28yLTvUBtk7StMG3Tmwj4Xf7j+RA09MO/cBW+IoJqtgD3w==}
+  '@zeus-js/component-dts@0.2.0-rc.11':
+    resolution: {integrity: sha512-0OB37VMOBZVMWr6ndSc1H5zo13I/Bi8ouA59r/l7nlgpW7HydEnKg0yFEd/nqP3VpAehQBnZ3rhuo/IrwUsTjA==}
 
-  '@zeus-js/output-react-wrapper@0.2.0-rc.8':
-    resolution: {integrity: sha512-vNpbBMlo/0Ayf9CcykDaZ84TncC//V/TNSuEn5cqGdTNuqIWfHJvIGrFhNFvbXjpNRIUmImtgxA/gwNiL9oYIg==}
+  '@zeus-js/output-react-wrapper@0.2.0-rc.11':
+    resolution: {integrity: sha512-gVp1hyC/dvf32RC2qElddqbI7ToObtyXKEn+ZYPZo8gTHeGmR1KvY77jOQmtEpXsxQ+cKaPaZcS4M9o/u/Dezw==}
     peerDependencies:
       '@types/react': 17 || 18 || 19
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
       react: '>=18'
       react-dom: '>=18'
     peerDependenciesMeta:
@@ -3305,10 +3305,10 @@ packages:
       react-dom:
         optional: true
 
-  '@zeus-js/output-vue-wrapper@0.2.0-rc.8':
-    resolution: {integrity: sha512-1oj+aFXZf8rkXaXsYUWK+dLNIWhTg1HDVAECnaZnTU6PEUJaTZWk+h4lAqwUHgEb/yQDAS5B8iJPwQ7czkEzeA==}
+  '@zeus-js/output-vue-wrapper@0.2.0-rc.11':
+    resolution: {integrity: sha512-ihbM6+Pnu4WhhhnS0XyWAp3F/Xy6jZ5Cb2YElIS/sadzmqiEa/wDbeA6fonVFH56IV8/f/rE2QzfX9DaH+eoFg==}
     peerDependencies:
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
       vue: '>=3'
     peerDependenciesMeta:
       '@zeus-js/web-c-runtime':
@@ -3316,42 +3316,42 @@ packages:
       vue:
         optional: true
 
-  '@zeus-js/runtime-dom@0.2.0-rc.8':
-    resolution: {integrity: sha512-2zz/0/Y3ry5rBmu7rdLZ2g/vTLcbQ38eqzo3l6+YdkSWCYvb2P+9jdamcirDrIPPKr0SJ7YshNiAhEtsKFqODA==}
+  '@zeus-js/runtime-dom@0.2.0-rc.11':
+    resolution: {integrity: sha512-JPOyTI1rpH5CgHkqIWdkIUlCCb+PW6AVXQp9PSXa0jD9FZE51DVVcmWrRHDy+xQfJGTSCfFrMi5Tw5Z1PLfAqQ==}
 
-  '@zeus-js/runtime-ssr@0.2.0-rc.8':
-    resolution: {integrity: sha512-U+ExUAK8bCfLSpdPtsYKT3VxoliPkYCIe/+8j7qETklp1McoVFD8DQzpJoghweLyVlRC5FcnmTJj0H6tk04DDw==}
+  '@zeus-js/runtime-ssr@0.2.0-rc.11':
+    resolution: {integrity: sha512-pY+JWE3eA7xBBJnHORl0/gK0JieurchPGivBcAAFuNFxX7Q1cLlY4Eo0GBoYSESWqINIGB9SdhJPazVJ+bGmiQ==}
     engines: {node: ^22.18.0 || >=24.11.0}
 
-  '@zeus-js/shared@0.2.0-rc.8':
-    resolution: {integrity: sha512-2CNwDdnOkehgCsaoLqqtJLWgYzW5KzRlIGtaef8PjEBVdDitKJ4e8xhrDA10wTVEcAfl3/TR7IaJCAJefLH2vg==}
+  '@zeus-js/shared@0.2.0-rc.11':
+    resolution: {integrity: sha512-oTwKhtqE356Fhkx1cKd+bwMKMYd/pKF+Rh8/Xqh3Ndz2DZMuMMy6MjyDkBXxix+rwi4UAZxMlv45DbW3HUkFpg==}
 
-  '@zeus-js/signal@0.2.0-rc.8':
-    resolution: {integrity: sha512-XCyXwBCYWEP+eLLFJHJvH3I7oeVFgpnNLtXdchfD90ywOEDfZSVTWlsPMM/FdeCKaVBaStqk0AWb76syLXjg7Q==}
+  '@zeus-js/signal@0.2.0-rc.11':
+    resolution: {integrity: sha512-nikuNmG0RFyE8aLzNTdERkgXr6sYZHGqG6ofDYFe8YYk8xb+5ubDILQcMhyqRm0KWPTcYDAcCgRwLiRtPlHfkA==}
 
-  '@zeus-js/web-c-runtime@0.2.0-rc.8':
-    resolution: {integrity: sha512-xj6o2aYVh2GkJaS/zNGqmBzXIPgj/VebO4tzvNrwvw02qWsHCgJMFk87xjCTnAz2jPG9UdBEPl7+HhZB/y7pvw==}
+  '@zeus-js/web-c-runtime@0.2.0-rc.11':
+    resolution: {integrity: sha512-zLCxTaEAhXjE1jMDXzSuLC78XCoNDaTy+oooY/E5Lxy4KWK1Nh8pjyvy8glmNB9v2XaX228f4kYPdVY/PJhzMQ==}
 
-  '@zeus-js/zeus@0.2.0-rc.8':
-    resolution: {integrity: sha512-Uz4s28lf08qcD0+eVDc2fdjLhNaifGMneJaSiSRaOUkf7FW87qrG8JFYHqiazDxvs95BstogmtuscOAcBx9dWg==}
+  '@zeus-js/zeus@0.2.0-rc.11':
+    resolution: {integrity: sha512-Z3TqzaXrGN+fPKdu/yMkhHVrPq4fk/LqBu59q69lG/UZ0menQEIHjC3EBzW3iXnDoAzlgbQ8v5fZbVLc8VQYvA==}
 
-  '@zeus-web/ai-core@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-haezYdItesbNrmGgxRvJq3ezTGE9XzgoZFFPe+hcb7veLtLJZ8uqRnHoSJhUed2eoqzSDaSlus1uVmOJq7ZEgg==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/ai-core@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-63VGYgppeGDTcybXr7VSBfFPRlBWcTK7SG4Fgh4QqiG2Tyj3CjVBNX1197B/u0PqCLpKKsKYoFVpU+WFWfqz/g==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
 
-  '@zeus-web/ai-primitives@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-gM8vb2gsKjiS1scwKKujabaGI4DgPIlEyGprtWCZ0RCuRhF6O2E1/LlZvCOhp7vtCSWL1aqpMQ4+elESm9mgbA==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/ai-primitives@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-OkRdFd7K56fvh93clyESM4b9eVJwnWJHSoJOJ3roi0ljJ5zKf8UoenRqQas26JK9R6JZpxlYdiF2Ia96ShyoeA==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
 
-  '@zeus-web/ai-wc@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-v3KQqoUfT7w/1p1F4R4V1ilzYPOp8udphEluZJCOHvKwOP1OKlT17hgElTpdOdEAaUgkfMoc480KN6YTYELV7A==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/ai-wc@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-+aSCnnW5aKT3ZlqRy3jy3fvsi9Gi8qcq5ORPZrbFr2jP6/zxF6EUhjynR8U2mUbimimkLKB5SYo7MMhC63WyoA==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
 
-  '@zeus-web/button@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-Efr90mfPZ/sPruckcVXI8vsp1GG5a63dfaIoEytwe0IeT0UmzQuUk6q0pTKaurjv0GZOcWN7KEnkBlGkOgN4zA==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/button@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-fHsN8DviXksRBjgFZjyU4LAZuNPn3igCAvB1D/gWDg/w44WZR/u5GoYFzPvj2CQpoGnTeKK8Q12/VGwgJN39ZA==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3360,11 +3360,11 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/card@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-R1iy7CmDI3e9SEn3Czn6HxyZWH9p14b3ss4QOLWe9fw0CHqaHE/eBjL8mBBSdKmn89ZDXcH0S+e7Ru+QOSxfZw==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/card@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-zz4j+n1L8tdovmt3nC6IIuaYSsaBq/jcquElBpIrJotTHdLeeIvjY7bS0Yp4TvmBaUAIeT9r5aUUlp772O1nCA==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3373,11 +3373,11 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/data-grid@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-qjs9UT/KnNCwJqLj4FvARHD7/cECWpTCD7WaEkF+egSp/YfuO3/Y8+0FRFafoQTIzrTIDQn2ffzo6VTOq67w+w==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/data-grid@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-XvpeZGzMuQCA34mN869Wf6WZ2aOFVAXXgnHABdUje2D/Gd6fcGngqbWXvXrxbUhchbjJy47uwe8r5CK8hA+rcQ==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3386,15 +3386,15 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/genui@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-+bNbxxQOt3h/XB+2HdB1cfH5yG4IBCNSHejA09Zgsbmm1vRC0WIOCnV/8IS5RZqWDpJTKX9+YwNdUER0H9HO6Q==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/genui@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-82xWqLAppS2weDLhktpLBSwkNF0MUaYAvmC0cdYVJJJt2vFapzhuiU4mqRqPCxk+rRyy8E9T5UUfUEvQF8wFMQ==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
 
-  '@zeus-web/input@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-1CcgfLlhyBT4s78GZIdGrmwXYtupxRbsXYRCoyRMQC47k/3rWY6UTOZippYJeIPEZkPoRL/kpVyNOzQ2lqIxAA==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/input@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-dpZujVZDss5jLQUtNA6Dm1X//Yj8YpB5C/tEGT1SVdjIvPwc3HjUMxQDS/oOprE9hnaWbZMc69fbRkoLib4Huw==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3403,11 +3403,11 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/select@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-fUsRNygQJp7Kqz7hc4hYYXkbTOBxZaxhbKScjqyJG3lGrncxBATRha5NSzpC/8RAjvFej2MtSTys2iFi4f3Igg==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/select@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-bS0VsB+Wfs6JJQkm+Tj2wc4c0L4zYkcABI7YkusW6lOmp39vxcRmQD+i9M8Ze94ikYj/JNpFbKoH8L+un9Uspg==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3416,11 +3416,11 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/virtual@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-+QhOKcvimQNUKrH7c4bAoMRNA0A/riM6hupKnVE5RHAZ+hBWWAcnwbk/GYPRkcfpqUOEfCp5anLd7RNy/MuNyA==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/virtual@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-Y58DC04q5mhCiRhu+HUIudIw4JErrXYSmHYm9GwRsW4K1Giig4rSN1+Nd8qwS9rdQFRZ51An7mk98ksqgUE+PQ==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
       react: '>=18 || >=19'
       vue: '>=3'
     peerDependenciesMeta:
@@ -3429,11 +3429,11 @@ packages:
       vue:
         optional: true
 
-  '@zeus-web/zeus-compat@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz':
-    resolution: {integrity: sha512-bw0FWNBS4Bz6zaCF+twGJiwk6VCpOnjxnSxUjvPjQDpcWBylRmRlet0w7prb9kcg7LTIhLg3WZtqVJ4PSMrGLQ==, tarball: file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz}
-    version: 0.2.0-rc.8
+  '@zeus-web/zeus-compat@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz':
+    resolution: {integrity: sha512-Vou7HFonMI7Plz1QE8Fj0Qccz1wkXW2dzIvNILzvmeStguDJhLjKCRAuG7poEVIb7aCG8M28EE55N1hGnN7eOg==, tarball: file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz}
+    version: 0.2.0-rc.12
     peerDependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
 
   '@zip.js/zip.js@2.25.0':
     resolution: {integrity: sha512-oNRqUuU1XFu6G5d7Z0jufJ9dS9WteO0xiU/PNxsUrb4itZCsSbn191jpJzU00Gmc6S680X3DPZeF5EV4zAEMAg==}
@@ -10731,68 +10731,68 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@zeus-js/bundler-plugin@0.2.0-rc.8(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-js/bundler-plugin@0.2.0-rc.11(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
-      '@zeus-js/compiler-native': 0.2.0-rc.8
-      '@zeus-js/component-analyzer': 0.2.0-rc.8
+      '@zeus-js/compiler-native': 0.2.0-rc.11
+      '@zeus-js/component-analyzer': 0.2.0-rc.11
       fast-glob: 3.3.3
-      picomatch: 4.0.4
+      picomatch: 4.0.7
       typescript: 6.0.3
     optionalDependencies:
       rolldown: 1.1.8
       vite: 8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1)
 
-  '@zeus-js/compiler-native-darwin-arm64@0.2.0-rc.8':
+  '@zeus-js/compiler-native-darwin-arm64@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-darwin-x64@0.2.0-rc.8':
+  '@zeus-js/compiler-native-darwin-x64@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-linux-arm64-gnu@0.2.0-rc.8':
+  '@zeus-js/compiler-native-linux-arm64-gnu@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-linux-x64-gnu@0.2.0-rc.8':
+  '@zeus-js/compiler-native-linux-x64-gnu@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-linux-x64-musl@0.2.0-rc.8':
+  '@zeus-js/compiler-native-linux-x64-musl@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-win32-arm64-msvc@0.2.0-rc.8':
+  '@zeus-js/compiler-native-win32-arm64-msvc@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native-win32-x64-msvc@0.2.0-rc.8':
+  '@zeus-js/compiler-native-win32-x64-msvc@0.2.0-rc.11':
     optional: true
 
-  '@zeus-js/compiler-native@0.2.0-rc.8':
+  '@zeus-js/compiler-native@0.2.0-rc.11':
     optionalDependencies:
-      '@zeus-js/compiler-native-darwin-arm64': 0.2.0-rc.8
-      '@zeus-js/compiler-native-darwin-x64': 0.2.0-rc.8
-      '@zeus-js/compiler-native-linux-arm64-gnu': 0.2.0-rc.8
-      '@zeus-js/compiler-native-linux-x64-gnu': 0.2.0-rc.8
-      '@zeus-js/compiler-native-linux-x64-musl': 0.2.0-rc.8
-      '@zeus-js/compiler-native-win32-arm64-msvc': 0.2.0-rc.8
-      '@zeus-js/compiler-native-win32-x64-msvc': 0.2.0-rc.8
+      '@zeus-js/compiler-native-darwin-arm64': 0.2.0-rc.11
+      '@zeus-js/compiler-native-darwin-x64': 0.2.0-rc.11
+      '@zeus-js/compiler-native-linux-arm64-gnu': 0.2.0-rc.11
+      '@zeus-js/compiler-native-linux-x64-gnu': 0.2.0-rc.11
+      '@zeus-js/compiler-native-linux-x64-musl': 0.2.0-rc.11
+      '@zeus-js/compiler-native-win32-arm64-msvc': 0.2.0-rc.11
+      '@zeus-js/compiler-native-win32-x64-msvc': 0.2.0-rc.11
 
-  '@zeus-js/component-analyzer@0.2.0-rc.8':
+  '@zeus-js/component-analyzer@0.2.0-rc.11':
     dependencies:
       '@babel/parser': 8.1.5
       '@babel/types': 8.1.5
       fast-glob: 3.3.3
 
-  '@zeus-js/component-dts@0.2.0-rc.8':
+  '@zeus-js/component-dts@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/component-analyzer': 0.2.0-rc.8
+      '@zeus-js/component-analyzer': 0.2.0-rc.11
 
-  '@zeus-js/output-react-wrapper@0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-js/output-react-wrapper@0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/bundler-plugin': 0.2.0-rc.8(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/component-analyzer': 0.2.0-rc.8
-      '@zeus-js/component-dts': 0.2.0-rc.8
+      '@zeus-js/bundler-plugin': 0.2.0-rc.11(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/component-analyzer': 0.2.0-rc.11
+      '@zeus-js/component-dts': 0.2.0-rc.11
     optionalDependencies:
       '@types/react': 19.2.14
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
     transitivePeerDependencies:
@@ -10800,79 +10800,62 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-js/output-vue-wrapper@0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-js/output-vue-wrapper@0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/bundler-plugin': 0.2.0-rc.8(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/component-analyzer': 0.2.0-rc.8
-      '@zeus-js/component-dts': 0.2.0-rc.8
+      '@zeus-js/bundler-plugin': 0.2.0-rc.11(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/component-analyzer': 0.2.0-rc.11
+      '@zeus-js/component-dts': 0.2.0-rc.11
     optionalDependencies:
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
     transitivePeerDependencies:
       - rolldown
       - rollup
       - vite
 
-  '@zeus-js/runtime-dom@0.2.0-rc.8':
+  '@zeus-js/runtime-dom@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/signal': 0.2.0-rc.8
+      '@zeus-js/signal': 0.2.0-rc.11
 
-  '@zeus-js/runtime-ssr@0.2.0-rc.8':
+  '@zeus-js/runtime-ssr@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/shared': 0.2.0-rc.8
-      '@zeus-js/signal': 0.2.0-rc.8
+      '@zeus-js/shared': 0.2.0-rc.11
+      '@zeus-js/signal': 0.2.0-rc.11
 
-  '@zeus-js/shared@0.2.0-rc.8': {}
+  '@zeus-js/shared@0.2.0-rc.11': {}
 
-  '@zeus-js/signal@0.2.0-rc.8':
+  '@zeus-js/signal@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/shared': 0.2.0-rc.8
+      '@zeus-js/shared': 0.2.0-rc.11
 
-  '@zeus-js/web-c-runtime@0.2.0-rc.8':
+  '@zeus-js/web-c-runtime@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
 
-  '@zeus-js/zeus@0.2.0-rc.8':
+  '@zeus-js/zeus@0.2.0-rc.11':
     dependencies:
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/runtime-ssr': 0.2.0-rc.8
-      '@zeus-js/signal': 0.2.0-rc.8
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/runtime-ssr': 0.2.0-rc.11
+      '@zeus-js/signal': 0.2.0-rc.11
 
-  '@zeus-web/ai-core@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz': {}
+  '@zeus-web/ai-core@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz': {}
 
-  '@zeus-web/ai-primitives@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz':
+  '@zeus-web/ai-primitives@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz':
     dependencies:
-      '@zeus-web/ai-core': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz
+      '@zeus-web/ai-core': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz
 
-  '@zeus-web/ai-wc@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz':
+  '@zeus-web/ai-wc@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz':
     dependencies:
-      '@zeus-web/ai-core': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-core-0.2.0-rc.8.tgz
-      '@zeus-web/ai-primitives': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz
+      '@zeus-web/ai-core': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-core-0.2.0-rc.12.tgz
+      '@zeus-web/ai-primitives': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz
 
-  '@zeus-web/button@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/button@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
-    optionalDependencies:
-      react: 19.2.5
-    transitivePeerDependencies:
-      - '@types/react'
-      - react-dom
-      - rolldown
-      - rollup
-      - vite
-
-  '@zeus-web/card@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
-    dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     optionalDependencies:
       react: 19.2.5
     transitivePeerDependencies:
@@ -10882,15 +10865,14 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-web/data-grid@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/card@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/virtual': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     optionalDependencies:
       react: 19.2.5
     transitivePeerDependencies:
@@ -10900,16 +10882,34 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-web/genui@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-genui-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/data-grid@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-web/ai-primitives': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-primitives-0.2.0-rc.8.tgz
-      '@zeus-web/ai-wc': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-ai-wc-0.2.0-rc.8.tgz
-      '@zeus-web/button': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-button-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/card': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-card-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/data-grid': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-data-grid-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/input': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/select': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/virtual': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
+    optionalDependencies:
+      react: 19.2.5
+    transitivePeerDependencies:
+      - '@types/react'
+      - react-dom
+      - rolldown
+      - rollup
+      - vite
+
+  '@zeus-web/genui@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-genui-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+    dependencies:
+      '@zeus-web/ai-primitives': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-primitives-0.2.0-rc.12.tgz
+      '@zeus-web/ai-wc': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-ai-wc-0.2.0-rc.12.tgz
+      '@zeus-web/button': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-button-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/card': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-card-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/data-grid': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-data-grid-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/input': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/select': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     transitivePeerDependencies:
       - '@types/react'
       - '@zeus-js/zeus'
@@ -10920,14 +10920,14 @@ snapshots:
       - vite
       - vue
 
-  '@zeus-web/input@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-input-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/input@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-input-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     optionalDependencies:
       react: 19.2.5
     transitivePeerDependencies:
@@ -10937,14 +10937,14 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-web/select@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-select-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/select@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-select-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     optionalDependencies:
       react: 19.2.5
     transitivePeerDependencies:
@@ -10954,14 +10954,14 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-web/virtual@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-virtual-0.2.0-rc.8.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
+  '@zeus-web/virtual@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-virtual-0.2.0-rc.12.tgz(@types/react@19.2.14)(@zeus-js/zeus@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
-      '@zeus-js/output-react-wrapper': 0.2.0-rc.8(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.8)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/output-vue-wrapper': 0.2.0-rc.8(@zeus-js/web-c-runtime@0.2.0-rc.8)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
-      '@zeus-js/runtime-dom': 0.2.0-rc.8
-      '@zeus-js/web-c-runtime': 0.2.0-rc.8
-      '@zeus-js/zeus': 0.2.0-rc.8
-      '@zeus-web/zeus-compat': file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)
+      '@zeus-js/output-react-wrapper': 0.2.0-rc.11(@types/react@19.2.14)(@zeus-js/web-c-runtime@0.2.0-rc.11)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/output-vue-wrapper': 0.2.0-rc.11(@zeus-js/web-c-runtime@0.2.0-rc.11)(rolldown@1.1.8)(vite@8.1.6(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.6.1)(sass@1.99.0)(terser@5.51.3)(tsx@4.21.0)(yaml@2.9.1))
+      '@zeus-js/runtime-dom': 0.2.0-rc.11
+      '@zeus-js/web-c-runtime': 0.2.0-rc.11
+      '@zeus-js/zeus': 0.2.0-rc.11
+      '@zeus-web/zeus-compat': file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)
     optionalDependencies:
       react: 19.2.5
     transitivePeerDependencies:
@@ -10971,9 +10971,9 @@ snapshots:
       - rollup
       - vite
 
-  '@zeus-web/zeus-compat@file:vendor/genui/ui-f3326dfa35cd29bbd87baf1cab54e86cedd2f754/zeus-web-zeus-compat-0.2.0-rc.8.tgz(@zeus-js/zeus@0.2.0-rc.8)':
+  '@zeus-web/zeus-compat@file:vendor/genui/ui-75404a070dd8bf1f1396b43667d7441562ce6d87/zeus-web-zeus-compat-0.2.0-rc.12.tgz(@zeus-js/zeus@0.2.0-rc.11)':
     dependencies:
-      '@zeus-js/zeus': 0.2.0-rc.8
+      '@zeus-js/zeus': 0.2.0-rc.11
 
   '@zip.js/zip.js@2.25.0': {}
 
