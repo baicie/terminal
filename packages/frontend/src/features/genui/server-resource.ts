@@ -34,6 +34,14 @@ export interface ResourceLabels {
   failure: string
 }
 
+export interface ResourceCommitMeta {
+  readonly correlationId?: string
+  readonly snapshotDigest?: string
+  readonly revision?: number
+  /** Overrides the source label when the result came from a model tool. */
+  readonly sourceLabel?: string
+}
+
 export function createServerResourceSurface(
   target: ResourceTarget,
   labels: ResourceLabels,
@@ -190,6 +198,7 @@ export function createServerResourceSurface(
 export function projectProbeResult(
   result: ProbeResult,
   labels: ResourceLabels,
+  meta?: ResourceCommitMeta,
 ): { readings: JsonObject; status: JsonObject } {
   const memoryPercent = ratioPercent(
     result.metrics.memoryUsedBytes,
@@ -226,9 +235,16 @@ export function projectProbeResult(
       observedAt:
         labels.observedAt + ': ' + formatObservedAt(result.observedAt),
       source:
-        result.source.length === 0
+        meta?.sourceLabel ??
+        (result.source.length === 0
           ? ''
-          : labels.source + ': ' + result.source.join(' · '),
+          : labels.source + ': ' + result.source.join(' · ')),
+      ...(meta?.correlationId
+        ? { correlationId: meta.correlationId }
+        : {}),
+      ...(meta?.snapshotDigest
+        ? { snapshotDigest: meta.snapshotDigest }
+        : {}),
     },
   }
 }

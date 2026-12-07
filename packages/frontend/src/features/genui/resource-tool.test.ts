@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProbeResult } from '@/features/inspector/server-inspector'
 
 const { runInspectorProbe, store } = vi.hoisted(() => ({
   runInspectorProbe: vi.fn(),
@@ -22,47 +23,84 @@ vi.mock('@/features/terminal/services/terminal-session-ids', () => ({
 
 import {
   activeResourceTarget,
-  inspectActiveServerForTool,
+  createLiveResourceTool,
+  type LiveResourceToolDeps,
 } from './resource-tool'
+import type { LiveSurfaceView, ResourceOwner } from './live-resource'
 
-const result = {
+const owner: ResourceOwner = {
   hostId: 'host-a',
-  sessionId: 'backend-a',
-  platform: 'linux',
-  observedAt: 1_796_342_410_000,
-  ttlMs: 60_000,
-  source: ['uname -s', 'probe'],
-  metricSources: {},
-  samplingWindowMs: null,
-  metrics: {
-    os: 'Linux',
-    load1: 1.5,
-    load5: 1,
-    load15: 0.5,
-    uptimeSeconds: 3600,
-    memoryUsedBytes: 4 * 1024 ** 3,
-    memoryTotalBytes: 8 * 1024 ** 3,
-    diskUsedBytes: 50 * 1024 ** 3,
-    diskTotalBytes: 100 * 1024 ** 3,
-  },
-  notes: [],
+  tabId: 'tab-a',
+  backendSessionId: 'backend-a',
+  generation: 1,
+}
+const surface: LiveSurfaceView = {
+  surfaceId: 'terminal-resource-live-backend-a',
+  owner,
+  alive: true,
+  revision: 2,
+}
+const target = { hostId: 'host-a', sessionId: 'backend-a', label: 'Host A' }
+
+function result(): ProbeResult {
+  return {
+    hostId: 'host-a',
+    sessionId: 'backend-a',
+    platform: 'linux',
+    observedAt: 1_796_342_410_000,
+    ttlMs: 60_000,
+    source: ['uname -s', 'probe'],
+    metricSources: {},
+    samplingWindowMs: null,
+    metrics: {
+      os: 'Linux',
+      load1: 1.5,
+      load5: 1,
+      load15: 0.5,
+      uptimeSeconds: 3600,
+      memoryUsedBytes: 4 * 1024 ** 3,
+      memoryTotalBytes: 8 * 1024 ** 3,
+      diskUsedBytes: 50 * 1024 ** 3,
+      diskTotalBytes: 100 * 1024 ** 3,
+      cpuPercent: null,
+    },
+    notes: [],
+  }
 }
 
-describe('the resource tool reads the active host, never a model-named one', () => {
+const digest = 'a'.repeat(64)
+
+function liveTool(overrides: Partial<LiveResourceToolDeps> = {}) {
+  const probe = vi.fn().mockResolvedValue({ ok: true, result: result() })
+  const publish = vi.fn(() => true)
+  const tool = createLiveResourceTool({
+    readOwner: () => owner,
+    readSurface: () => surface,
+    readTarget: () => target,
+    probe,
+    exec: { exec: vi.fn() },
+    digest: async () => digest,
+    publish,
+    ...overrides,
+  })
+  return { tool, probe, publish }
+}
+
+describe('the live resource tool binds the active host at execution time', () => {
   beforeEach(() => {
-    runInspectorProbe.mockReset()
     store.activeTabId = 'tab-a'
     store.tabs = [{ id: 'tab-a', hostId: 'host-a', label: 'Host A' }]
   })
 
-  it('passes the host and session the app holds to the real probe', async () => {
-    runInspectorProbe.mockResolvedValue({ ok: true, result })
-    const output = await inspectActiveServerForTool({
+  it('passes the host and backend session the app holds to the real probe', async () => {
+    const { tool, probe, publish } = liveTool()
+    const output = await tool({
       toolCallId: 'call-1',
       requestId: 'run-1',
+      correlationId: 'live:run-1',
     })
-    expect(runInspectorProbe).toHaveBeenCalledWith(
-      {},
+    expect(probe).toHaveBeenCalledWith(
+      { exec: expect.any(Function) },
       {
         hostId: 'host-a',
         sessionId: 'backend-a',
@@ -73,50 +111,80 @@ describe('the resource tool reads the active host, never a model-named one', () 
     if (!output.ok) throw new Error('expected a snapshot')
     expect(output.text).toContain('memory: 50%')
     expect(output.text).toContain('disk: 50%')
-    expect(output.text).toContain('uptime: 1h')
+    expect(output.identity.revision).toBe(3)
+    expect(output.identity.correlationId).toBe('live:run-1')
+    expect(output.snapshotDigest).toBe(digest)
+    expect(publish).toHaveBeenCalledWith(
+      output.identity,
+      { hostId: 'host-a', sessionId: 'backend-a', hostLabel: 'Host A' },
+      result(),
+      digest,
+    )
   })
 
-  it('reads the tab active at execution time, not the one captured earlier', async () => {
+  it('reads the tab active at execution time, not the one captured earlier', () => {
     const before = activeResourceTarget()
     store.activeTabId = 'tab-b'
     store.tabs = [
       ...store.tabs,
       { id: 'tab-b', hostId: 'host-b', label: 'Host B' },
     ]
-    const after = activeResourceTarget()
     expect(before?.hostId).toBe('host-a')
-    expect(after?.hostId).toBe('host-b')
+    expect(activeResourceTarget()?.hostId).toBe('host-b')
   })
 
   it('refuses when no SSH session is active instead of guessing one', async () => {
-    store.activeTabId = 'local'
-    store.tabs = [
-      { id: 'local', hostId: null as unknown as string, label: 'Local' },
-    ]
-    const output = await inspectActiveServerForTool({
+    const { tool, probe } = liveTool({ readOwner: () => null })
+    const output = await tool({
       toolCallId: 'call-1',
       requestId: 'run-1',
+      correlationId: 'live:run-1',
     })
-    expect(runInspectorProbe).not.toHaveBeenCalled()
-    expect(output).toEqual({
-      ok: false,
-      reason: 'No SSH host is active, so there is no server to inspect.',
+    expect(probe).not.toHaveBeenCalled()
+    expect(output).toMatchObject({ ok: false, code: 'disconnected' })
+  })
+
+  it('refuses when the live surface is not mounted', async () => {
+    const { tool, probe } = liveTool({ readSurface: () => null })
+    const output = await tool({
+      toolCallId: 'call-1',
+      requestId: 'run-1',
+      correlationId: 'live:run-1',
     })
+    expect(probe).not.toHaveBeenCalled()
+    expect(output).toMatchObject({ ok: false, code: 'surface-unavailable' })
+  })
+
+  it('drops a result when the owner changed before the commit point', async () => {
+    const publish = vi.fn(() => false)
+    const { tool } = liveTool({ publish })
+    const output = await tool({
+      toolCallId: 'call-1',
+      requestId: 'run-1',
+      correlationId: 'live:run-1',
+    })
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(output).toMatchObject({ ok: false, code: 'stale-owner' })
   })
 
   it('reports a failed probe without fabricating numbers', async () => {
-    runInspectorProbe.mockResolvedValue({
-      ok: false,
-      reason: 'timeout',
-      message: 'The model did not answer in time.',
+    const { tool } = liveTool({
+      probe: vi.fn().mockResolvedValue({
+        ok: false,
+        reason: 'timeout',
+        message: 'The model did not answer in time.',
+      }),
     })
-    const output = await inspectActiveServerForTool({
+    const output = await tool({
       toolCallId: 'call-1',
       requestId: 'run-1',
+      correlationId: 'live:run-1',
     })
     expect(output).toEqual({
       ok: false,
       reason: 'The model did not answer in time.',
+      code: 'timeout',
+      retryable: true,
     })
   })
 })

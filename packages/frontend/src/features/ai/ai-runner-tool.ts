@@ -19,6 +19,7 @@
 
 import type { AiFailure } from './ai-run-state'
 import type { AiBackendEvent, AiGenerateOutcome, GenerateInput } from './ai-ipc'
+import { recordLiveTrace } from '@/features/genui/live-resource'
 
 /** The only name a backend may route; the runner re-checks it as defence in depth. */
 export const RESOURCE_TOOL_NAME = 'inspect_server_resource'
@@ -30,6 +31,7 @@ export type ToolExecutionResult =
 export type ToolExecutor = (input: {
   toolCallId: string
   requestId: string
+  correlationId: string
 }) => Promise<ToolExecutionResult>
 
 export interface ToolTurnHandlers {
@@ -63,17 +65,32 @@ export async function generateWithToolTurn(
 ): Promise<ToolTurnResult> {
   let delegated = false
   let secondPass: Promise<void> | undefined
+  const correlationId = `live:${request.requestId}`
   const outcome = await generate(request, event => {
     if (event.type !== 'toolCall') {
       handlers.apply(event)
       return
     }
-    if (event.name !== RESOURCE_TOOL_NAME) return
+    if (event.name !== RESOURCE_TOOL_NAME) {
+      handlers.fail({
+        kind: 'bad-response',
+        message: 'The model selected an unsupported tool.',
+      })
+      return
+    }
+    recordLiveTrace({
+      type: 'provider.tool_call',
+      correlationId,
+      requestId: request.requestId,
+      toolCallId: event.id,
+      name: event.name,
+    })
     delegated = true
     if (!runTool) return
     secondPass = runTool({
       toolCallId: event.id,
       requestId: request.requestId,
+      correlationId,
     }).then(async result => {
       if (!handlers.live()) return
       if (!result.ok) {

@@ -397,37 +397,52 @@ fn a_streamed_answer_arrives_chunk_by_chunk_and_completes() {
     assert!(!captured.body.contains("sk-test-key"));
 }
 
-/// The registered tool is the only one routed, and its streamed name may be split.
+/// The registered tool is the only one routed, and its arguments are strictly empty.
 #[test]
 fn the_resource_tool_call_is_recognised_and_nothing_else_is() {
     let full: serde_json::Value = serde_json::from_str(
         r#"{"choices":[{"message":{"tool_calls":[{"id":"call_1","function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
     )
     .unwrap();
-    assert_eq!(
-        super::transport::tool_call(&full),
-        Some(("call_1".into(), "inspect_server_resource".into()))
-    );
+    let accepted = super::transport::tool_call(&full).unwrap().unwrap();
+    assert_eq!(accepted.id, "call_1");
+    assert_eq!(accepted.name, "inspect_server_resource");
 
-    let foreign: serde_json::Value = serde_json::from_str(
-        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_2","function":{"name":"run_shell"}}]}}]}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        super::transport::tool_call(&foreign),
-        None,
-        "an unregistered name must not be routed"
-    );
+    for invalid in [
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_2","function":{"name":"run_shell","arguments":"{}"}}]}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_3","function":{"name":"inspect_server_resource","arguments":"{\"host\":\"other\"}"}}]}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_4","function":{"name":"inspect_server_resource","arguments":"{"}}]}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
+        r#"{"choices":[{"message":{"tool_calls":[{"id":"call_5","function":{"name":"inspect_server_resource","arguments":"{}"}},{"id":"call_6","function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
+    ] {
+        let payload: serde_json::Value = serde_json::from_str(invalid).unwrap();
+        let failure = super::transport::tool_call(&payload).unwrap_err();
+        assert_eq!(failure.kind, AiFailureKind::BadResponse, "{invalid}");
+    }
 
-    // Streamed deltas split the name across frames; concatenating in arrival order is
-    // what the wire format asks for.
-    let deltas = vec![
-        serde_json::json!({"index": 0, "id": "call_3", "function": {"name": "inspect_"}}),
-        serde_json::json!({"index": 0, "function": {"name": "server_resource"}}),
+    let no_call: serde_json::Value =
+        serde_json::from_str(r#"{"choices":[{"message":{"content":"plain"}}]}"#).unwrap();
+    assert_eq!(super::transport::tool_call(&no_call).unwrap(), None);
+
+    // The transport merges streamed deltas by index before this check. The merged
+    // call goes through the same validator as the non-streamed one.
+    let merged = vec![
+        serde_json::json!({"id": "call_3", "function": {"name": "inspect_server_resource", "arguments": "{}"}}),
+    ];
+    let streamed = super::transport::streamed_tool_call(&merged)
+        .unwrap()
+        .unwrap();
+    assert_eq!(streamed.id, "call_3");
+    assert_eq!(streamed.name, "inspect_server_resource");
+
+    let bad_merged = vec![
+        serde_json::json!({"id": "call_7", "function": {"name": "inspect_server_resource", "arguments": "{\"host\":\"other\"}"}}),
     ];
     assert_eq!(
-        super::transport::streamed_tool_call(&deltas),
-        Some(("call_3".into(), "inspect_server_resource".into()))
+        super::transport::streamed_tool_call(&bad_merged)
+            .unwrap_err()
+            .kind,
+        AiFailureKind::BadResponse
     );
 }
 

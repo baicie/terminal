@@ -15,6 +15,10 @@ import { buildContext, type ApprovedContext } from './context-review'
 import type { ModelProfilePublic } from './model-profile'
 import type { AiBackendEvent, AiGenerateOutcome } from './ai-ipc'
 import type { AiRun } from './ai-run-state'
+import {
+  __resetLiveResourceForTests,
+  getLiveTrace,
+} from '@/features/genui/live-resource'
 
 function profile(
   overrides: Partial<ModelProfilePublic> = {},
@@ -256,8 +260,13 @@ describe('refusals happen before anything is sent', () => {
 
 describe('a model-chosen tool runs once, in the host, then the answer follows', () => {
   it('runs the host tool and sends its result back on a second pass', async () => {
+    __resetLiveResourceForTests()
     const calls: GenerateInput[] = []
-    const toolRuns: Array<{ toolCallId: string; requestId: string }> = []
+    const toolRuns: Array<{
+      toolCallId: string
+      requestId: string
+      correlationId: string
+    }> = []
     const states: AiRun[] = []
     let pass = 0
     const deps: AiRuntimeDeps = {
@@ -297,13 +306,28 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
     await settle()
 
     expect(toolRuns).toEqual([
-      { toolCallId: 'call-1', requestId: expect.stringMatching(/:run-tool$/) },
+      {
+        toolCallId: 'call-1',
+        requestId: expect.stringMatching(/:run-tool$/),
+        correlationId: expect.stringMatching(/^live:/),
+      },
     ])
     expect(calls).toHaveLength(2)
     expect(calls[0].toolResult).toBeUndefined()
     const last = states.at(-1)
     expect(last?.status).toBe('completed')
     expect(last?.text).toBe('Memory is at 50%.')
+    expect(getLiveTrace()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'provider.tool_call',
+          correlationId: expect.stringMatching(/^live:.*:run-tool$/),
+          requestId: expect.stringMatching(/:run-tool$/),
+          toolCallId: 'call-1',
+          name: 'inspect_server_resource',
+        }),
+      ]),
+    )
   })
 
   it('refuses an unregistered tool name without executing anything', async () => {

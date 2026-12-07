@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProbeResult } from '@/features/inspector/server-inspector'
+
+const { store, sessionIds } = vi.hoisted(() => ({
+  store: {
+    activeTabId: 'tab-a',
+    tabs: [
+      { id: 'tab-a', hostId: 'host-a', label: 'Host A' },
+      { id: 'tab-b', hostId: 'host-b', label: 'Host B' },
+    ],
+  },
+  sessionIds: new Map([
+    ['tab-a', 'session-a'],
+    ['tab-b', 'session-b'],
+  ]),
+}))
+vi.mock('@/store/app', () => ({
+  useAppStore: { getState: () => store },
+}))
+vi.mock('@/features/terminal/services/terminal-session-ids', () => ({
+  sessionIdForTab: (tabId: string) => sessionIds.get(tabId) ?? null,
+}))
+
+import {
+  __resetLiveResourceForTests,
+  digestResourceSnapshot,
+  getLiveResourceState,
+  getLiveTrace,
+  liveSurfaceId,
+  publishLiveResource,
+  readActiveResourceOwner,
+  registerLiveSurface,
+  type RequestIdentity,
+} from './live-resource'
+
+function snapshot(sessionId = 'session-a'): ProbeResult {
+  return {
+    hostId: 'host-a',
+    sessionId,
+    platform: 'linux',
+    observedAt: 1,
+    ttlMs: 60_000,
+    source: ['test'],
+    samplingWindowMs: null,
+    metrics: {
+      load1: 1,
+      load5: null,
+      load15: null,
+      uptimeSeconds: 10,
+      memoryUsedBytes: 1,
+      memoryTotalBytes: 2,
+      diskUsedBytes: 1,
+      diskTotalBytes: 2,
+      cpuPercent: null,
+      os: 'Linux',
+    },
+    notes: [],
+  }
+}
+
+function setup() {
+  const owner = readActiveResourceOwner()
+  if (!owner) throw new Error('expected owner')
+  const surfaceId = liveSurfaceId(owner)
+  const commit = vi.fn(() => true)
+  const dispose = vi.fn()
+  const unregister = registerLiveSurface(surfaceId, owner, {
+    commit,
+    refresh: async () => undefined,
+    dispose,
+  })
+  const identity: RequestIdentity = {
+    owner,
+    requestId: 'request-1',
+    correlationId: 'correlation-1',
+    surfaceId,
+    revision: 1,
+    snapshotDigest: 'a'.repeat(64),
+  }
+  return { owner, surfaceId, commit, dispose, unregister, identity }
+}
+
+describe('live resource owner and surface', () => {
+  beforeEach(() => {
+    __resetLiveResourceForTests()
+    store.activeTabId = 'tab-a'
+    sessionIds.set('tab-a', 'session-a')
+    sessionIds.set('tab-b', 'session-b')
+  })
+
+  it('commits a snapshot only while the surface and owner are alive', () => {
+    const { surfaceId, commit, identity } = setup()
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(true)
+    expect(commit).toHaveBeenCalledWith(snapshot(), identity)
+    expect(getLiveResourceState()?.surfaceId).toBe(surfaceId)
+    expect(getLiveTrace().some(event => event.type === 'surface.commit')).toBe(
+      true,
+    )
+  })
+
+  it('drops a result after a tab or backend session change', () => {
+    const { commit, identity } = setup()
+    store.activeTabId = 'tab-b'
+    expect(readActiveResourceOwner()?.backendSessionId).toBe('session-b')
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(
+      getLiveTrace().some(
+        event => event.type === 'result.dropped' && event.reason === 'stale-owner',
+      ),
+    ).toBe(true)
+  })
+
+  it('drops a result after dispose and does not touch the old surface', () => {
+    const { unregister, commit, identity, dispose } = setup()
+    unregister()
+    expect(dispose).not.toHaveBeenCalled()
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(false)
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('hashes a snapshot deterministically regardless of key order', async () => {
+    const first = await digestResourceSnapshot(snapshot())
+    const second = await digestResourceSnapshot(snapshot())
+    expect(first).toBe(second)
+    expect(first).toMatch(/^[0-9a-f]{64}$/)
+  })
+})

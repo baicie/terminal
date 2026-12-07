@@ -10,6 +10,10 @@ export default {
   'ai.action.summarize-output': 'Summarize output',
   'ai.action.draft-command': 'Draft command',
   'ai.action.inspect-server-resource': 'Inspect server resources',
+  'ai.resourcePrompt': 'What should the model inspect?',
+  'ai.resourcePromptHint':
+    'Only the tool is model-chosen. The active host, SSH session and probe command stay in the app.',
+  'ai.resourcePromptDefault': 'Inspect the current server resources.',
   'ai.selectSomething': 'Select text in the terminal to use the assistant.',
   'ai.contextPreview': 'This text will be sent ({{bytes}} bytes):',
   'ai.originalSelection': 'Original selection',
@@ -50,6 +54,9 @@ export default {
   'genui.resource.entry': 'Local tool result',
   'genui.resource.entryHint':
     'Reads resources from the current SSH host without using the model.',
+  'genui.resource.liveTitle': 'Model-selected live result',
+  'genui.resource.liveHint':
+    'The model chose the read-only tool; host, session and numbers come from the SSH host.',
   'genui.resource.noSession': 'Connect an SSH host to inspect its resources.',
   'genui.resource.open': 'View server resources',
   'genui.resource.close': 'Collapse',
