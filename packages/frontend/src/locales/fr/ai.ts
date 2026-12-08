@@ -88,7 +88,7 @@ export default {
   'genui.diagnostics.processTitle': 'Processus',
   'genui.diagnostics.logTitle': 'Journaux',
   'genui.diagnostics.logHint':
-    "Journaux de l'hôte distant. Les niveaux viennent du serveur SSH, pas de Terminal.",
+    "Journaux de l'hôte distant, messages répétés regroupés. Les niveaux viennent du serveur SSH, pas de Terminal.",
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': 'Processus',
   'genui.diagnostics.cpu': 'CPU %',
@@ -96,6 +96,7 @@ export default {
   'genui.diagnostics.state': 'État',
   'genui.diagnostics.empty': 'Aucune ligne retournée',
   'genui.diagnostics.truncated': 'Tronqué',
+  'genui.diagnostics.unique': 'uniques',
   'genui.diagnostics.createFailed':
     'Impossible de créer la vue des diagnostics.',
   'genui.diagnostics.mountFailed':

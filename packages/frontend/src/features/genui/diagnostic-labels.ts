@@ -22,5 +22,6 @@ export function labelsForDiagnostics(
     empty: t('genui.diagnostics.empty'),
     truncated: t('genui.diagnostics.truncated'),
     notCollected: t('genui.resource.notCollected'),
+    unique: t('genui.diagnostics.unique'),
   }
 }
