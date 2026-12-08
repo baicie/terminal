@@ -9,7 +9,8 @@
 | --- | --- |
 | Core | `0.2.0-rc.11` / `2cbe17357361d03a253b8a47f861b07bbcede070` |
 | UI | `0.2.0-rc.12` / `75404a070dd8bf1f1396b43667d7441562ce6d87` |
-| Terminal | `codex/live-genui-resource` |
+| Terminal | `main` / `589e1654f3f6f749e0daa603e0f6bffaa6beae29` |
+| 审查修复 | PR #227 / #228；合并提交 `3e9c18e6` / `589e1654` |
 
 ## 实现
 
@@ -98,3 +99,20 @@ probe），不是真实模型请求；测试 harness 改动未提交到产品分
 - Tool Call 的 `arguments` 字段缺失现在拒绝；正常空对象 `{}` 仍接受。
 - 修复后验证：定向 408 tests、全量 403 files / 3526 tests、Rust AI 61 passed；
   `typecheck`、`lint`、`source-size`、`build:budget`、`cargo fmt --check` 通过。
+
+## 2026-12-08 A2/A3 后续修复
+
+- 首轮重复 Tool Call 现在先完整读完首轮响应再决定是否执行 Probe；第二个调用直接
+  `BadResponse`，不执行 Probe、不启动第二阶段。
+- Host Tool 失败按 `cancelled` / `timeout` / `disconnected` / `stale-owner` /
+  `surface-unavailable` / `probe-failed` 映射到对应 `AiFailureKind`，不再统一
+  丢弃为 `bad-response`。
+- Rust 在非流式、流式 `[DONE]` 和流结束三个位置统一拒绝 `tools=false` 时的
+  Tool Call；第二阶段即使带文本和 Tool Call 也必须失败。
+- 同 tab 后端 session 重连会递增 generation，旧 generation 的结果不能提交到新
+  Surface。
+- `LiveResourcePanel` 挂载失败可见并可 Retry；Dock 关闭到 Probe 取消有独立接线
+  测试。
+- 验证：定向 7 files / 82 tests；全量 405 files / 3537 tests；Rust AI
+  `65 passed, 5 ignored`；`typecheck`、`lint`、`source-size`、`cargo fmt --check`
+  通过。

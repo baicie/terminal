@@ -35,6 +35,7 @@ export function LiveResourcePanel({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [record, setRecord] = useState(() => getLiveResourceState())
   const [createError, setCreateError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const labels = useMemo(() => labelsFor(t), [t])
   const target = useMemo<ResourceTarget | null>(
     () =>
@@ -50,10 +51,14 @@ export function LiveResourcePanel({
   useEffect(() => subscribeLiveResource(() => setRecord(getLiveResourceState())), [])
 
   useEffect(() => {
-    if (!target || !surfaceId || !hostRef.current) return
+    if (!target || !surfaceId) return
+    setCreateError(null)
+    if (!hostRef.current) {
+      setCreateError(t('genui.resource.mountFailed'))
+      return
+    }
     const owner = readActiveResourceOwner()
     if (!owner) return
-    setCreateError(null)
     const mount = mountResourceCard({
       target,
       labels,
@@ -88,7 +93,7 @@ export function LiveResourcePanel({
       unregister()
       mount.close()
     }
-  }, [labels, readActive, surfaceId, t, target])
+  }, [attempt, labels, readActive, surfaceId, t, target])
 
   if (!target || !surfaceId) return null
   return (
@@ -111,9 +116,20 @@ export function LiveResourcePanel({
         <span className="text-xs text-muted-foreground">{target.hostLabel}</span>
       </div>
       {createError ? (
-        <p className="text-sm text-destructive" role="alert">
-          {createError}
-        </p>
+        <div
+          className="space-y-2 text-sm"
+          role="alert"
+          data-testid="genui-live-resource-create-error"
+        >
+          <p className="text-destructive">{createError}</p>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs"
+            onClick={() => setAttempt(value => value + 1)}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
       ) : null}
       <div ref={hostRef} />
     </section>

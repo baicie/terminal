@@ -191,6 +191,56 @@ describe('live resource owner and surface', () => {
     expect(getLiveResourceState()?.identity.revision).toBe(1)
   })
 
+  it('drops the old generation after the same tab reconnects', () => {
+    const { commit, identity } = setup()
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(true)
+
+    sessionIds.set('tab-a', 'session-a2')
+    const nextOwner = readActiveResourceOwner()
+    if (!nextOwner) throw new Error('expected a new owner')
+    expect(nextOwner.generation).toBeGreaterThan(identity.owner.generation)
+    commit.mockClear()
+
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(false)
+    expect(commit).not.toHaveBeenCalled()
+
+    const nextSurfaceId = liveSurfaceId(nextOwner)
+    const nextCommit = vi.fn(() => true)
+    registerLiveSurface(nextSurfaceId, nextOwner, {
+      commit: nextCommit,
+      refresh: async () => undefined,
+      dispose: vi.fn(),
+    })
+    expect(
+      publishLiveResource(
+        {
+          ...identity,
+          owner: nextOwner,
+          surfaceId: nextSurfaceId,
+          revision: 1,
+        },
+        { hostId: 'host-a', sessionId: 'session-a2', hostLabel: 'Host A' },
+        snapshot('session-a2'),
+        identity.snapshotDigest,
+      ),
+    ).toBe(true)
+    expect(nextCommit).toHaveBeenCalledTimes(1)
+  })
+
   it('hashes a snapshot deterministically regardless of key order', async () => {
     const first = await digestResourceSnapshot(snapshot())
     const second = await digestResourceSnapshot(snapshot())

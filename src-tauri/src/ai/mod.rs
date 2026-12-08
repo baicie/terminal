@@ -80,6 +80,30 @@ fn tools_allowed(action: prompt::AiAction, tool_result: Option<&str>) -> bool {
     action == prompt::AiAction::InspectServerResource && tool_result.is_none()
 }
 
+/// The tool result belongs only to the resource action, and only within the
+/// same UTF-8 byte ceiling the renderer applies.
+fn validate_tool_result(
+    action: prompt::AiAction,
+    tool_result: Option<&str>,
+) -> Result<(), AiFailure> {
+    let Some(tool_result) = tool_result else {
+        return Ok(());
+    };
+    if action != prompt::AiAction::InspectServerResource {
+        return Err(AiFailure::with_message(
+            AiFailureKind::BadResponse,
+            "A tool result is only valid for inspect-server-resource.",
+        ));
+    }
+    if tool_result.len() > MAX_TOOL_RESULT_BYTES {
+        return Err(AiFailure::with_message(
+            AiFailureKind::BadResponse,
+            "The tool result is too large.",
+        ));
+    }
+    Ok(())
+}
+
 /// The floor and ceiling for a stored `timeout_ms`, so a corrupt row cannot turn
 /// into "no timeout at all" or "give up before the TCP handshake".
 const MIN_TIMEOUT_MS: u64 = 1_000;
@@ -389,25 +413,11 @@ pub async fn ai_generate<R: Runtime>(
     if request.request_id.trim().is_empty() {
         return Err("a run needs a request id".to_string());
     }
-    if let Some(tool_result) = request.tool_result.as_deref() {
-        if request.action != prompt::AiAction::InspectServerResource {
-            return Ok(GenerateOutcome {
-                sent: false,
-                failure: Some(AiFailure::with_message(
-                    AiFailureKind::BadResponse,
-                    "A tool result is only valid for inspect-server-resource.",
-                )),
-            });
-        }
-        if tool_result.len() > MAX_TOOL_RESULT_BYTES {
-            return Ok(GenerateOutcome {
-                sent: false,
-                failure: Some(AiFailure::with_message(
-                    AiFailureKind::BadResponse,
-                    "The tool result is too large.",
-                )),
-            });
-        }
+    if let Err(failure) = validate_tool_result(request.action, request.tool_result.as_deref()) {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(failure),
+        });
     }
     let allow_tools = tools_allowed(request.action, request.tool_result.as_deref());
 

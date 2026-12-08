@@ -24,9 +24,17 @@ import { recordLiveTrace } from '@/features/genui/live-resource'
 /** The only name a backend may route; the runner re-checks it as defence in depth. */
 export const RESOURCE_TOOL_NAME = 'inspect_server_resource'
 
+export type ToolExecutionFailureCode =
+  | 'cancelled'
+  | 'timeout'
+  | 'disconnected'
+  | 'stale-owner'
+  | 'surface-unavailable'
+  | 'probe-failed'
+
 export type ToolExecutionResult =
   | { ok: true; text: string }
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; code?: ToolExecutionFailureCode }
 
 export type ToolExecutor = (input: {
   toolCallId: string
@@ -51,6 +59,21 @@ export interface ToolTurnResult {
   outcome: AiGenerateOutcome
 }
 
+/** Map a host-tool failure onto the failure vocabulary the dock renders. */
+export function toolFailure(
+  result: Extract<ToolExecutionResult, { ok: false }>,
+): AiFailure {
+  const kind: AiFailure['kind'] =
+    result.code === 'cancelled'
+      ? 'cancelled'
+      : result.code === 'timeout'
+        ? 'timeout'
+        : result.code === 'disconnected'
+          ? 'offline'
+          : 'bad-response'
+  return { kind, message: result.reason }
+}
+
 /**
  * Generate once; if the model chose the registered tool, execute it and generate the
  * answer. A refusal of the first pass is returned unchanged for the caller to render.
@@ -66,7 +89,8 @@ export async function generateWithToolTurn(
   signal?: AbortSignal,
 ): Promise<ToolTurnResult> {
   let delegated = false
-  let secondPass: Promise<void> | undefined
+  const toolCalls: Array<{ id: string; name: string }> = []
+  const acceptedToolCalls: Array<{ id: string; name: string }> = []
   const correlationId = `live:${request.requestId}`
   const applySecondPass = (event: AiBackendEvent): void => {
     if (event.type === 'toolCall') {
@@ -81,6 +105,14 @@ export async function generateWithToolTurn(
   const outcome = await generate(request, event => {
     if (event.type !== 'toolCall') {
       handlers.apply(event)
+      return
+    }
+    toolCalls.push(event)
+    if (toolCalls.length !== 1) {
+      handlers.fail({
+        kind: 'bad-response',
+        message: 'The model returned more than one tool call.',
+      })
       return
     }
     if (event.name !== RESOURCE_TOOL_NAME) {
@@ -109,28 +141,47 @@ export async function generateWithToolTurn(
       name: event.name,
     })
     delegated = true
-    if (!runTool) return
-    secondPass = runTool({
-      toolCallId: event.id,
+    acceptedToolCalls.push(event)
+  })
+
+  /*
+   * Wait for the first pass to finish before running the tool.
+   *
+   * The previous version started the probe inside the stream callback. A provider
+   * that emitted two tool calls in one response could therefore start two probes
+   * before the second call was rejected. Buffering the single call makes duplicate
+   * detection complete: no probe is started when the first pass was invalid.
+   */
+  if (
+    toolCalls.length === 1 &&
+    acceptedToolCalls.length === 1 &&
+    acceptedToolCalls[0] !== undefined &&
+    !outcome.failure &&
+    handlers.live() &&
+    !signal?.aborted &&
+    runTool
+  ) {
+    const call = acceptedToolCalls[0]
+    const result = await runTool({
+      toolCallId: call.id,
       requestId: request.requestId,
       correlationId,
       ...(signal ? { signal } : {}),
-    }).then(async result => {
-      if (!handlers.live() || signal?.aborted) return
-      if (!result.ok) {
-        handlers.fail({ kind: 'bad-response', message: result.reason })
-        return
-      }
-      handlers.start()
-      if (!handlers.live() || signal?.aborted) return
-      const second = await generate(
-        { ...request, toolResult: result.text },
-        applySecondPass,
-      )
-      if (!second.sent && second.failure) handlers.fail(second.failure)
     })
-  })
-  // The first pass is a tool choice, never an answer; both passes are awaited.
-  if (secondPass) await secondPass
+    if (handlers.live() && !signal?.aborted) {
+      if (!result.ok) {
+        handlers.fail(toolFailure(result))
+      } else {
+        handlers.start()
+        if (handlers.live() && !signal?.aborted) {
+          const second = await generate(
+            { ...request, toolResult: result.text },
+            applySecondPass,
+          )
+          if (!second.sent && second.failure) handlers.fail(second.failure)
+        }
+      }
+    }
+  }
   return { delegated, outcome }
 }
