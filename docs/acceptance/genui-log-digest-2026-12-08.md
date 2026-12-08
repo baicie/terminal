@@ -44,7 +44,10 @@
 
 ## 边界
 
-- 本证据只覆盖 macOS。Windows WebView2、Linux WebKitGTK 的同一视图未在本轮
-  重跑，仍按 `NOT_RUN` 处理。
+- 同一候选的 CI Native GUI E2E（run `48067438037`）三平台均记录 `e2e-14 PASS`：
+  - macOS：`e2e-14 PASS`；整体 job FAIL 来自既有 `rc-task04-restore*`。
+  - Windows：`e2e-14 PASS`，run verdict PASS；qualification 因既有 `e2e-04` /
+    `e2e-06` 声明缺口为 `PARTIAL`，job exit 1。
+  - Linux：`e2e-14 PASS`；整体 job FAIL 来自既有 `ddq16-reconnect-reset`。
 - 日志仍来自远端主机的固定只读 Probe；合并只改变展示，不改变采集命令或
   200 条 / 2 KiB / 32 KiB 上限。
