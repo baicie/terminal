@@ -15,6 +15,8 @@
  * evidence, notes or console output.
  */
 import { browser } from '@wdio/globals'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 import { fillInput } from '../fixtures/driver.mjs'
 
@@ -486,6 +488,17 @@ describe('a real model drives one native GenUI resource surface', () => {
       latestCommit?.revision > commit.revision,
       `the refresh did not advance revision: ${JSON.stringify(latestCommit)}`,
     )
+    const screenshotDir = path.resolve(
+      process.cwd(),
+      'artifacts/e2e-13/screens',
+    )
+    mkdirSync(screenshotDir, { recursive: true })
+    const screenshot = path.join(
+      screenshotDir,
+      `e2e-13-live-model-${Date.now()}.png`,
+    )
+    await browser.saveScreenshot(screenshot)
+    notes.push(`live screenshot: ${screenshot}`)
 
     const answered = await waitForAnswer()
     notes.push(`answer: ${answered}`)
