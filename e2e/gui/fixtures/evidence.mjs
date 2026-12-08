@@ -38,6 +38,11 @@ export function redact(text) {
         /\b(sk|pk|ghp|gho|github_pat)_[A-Za-z0-9_]{16,}\b/g,
         '[redacted token]',
       )
+      .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, '[redacted token]')
+      .replace(
+        /\bAuthorization\s*:\s*(?:Bearer\s+)?[^\s,;]+/gi,
+        'Authorization=[redacted]',
+      )
       .replace(/\bBearer\s+[A-Za-z0-9._-]{20,}/g, 'Bearer [redacted]')
       .replace(
         /(password|passphrase|secret|token)\s*[:=]\s*\S+/gi,

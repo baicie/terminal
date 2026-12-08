@@ -146,6 +146,19 @@ test('redact leaves ordinary text alone', () => {
   assert.equal(redact(text), text)
 })
 
+test('redacts the sk- key shape used by the live-model harness', () => {
+  const key = ['sk', 'live', 'model', 'placeholder'].join('-')
+  assert.equal(redact(`key=${key}`), 'key=[redacted token]')
+})
+
+test('redacts Bearer and Authorization header text', () => {
+  const token = ['live', 'model', 'placeholder'].join('-')
+  assert.equal(
+    redact(`Authorization: Bearer ${token}`),
+    'Authorization=[redacted]',
+  )
+})
+
 test('the test helper refuses a real case id', async () => {
   // Guards the cleanup path: `written('e2e-02')` would build a real case directory and
   // then delete it — and an earlier version's two-`dirname` cleanup deleted the whole

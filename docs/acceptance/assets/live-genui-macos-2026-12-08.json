@@ -1,0 +1,52 @@
+{
+  "case": "e2e-13",
+  "verdict": "PASS",
+  "recordedAt": "2026-12-08T05:12:45.072Z",
+  "runId": "gui-1796706649828-26636",
+  "invocationId": "gui-1796706649828-26636/e2e-13",
+  "provenance": {
+    "sourceFingerprint": "8b854deeae3c34101fb32e7611b8c0f15b340919a9c242ebfa48b149f5ae8d64",
+    "binarySha256": "5264a71b22d55970e6e8ddb4d160af9dae9fd3f05495dc767f8fef6733f943e8",
+    "buildManifestSha256": "d5b04268b36ce16a583da6b313cda524d95a2ec68a34ec08cbe98aa654e14558",
+    "runtimePreflightResult": "PASS",
+    "workflowRunId": null,
+    "jobId": null
+  },
+  "platform": {
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64",
+    "node": "v24.16.0",
+    "osVersion": "Darwin Kernel Version 24.6.0: Tue Apr 21 20:18:14 PDT 2026; root:xnu-11417.140.69.710.16~1/RELEASE_ARM64_T8103"
+  },
+  "source": {
+    "sha": "4da83f7eef59b82cdbec815f3cf0c0e6578af385",
+    "branch": "codex/live-genui-integration",
+    "dirty": false
+  },
+  "binary": {
+    "path": "src-tauri/target/release/terminal",
+    "sha256": "5264a71b22d55970e6e8ddb4d160af9dae9fd3f05495dc767f8fef6733f943e8",
+    "bytes": 37814720
+  },
+  "window": null,
+  "terminal": null,
+  "command": null,
+  "screenshot": "e2e/gui/artifacts/e2e-13/screens/e2e-13-1796706764874.png",
+  "extra": {
+    "notes": [
+      "vault unlock: {\"unlocked\":true,\"error\":null}",
+      "connect: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
+      "dock: {\"opened\":true}",
+      "resource action: true",
+      "send: {\"sent\":true}",
+      "live card: {\"correlationId\":\"live:mxe8r51f-7718caaf:ai-run-1\",\"digest\":\"83abd9490f35ee59cf4677f7e3abc163f4b47e73d46987051d356d69d1cc76ba\",\"host\":\"E2E Local\",\"observed\":\"Observed: 2026/12/8 13:11:10\",\"status\":\"Collected\",\"text\":\"Model-selected live resultThe model chose the read-only tool; host, session and numbers come from the SSH host.E2E LocalServer resourcesE2E LocalMemoryN/AMemory detail: N/A / N/ADisk (/)5Disk detail: 10.5 GiB / 228.3 GiBCPUN/A1-minute load4.33Uptime: 4d 22hObserved: 2026/12/8 13:11:10CollectedCollected with: live SSH probeRefresh\"}",
+      "trace types: [\"provider.tool_call\",\"tool.bound_owner\",\"ssh.probe.start\",\"ssh.probe.result\",\"surface.commit\"]",
+      "refresh: {\"refreshed\":true,\"card\":{\"correlationId\":\"live:mxe8r51f-7718caaf:ai-run-1\",\"digest\":\"73c060a47857a163b24d0b63c4060b3ccd0c067c8478a9cfe08f25e45c24faf1\",\"host\":\"E2E Local\",\"observed\":\"Observed: 2026/12/8 13:11:12\",\"status\":\"Collected\",\"text\":\"Model-selected live resultThe model chose the read-only tool; host, session and numbers come from the SSH host.E2E LocalServer resourcesE2E LocalMemoryN/AMemory detail: N/A / N/ADisk (/)5Disk detail: 10.5 GiB / 228.3 GiBCPUN/A1-minute load4.33Uptime: 4d 22hObserved: 2026/12/8 13:11:12CollectedCollected with: live SSH probeRefresh\"}}",
+      "live screenshot: /Users/[user]/.codex/worktrees/terminal-genui-probes/terminal/e2e/gui/artifacts/e2e-13/screens/e2e-13-live-model-1796706672863.png",
+      "answer: true",
+      "after close: {\"canvas\":true,\"closed\":true,\"remoteTabs\":1}"
+    ],
+    "failures": []
+  }
+}
