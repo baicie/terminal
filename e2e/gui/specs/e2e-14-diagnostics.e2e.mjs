@@ -162,7 +162,10 @@ async function waitDiagnostics(view) {
         return (
           last !== null &&
           /collected|collecté|采集完成/i.test(last.status ?? '') &&
-          (view === 'processes' ? last.table : last.logs)
+          (view === 'processes'
+            ? last.table && last.rows >= 1
+            : last.logs &&
+              (process.platform !== 'darwin' || last.logEntries >= 1))
         )
       },
       {
