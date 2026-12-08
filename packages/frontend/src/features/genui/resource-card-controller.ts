@@ -126,11 +126,14 @@ export function mountResourceCard(
     (phase, lastSuccess, failure) => {
       if (!active) return
       if (phase === 'ready' && lastSuccess) {
-        const committed = commitSnapshot(lastSuccess)
-        if (committed && getLiveResourceState()?.surfaceId === surfaceId) {
-          void digestResourceSnapshot(lastSuccess).then(digest => {
-            recordLiveRefresh(lastSuccess, digest)
-          })
+        if (getLiveResourceState()?.surfaceId === surfaceId) {
+          void digestResourceSnapshot(lastSuccess)
+            .then(digest => {
+              recordLiveRefresh(lastSuccess, digest)
+            })
+            .catch(() => undefined)
+        } else {
+          commitSnapshot(lastSuccess)
         }
         return
       }

@@ -235,7 +235,8 @@ describe('the live resource tool binds the active host at execution time', () =>
     if (!output.ok) throw new Error('expected a snapshot')
     expect(output.text).toContain(long.slice(0, 1))
     expect(new TextEncoder().encode(output.text).length).toBeLessThanOrEqual(
-      4 * 1024 + 12,
+      4 * 1024,
     )
+    expect(output.text.endsWith('\n[truncated]')).toBe(true)
   })
 })
