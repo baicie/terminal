@@ -137,6 +137,37 @@ pub struct InspectorExecResult {
     pub exit_code: i32,
     /// The exact fixed command that ran. The panel shows this as provenance.
     pub command: String,
+    /// True when the host-side output ceiling clipped this stdout.
+    pub truncated: bool,
+}
+
+/// Diagnostics can print megabytes on a busy host. The renderer still applies
+/// its own 100-row / 200-line / 32 KiB limits, but the IPC payload must already
+/// be bounded before it crosses into JavaScript.
+pub(crate) const MAX_DIAGNOSTIC_STDOUT_BYTES: usize = 32 * 1024;
+
+fn is_diagnostic(kind: InspectorProbeKind) -> bool {
+    matches!(
+        kind,
+        InspectorProbeKind::LinuxProcesses
+            | InspectorProbeKind::MacosProcesses
+            | InspectorProbeKind::WindowsProcesses
+            | InspectorProbeKind::LinuxLogs
+            | InspectorProbeKind::MacosLogs
+            | InspectorProbeKind::WindowsLogs
+    )
+}
+
+/// Keep a valid UTF-8 prefix no larger than `max_bytes`.
+fn truncate_utf8_prefix(value: &str, max_bytes: usize) -> (String, bool) {
+    if value.len() <= max_bytes {
+        return (value.to_string(), false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    (value[..end].to_string(), true)
 }
 
 fn validate_request_id(request_id: &str) -> Result<(), SessionError> {
@@ -176,11 +207,17 @@ pub async fn inspector_exec(
         Some(internal_exec_id(&request_id)),
     )
     .await?;
+    let (stdout, truncated) = if is_diagnostic(probe_kind) {
+        truncate_utf8_prefix(&result.stdout, MAX_DIAGNOSTIC_STDOUT_BYTES)
+    } else {
+        (result.stdout, false)
+    };
     Ok(InspectorExecResult {
-        stdout: result.stdout,
+        stdout,
         stderr: result.stderr,
         exit_code: result.exit_code,
         command: command.to_string(),
+        truncated,
     })
 }
 
@@ -312,6 +349,20 @@ mod tests {
                 assert!(script.contains(fragment), "missing {fragment}");
             }
         }
+    }
+
+    #[test]
+    fn diagnostic_output_is_bounded_on_a_utf8_boundary() {
+        assert!(is_diagnostic(InspectorProbeKind::LinuxLogs));
+        assert!(is_diagnostic(InspectorProbeKind::WindowsProcesses));
+        assert!(!is_diagnostic(InspectorProbeKind::Linux));
+
+        let value = "中".repeat(MAX_DIAGNOSTIC_STDOUT_BYTES);
+        let (bounded, truncated) = truncate_utf8_prefix(&value, MAX_DIAGNOSTIC_STDOUT_BYTES);
+        assert!(truncated);
+        assert!(bounded.len() <= MAX_DIAGNOSTIC_STDOUT_BYTES);
+        assert!(bounded.is_char_boundary(bounded.len()));
+        assert_eq!(bounded, "中".repeat(MAX_DIAGNOSTIC_STDOUT_BYTES / 3));
     }
 
     #[test]

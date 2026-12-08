@@ -1,21 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import type {
-  InspectorExec,
-  InspectorExecResult,
-} from './inspector-probe'
+import type { InspectorExec, InspectorExecResult } from './inspector-probe'
 import { runDiagnosticProbe } from './diagnostic-probe'
 
-function answer(
-  output: string,
-  command = 'fixed',
-): InspectorExecResult {
+function answer(output: string, command = 'fixed'): InspectorExecResult {
   return { stdout: output, stderr: '', exitCode: 0, command }
 }
 
 function execWith(
-  handler: (
-    kind: string,
-  ) => InspectorExecResult | Promise<InspectorExecResult>,
+  handler: (kind: string) => InspectorExecResult | Promise<InspectorExecResult>,
 ): InspectorExec {
   return {
     exec: vi.fn(async (_session, _request, kind) => handler(kind)),
@@ -78,12 +70,7 @@ describe('diagnostic probe', () => {
       level: 'error',
       text: 'boom',
     })
-    expect(exec.exec).toHaveBeenCalledWith(
-      's',
-      'r',
-      'windows-logs',
-      15_000,
-    )
+    expect(exec.exec).toHaveBeenCalledWith('s', 'r', 'windows-logs', 15_000)
   })
 
   it('reports cancellation from detection without starting a probe', async () => {
@@ -115,7 +102,51 @@ describe('diagnostic probe', () => {
         requestId: 'r',
         view: 'processes',
       }),
-    ).resolves.toMatchObject({ ok: false, reason: 'timeout', platform: 'darwin' })
+    ).resolves.toMatchObject({
+      ok: false,
+      reason: 'timeout',
+      platform: 'darwin',
+    })
+  })
+
+  it('keeps a disconnected probe distinct from a timeout', async () => {
+    const exec = execWith(kind => {
+      if (kind === 'detect') return answer('Linux\n')
+      throw new Error('session disconnected')
+    })
+    await expect(
+      runDiagnosticProbe(exec, {
+        hostId: 'h',
+        sessionId: 's',
+        requestId: 'r',
+        view: 'logs',
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      reason: 'disconnected',
+      platform: 'linux',
+    })
+  })
+
+  it('carries a host-side output truncation into the snapshot', async () => {
+    const exec = execWith(kind =>
+      kind === 'detect'
+        ? answer('Linux\n')
+        : {
+            ...answer('7 1.0 1024 S worker\n', 'linux-processes'),
+            truncated: true,
+          },
+    )
+    const outcome = await runDiagnosticProbe(exec, {
+      hostId: 'h',
+      sessionId: 's',
+      requestId: 'r',
+      view: 'processes',
+    })
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) throw new Error('expected a snapshot')
+    expect(outcome.result.truncated).toBe(true)
+    expect(outcome.result.notes.join(' ')).toContain('32 KiB')
   })
 
   it('treats an empty readable log source as success with a note', async () => {

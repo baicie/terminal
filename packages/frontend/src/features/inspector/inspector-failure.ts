@@ -45,6 +45,41 @@ export function isCancelledError(error: unknown): boolean {
   return /exec_cancelled|cancel/i.test(errorText(error))
 }
 
+/** Classify an IPC/transport rejection without guessing from the probe output. */
+export function classifyTransportError(
+  error: unknown,
+  platform?: string,
+): ProbeFailure {
+  if (isCancelledError(error)) {
+    return {
+      ok: false,
+      reason: 'cancelled',
+      message: errorText(error),
+      ...(platform ? { platform } : {}),
+    }
+  }
+  const text = errorText(error).toLowerCase()
+  const disconnected =
+    text.includes('disconnect') ||
+    text.includes('not connected') ||
+    text.includes('session closed') ||
+    text.includes('connection closed') ||
+    text.includes('connection reset') ||
+    text.includes('reset by peer') ||
+    text.includes('channel closed') ||
+    text.includes('eof')
+  const timeout =
+    text.includes('timeout') ||
+    text.includes('timed out') ||
+    text.includes('deadline')
+  return {
+    ok: false,
+    reason: disconnected ? 'disconnected' : timeout ? 'timeout' : 'failed',
+    message: errorText(error),
+    ...(platform ? { platform } : {}),
+  }
+}
+
 /**
  * Recognise the failure shapes a probe actually produces.
  *

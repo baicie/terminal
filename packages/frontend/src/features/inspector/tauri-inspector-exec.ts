@@ -21,6 +21,7 @@ interface InspectorExecDto {
   stderr: string
   exitCode: number | null
   command: string
+  truncated?: boolean
 }
 
 /**
@@ -80,6 +81,7 @@ export const tauriInspectorExec: InspectorExec = {
       stderr: result.stderr ?? '',
       exitCode: result.exitCode ?? null,
       command: result.command ?? '',
+      ...(result.truncated === true ? { truncated: true } : {}),
     }
   },
 }

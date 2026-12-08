@@ -44,7 +44,7 @@ import {
 } from './model-profile'
 import { RunIdIssuer } from './run-id-issuer'
 import { contextForIpc, type AiBackendEvent } from './ai-ipc'
-import { generateWithToolTurn } from './ai-runner-tool'
+import { generateWithToolTurn, hostBindingFor } from './ai-runner-tool'
 import type { AiAction, AiRuntimeDeps } from './ai-runtime-deps'
 
 export type { AiRuntimeDeps } from './ai-runtime-deps'
@@ -145,10 +145,9 @@ export class AiRunner {
       sessionId: input.context.sessionId,
       hostId: input.context.hostId,
     })
-
     const ipcContext = contextForIpc(input.context)
     this.transition({ type: 'start', runId })
-
+    const hostBinding = hostBindingFor(input.context)
     void this.pump(
       runId,
       {
@@ -156,6 +155,7 @@ export class AiRunner {
         profileId: input.profile.id,
         action: input.action,
         context: ipcContext,
+        ...(hostBinding ? { hostBinding } : {}),
       },
       controller.signal,
     )
@@ -172,16 +172,16 @@ export class AiRunner {
 
   /** Tell the runner the visible session changed, so a result can be marked stale. */
   sessionChanged(visibleSessionId: string | null): void {
-    if (
-      this.state.status !== 'idle' &&
-      this.state.sessionId !== visibleSessionId
-    ) {
-      this.abortController?.abort()
-      void this.deps.cancel(this.state.runId).catch(() => undefined)
+    if (this.state.status === 'idle' || this.state.sessionId === visibleSessionId) {
+      this.transition({ type: 'session-changed', visibleSessionId })
+      return
     }
+    const runId = this.state.runId
+    this.abortController?.abort()
+    void this.deps.cancel(runId).catch(() => undefined)
+    if (isRunning(this.state)) this.transition({ type: 'cancel', runId })
     this.transition({ type: 'session-changed', visibleSessionId })
   }
-
   /** Clear the current run. */
   reset(): void {
     this.abortController?.abort()

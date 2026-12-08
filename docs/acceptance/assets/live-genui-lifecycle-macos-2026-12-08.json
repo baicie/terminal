@@ -1,0 +1,63 @@
+{
+  "schema": "zeus.live-genui-qualification/v1",
+  "candidate": {
+    "terminalSha": "1e8f1fbcac5cc526db6f85bfb3c32a9fa1023ab6",
+    "coreVersion": "0.2.0-rc.11",
+    "uiVersion": "0.2.0-rc.12",
+    "artifactManifestDigest": "a666c7ba286a86bca80a74c0a310265ae3470cd23f0b271ea568fa957e08e04b"
+  },
+  "source": "native-gui",
+  "platform": "macos",
+  "runId": "gui-1796723915229-12821",
+  "correlationId": "live:mxej17ao-c6cb8dc2:ai-run-1",
+  "assertions": [
+    {
+      "id": "provider.tool_call",
+      "required": true,
+      "passed": true
+    },
+    {
+      "id": "ssh.probe.result",
+      "required": true,
+      "passed": true
+    },
+    {
+      "id": "surface.commit.refresh",
+      "required": true,
+      "passed": true
+    },
+    {
+      "id": "diagnostics.processes",
+      "required": true,
+      "passed": true,
+      "detail": "100 rows, Collected"
+    },
+    {
+      "id": "diagnostics.logs",
+      "required": true,
+      "passed": true,
+      "detail": "200 entries, Collected"
+    },
+    {
+      "id": "close.terminal-alive",
+      "required": true,
+      "passed": true,
+      "detail": "canvas=true, remoteTabs=1"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "live-genui-lifecycle-macos-2026-12-08.png",
+      "sha256": "1346f2d544cfbcad46eed63377befd9e201104ff1a1a0590a9f17743f43db734"
+    },
+    {
+      "name": "live-genui-lifecycle-processes-macos-2026-12-08.png",
+      "sha256": "a4507c8bed457af5bccfd3c2494a7a78c2daa27532220151a0fb2c5d0de35666"
+    },
+    {
+      "name": "live-genui-lifecycle-logs-macos-2026-12-08.png",
+      "sha256": "338c476932c621762ad6c39f0eeaef3a07e4eb192ff5fee8870e94aa8140d2e9"
+    }
+  ],
+  "verdict": "PASS"
+}

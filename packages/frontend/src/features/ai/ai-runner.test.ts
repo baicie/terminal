@@ -45,6 +45,7 @@ function approvedContext(
   overrides: {
     text?: string
     sessionId?: string | null
+    backendSessionId?: string | null
     action?: AiAction
   } = {},
 ): ApprovedContext {
@@ -55,6 +56,7 @@ function approvedContext(
     hostId: 'h-1',
     sessionId:
       overrides.sessionId === undefined ? 'tab-1' : overrides.sessionId,
+    backendSessionId: overrides.backendSessionId,
     text,
   })
   if (!built.ok) throw new Error('fixture context')
@@ -315,6 +317,11 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
         requestId: expect.stringMatching(/:run-tool$/),
         correlationId: expect.stringMatching(/^live:/),
         signal: expect.any(AbortSignal),
+        hostBinding: {
+          hostId: 'h-1',
+          tabId: 'tab-1',
+          backendSessionId: null,
+        },
       },
     ])
     expect(calls).toHaveLength(2)
@@ -332,6 +339,170 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
           name: 'inspect_server_resource',
         }),
       ]),
+    )
+  })
+
+  it('passes the backend session approved at start to the tool', async () => {
+    const toolRuns: Array<{ hostBinding?: unknown }> = []
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        onEvent({
+          type: 'toolCall',
+          id: 'call-bind',
+          name: 'inspect_server_resource',
+        })
+        return { sent: true }
+      },
+      runResourceTool: async input => {
+        toolRuns.push(input)
+        return { ok: false, reason: 'stop after capture', code: 'cancelled' }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      visibleBackendSessionId: () => 'backend-a',
+      onState: () => undefined,
+      nextRunId: () => 'run-bind',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({
+        action: 'inspect-server-resource',
+        backendSessionId: 'backend-a',
+      }),
+    })
+    await settle()
+    expect(toolRuns[0]?.hostBinding).toEqual({
+      hostId: 'h-1',
+      tabId: 'tab-1',
+      backendSessionId: 'backend-a',
+    })
+  })
+
+  it('moves to cancelled when the visible session changes during a probe', async () => {
+    const states: AiRun[] = []
+    let toolSignal: AbortSignal | undefined
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        onEvent({
+          type: 'toolCall',
+          id: 'call-session-change',
+          name: 'inspect_server_resource',
+        })
+        return { sent: true }
+      },
+      runResourceTool: input => {
+        toolSignal = input.signal
+        return new Promise(() => undefined)
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      visibleBackendSessionId: () => 'backend-a',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-session-change',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({
+        action: 'inspect-server-resource',
+        backendSessionId: 'backend-a',
+      }),
+    })
+    await settle()
+    expect(toolSignal).toBeDefined()
+    runner.sessionChanged('tab-2')
+    await settle()
+    await settle()
+    expect(toolSignal?.aborted).toBe(true)
+    expect(states.at(-1)?.status).toBe('cancelled')
+  })
+
+  it('fails when the explanation pass reports a failure after sending', async () => {
+    const states: AiRun[] = []
+    let pass = 0
+    const deps: AiRuntimeDeps = {
+      generate: async () => {
+        pass += 1
+        if (pass === 1) {
+          return {
+            sent: true,
+            failure: undefined,
+          }
+        }
+        return {
+          sent: true,
+          failure: {
+            kind: 'offline',
+            message: 'The provider could not be reached.',
+          },
+        }
+      },
+      runResourceTool: async () => ({ ok: true, text: 'host: Host A' }),
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-second-failure',
+    }
+    // The first pass must select the tool; the helper above cannot emit an event
+    // without a closure, so build the request through a small wrapper.
+    const generate = deps.generate
+    deps.generate = async (input, onEvent) => {
+      if (pass === 0) {
+        onEvent({
+          type: 'toolCall',
+          id: 'call-second-failure',
+          name: 'inspect_server_resource',
+        })
+      }
+      return generate(input, onEvent)
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
+    })
+    await settle()
+    await settle()
+    expect(states.at(-1)?.status).toBe('failed')
+    expect(states.at(-1)?.failure?.kind).toBe('offline')
+  })
+
+  it('fails when the explanation pass sends nothing and emits no terminal event', async () => {
+    const states: AiRun[] = []
+    let pass = 0
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        pass += 1
+        if (pass === 1) {
+          onEvent({
+            type: 'toolCall',
+            id: 'call-no-second-events',
+            name: 'inspect_server_resource',
+          })
+        }
+        return { sent: true }
+      },
+      runResourceTool: async () => ({ ok: true, text: 'host: Host A' }),
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-no-second-events',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
+    })
+    await settle()
+    await settle()
+    expect(states.at(-1)?.status).toBe('failed')
+    expect(states.at(-1)?.failure?.message).toMatch(
+      /explanation pass ended without a result/i,
     )
   })
 
