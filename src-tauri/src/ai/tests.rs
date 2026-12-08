@@ -31,6 +31,28 @@ fn tools_are_only_enabled_for_the_first_resource_turn() {
 }
 
 #[test]
+fn tool_results_are_bounded_and_only_valid_for_resource_inspection() {
+    assert!(super::validate_tool_result(AiAction::InspectServerResource, None).is_ok());
+    assert!(super::validate_tool_result(
+        AiAction::InspectServerResource,
+        Some(&"a".repeat(super::MAX_TOOL_RESULT_BYTES)),
+    )
+    .is_ok());
+    for result in [
+        "a".repeat(super::MAX_TOOL_RESULT_BYTES + 1),
+        "中文".repeat(super::MAX_TOOL_RESULT_BYTES / 3 + 1),
+    ] {
+        let failure =
+            super::validate_tool_result(AiAction::InspectServerResource, Some(result.as_str()))
+                .expect_err("an oversized tool result must be refused");
+        assert_eq!(failure.kind, AiFailureKind::BadResponse);
+    }
+    let wrong_action = super::validate_tool_result(AiAction::ExplainSelection, Some("host: test"))
+        .expect_err("a tool result on another action must be refused");
+    assert_eq!(wrong_action.kind, AiFailureKind::BadResponse);
+}
+
+#[test]
 fn approval_destination_must_match_the_profile_that_will_be_used() {
     let destination = ApprovedDestination {
         profile_id: "p-1".into(),
@@ -221,6 +243,15 @@ fn sse_response(chunks: &[&str]) -> String {
         ));
     }
     body.push_str("data: [DONE]\n\n");
+    format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+/// Wrap an already-built SSE body in a complete HTTP response.
+fn sse_raw(body: &str) -> String {
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
         body.len(),
@@ -456,6 +487,17 @@ fn the_resource_tool_call_is_recognised_and_nothing_else_is() {
             .kind,
         AiFailureKind::BadResponse
     );
+
+    let two_streamed = vec![
+        serde_json::json!({"id": "call_8", "function": {"name": "inspect_server_resource", "arguments": "{}"}}),
+        serde_json::json!({"id": "call_9", "function": {"name": "inspect_server_resource", "arguments": "{}"}}),
+    ];
+    assert_eq!(
+        super::transport::streamed_tool_call(&two_streamed)
+            .unwrap_err()
+            .kind,
+        AiFailureKind::BadResponse
+    );
 }
 
 /// A stream that sends content and then the connection closes without `[DONE]`.
@@ -542,6 +584,79 @@ fn a_non_streamed_answer_is_one_chunk_then_done() {
             },
             AiEvent::Done
         ]
+    );
+}
+
+#[test]
+fn a_second_pass_non_streamed_tool_call_is_a_bad_response() {
+    let (endpoint, _received) = serve_once(json_response(
+        200,
+        "OK",
+        r#"{"choices":[{"message":{"content":"partial","tool_calls":[{"id":"call-x","function":{"name":"inspect_server_resource","arguments":"{}"}}]}}]}"#,
+    ));
+    let (events, failure) = collect(request(endpoint, |request| {
+        request.streaming = false;
+        request.tools = false;
+        request.tool_result = Some("host: test".to_string());
+    }));
+    assert_eq!(
+        failure
+            .expect("a tool call on the explanation pass must fail")
+            .kind,
+        AiFailureKind::BadResponse
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event, AiEvent::ToolCall { .. })),
+        "the explanation pass must not route a tool call: {events:?}"
+    );
+}
+
+#[test]
+fn a_second_pass_streamed_tool_call_is_rejected_at_done() {
+    let body = [
+        "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-x\",\"function\":{\"name\":\"inspect_server_resource\",\"arguments\":\"{}\"}}]}}]}\n\n",
+        "data: [DONE]\n\n",
+    ]
+    .concat();
+    let (endpoint, _received) = serve_once(sse_raw(&body));
+    let (events, failure) = collect(request(endpoint, |request| {
+        request.tools = false;
+        request.tool_result = Some("host: test".to_string());
+    }));
+    assert_eq!(
+        failure
+            .expect("a tool call on the explanation pass must fail")
+            .kind,
+        AiFailureKind::BadResponse
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event, AiEvent::ToolCall { .. })),
+        "the explanation pass must not route a tool call: {events:?}"
+    );
+}
+
+#[test]
+fn a_second_pass_streamed_tool_call_is_rejected_without_done() {
+    let body = [
+        "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-x\",\"function\":{\"name\":\"inspect_server_resource\",\"arguments\":\"{}\"}}]}}]}\n\n",
+    ]
+    .concat();
+    let (endpoint, _received) = serve_once(sse_raw(&body));
+    let (_events, failure) = collect(request(endpoint, |request| {
+        request.tools = false;
+        request.tool_result = Some("host: test".to_string());
+    }));
+    assert_eq!(
+        failure
+            .expect("a tool call on the explanation pass must fail")
+            .kind,
+        AiFailureKind::BadResponse
     );
 }
 

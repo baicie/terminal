@@ -396,6 +396,94 @@ describe('a model-chosen tool runs once, in the host, then the answer follows', 
     expect(states.at(-1)?.failure?.kind).toBe('bad-response')
   })
 
+  it('refuses two tool calls in one first pass without running a probe', async () => {
+    const states: AiRun[] = []
+    const toolRuns: unknown[] = []
+    let passes = 0
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        passes += 1
+        onEvent({
+          type: 'toolCall',
+          id: 'call-1',
+          name: 'inspect_server_resource',
+        })
+        onEvent({
+          type: 'toolCall',
+          id: 'call-2',
+          name: 'inspect_server_resource',
+        })
+        return { sent: true }
+      },
+      runResourceTool: async input => {
+        toolRuns.push(input)
+        return { ok: true, text: 'host: Host A' }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      onState: state => states.push(state),
+      nextRunId: () => 'run-duplicate-tool',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({ action: 'inspect-server-resource' }),
+    })
+    await settle()
+    await settle()
+    expect(passes).toBe(1)
+    expect(toolRuns).toHaveLength(0)
+    expect(states.at(-1)?.status).toBe('failed')
+    expect(states.at(-1)?.failure?.kind).toBe('bad-response')
+  })
+
+  const failureMappings = [
+    ['cancelled', 'cancelled'],
+    ['timeout', 'timeout'],
+    ['disconnected', 'offline'],
+    ['stale-owner', 'bad-response'],
+    ['surface-unavailable', 'bad-response'],
+    ['probe-failed', 'bad-response'],
+  ] as const
+  it.each(failureMappings)(
+    'maps a %s tool failure onto %s',
+    async (code, expectedKind) => {
+      const states: AiRun[] = []
+      const deps: AiRuntimeDeps = {
+        generate: async (_input, onEvent) => {
+          onEvent({
+            type: 'toolCall',
+            id: 'call-failure',
+            name: 'inspect_server_resource',
+          })
+          return { sent: true }
+        },
+        runResourceTool: async () => ({
+          ok: false,
+          reason: 'The probe did not complete.',
+          code,
+        }),
+        cancel: async () => true,
+        visibleSessionId: () => 'tab-1',
+        onState: state => states.push(state),
+        nextRunId: () => `run-failure-${code}`,
+      }
+      const runner = new AiRunner(deps)
+      await runner.start({
+        action: 'inspect-server-resource',
+        profile: profile(),
+        context: approvedContext({ action: 'inspect-server-resource' }),
+      })
+      await settle()
+      expect(states.at(-1)?.status).toBe('failed')
+      expect(states.at(-1)?.failure?.kind).toBe(expectedKind)
+      expect(states.at(-1)?.failure?.message).toBe(
+        'The probe did not complete.',
+      )
+    },
+  )
+
   it('aborts the probe and never starts a second pass after cancel', async () => {
     const states: AiRun[] = []
     const calls: GenerateInput[] = []

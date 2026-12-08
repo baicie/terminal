@@ -280,6 +280,19 @@ fn validate_tool_call(
     })
 }
 
+/// A tool call is only valid on a pass that advertises tools. The explanation
+/// pass must fail closed if a provider returns one anyway: silently ignoring it
+/// would turn a protocol violation into a normal text answer.
+fn gate_tool_call(
+    call: Option<ResourceToolCall>,
+    tools: bool,
+) -> Result<Option<ResourceToolCall>, AiFailure> {
+    if call.is_some() && !tools {
+        return Err(bad_response());
+    }
+    Ok(call)
+}
+
 /// The tool call in a non-streamed response, if the model asked for one.
 ///
 /// `Ok(None)` means the response contained no tool call at all. A response that
@@ -458,22 +471,20 @@ pub async fn run(
             .json()
             .await
             .map_err(|_| AiFailure::new(AiFailureKind::BadResponse))?;
-        if request.tools {
-            match tool_call(&payload) {
-                Ok(Some(call)) => {
-                    emit(AiEvent::ToolCall {
-                        id: call.id,
-                        name: call.name,
-                    });
-                    return Ok(());
-                }
-                Ok(None) => {}
-                Err(failure) => {
-                    emit(AiEvent::Failed {
-                        failure: failure.clone(),
-                    });
-                    return Err(failure);
-                }
+        match tool_call(&payload).and_then(|call| gate_tool_call(call, request.tools)) {
+            Ok(Some(call)) => {
+                emit(AiEvent::ToolCall {
+                    id: call.id,
+                    name: call.name,
+                });
+                return Ok(());
+            }
+            Ok(None) => {}
+            Err(failure) => {
+                emit(AiEvent::Failed {
+                    failure: failure.clone(),
+                });
+                return Err(failure);
             }
         }
         let Some(text) = full_text(&payload) else {
@@ -563,22 +574,22 @@ pub async fn run(
                     // here is what keeps the choice from being lost on the normal
                     // completion path; the check after the loop only covers a stream
                     // that closed without `[DONE]`.
-                    if request.tools {
-                        match streamed_tool_call(&tool_calls) {
-                            Ok(Some(call)) => {
-                                emit(AiEvent::ToolCall {
-                                    id: call.id,
-                                    name: call.name,
-                                });
-                                return Ok(());
-                            }
-                            Ok(None) => {}
-                            Err(failure) => {
-                                emit(AiEvent::Failed {
-                                    failure: failure.clone(),
-                                });
-                                return Err(failure);
-                            }
+                    match streamed_tool_call(&tool_calls)
+                        .and_then(|call| gate_tool_call(call, request.tools))
+                    {
+                        Ok(Some(call)) => {
+                            emit(AiEvent::ToolCall {
+                                id: call.id,
+                                name: call.name,
+                            });
+                            return Ok(());
+                        }
+                        Ok(None) => {}
+                        Err(failure) => {
+                            emit(AiEvent::Failed {
+                                failure: failure.clone(),
+                            });
+                            return Err(failure);
                         }
                     }
                     emit(AiEvent::Done);
@@ -629,22 +640,20 @@ pub async fn run(
         });
         return Err(failure);
     }
-    if request.tools {
-        match streamed_tool_call(&tool_calls) {
-            Ok(Some(call)) => {
-                emit(AiEvent::ToolCall {
-                    id: call.id,
-                    name: call.name,
-                });
-                return Ok(());
-            }
-            Ok(None) => {}
-            Err(failure) => {
-                emit(AiEvent::Failed {
-                    failure: failure.clone(),
-                });
-                return Err(failure);
-            }
+    match streamed_tool_call(&tool_calls).and_then(|call| gate_tool_call(call, request.tools)) {
+        Ok(Some(call)) => {
+            emit(AiEvent::ToolCall {
+                id: call.id,
+                name: call.name,
+            });
+            return Ok(());
+        }
+        Ok(None) => {}
+        Err(failure) => {
+            emit(AiEvent::Failed {
+                failure: failure.clone(),
+            });
+            return Err(failure);
         }
     }
     if !saw_content {
