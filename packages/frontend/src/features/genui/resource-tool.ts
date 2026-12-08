@@ -60,6 +60,12 @@ export interface ResourceToolInput {
   requestId: string
   /** The run-level correlation shared by provider, probe and surface. */
   correlationId: string
+  /** The host/tab/session approved when the model run started. */
+  hostBinding?: {
+    hostId: string
+    tabId: string
+    backendSessionId: string | null
+  }
   signal?: AbortSignal
 }
 
@@ -113,6 +119,21 @@ export function createLiveResourceTool(
         'No SSH host is active, so there is no server to inspect.',
         'disconnected',
         false,
+      )
+    }
+    if (
+      input.hostBinding &&
+      (owner.hostId !== input.hostBinding.hostId ||
+        owner.tabId !== input.hostBinding.tabId ||
+        input.hostBinding.backendSessionId === null ||
+        owner.backendSessionId !== input.hostBinding.backendSessionId ||
+        activeTarget.hostId !== input.hostBinding.hostId ||
+        activeTarget.sessionId !== input.hostBinding.backendSessionId)
+    ) {
+      return failure(
+        'The SSH session changed before the resource probe could start.',
+        'stale-owner',
+        true,
       )
     }
     const target: ResourceTarget = {

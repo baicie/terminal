@@ -379,7 +379,15 @@ describe('a real model drives one native GenUI resource surface', () => {
       ...(failures.length === 0
         ? {}
         : { error: failures.map(item => item.error).join('\n') }),
-      extra: { notes, failures },
+      extra: {
+        notes,
+        failures,
+        ...(notRun
+          ? {
+              reason: notes.filter(note => /\bNOT_RUN\b/.test(note)).join('; '),
+            }
+          : {}),
+      },
     })
   })
 

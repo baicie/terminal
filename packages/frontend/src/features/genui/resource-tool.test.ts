@@ -122,6 +122,22 @@ describe('the live resource tool binds the active host at execution time', () =>
     )
   })
 
+  it('rejects a probe when the approved backend session changed', async () => {
+    const { tool, probe } = liveTool()
+    const output = await tool({
+      toolCallId: 'call-stale',
+      requestId: 'run-stale',
+      correlationId: 'live:run-stale',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-b',
+      },
+    })
+    expect(probe).not.toHaveBeenCalled()
+    expect(output).toMatchObject({ ok: false, code: 'stale-owner' })
+  })
+
   it('reads the tab active at execution time, not the one captured earlier', () => {
     const before = activeResourceTarget()
     store.activeTabId = 'tab-b'
@@ -190,7 +206,9 @@ describe('the live resource tool binds the active host at execution time', () =>
 
   it('cancels the probe transport when the run is aborted', async () => {
     const cancel = vi.fn(() => Promise.resolve())
-    let resolveProbe: ((value: { ok: true; result: ProbeResult }) => void) | undefined
+    let resolveProbe:
+      | ((value: { ok: true; result: ProbeResult }) => void)
+      | undefined
     const probe = vi.fn(
       () =>
         new Promise<{ ok: true; result: ProbeResult }>(resolve => {

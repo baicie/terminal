@@ -32,9 +32,9 @@ async function connectHost(label) {
       async () =>
         browser.execute(
           wanted =>
-            Array.from(document.querySelectorAll('button.card-interactive')).some(
-              button => (button.textContent ?? '').includes(wanted),
-            ),
+            Array.from(
+              document.querySelectorAll('button.card-interactive'),
+            ).some(button => (button.textContent ?? '').includes(wanted)),
           label,
         ),
       {
@@ -44,7 +44,8 @@ async function connectHost(label) {
       },
     )
     .catch(() => false)
-  if (!appeared) return { connected: false, reason: `no card labelled ${label}` }
+  if (!appeared)
+    return { connected: false, reason: `no card labelled ${label}` }
 
   const clicked = await browser.execute(wanted => {
     const card = Array.from(
@@ -125,7 +126,9 @@ async function clickDiagnostics(view) {
 
 async function readDiagnostics() {
   return browser.execute(() => {
-    const root = document.querySelector('[data-testid="genui-diagnostics-card"]')
+    const root = document.querySelector(
+      '[data-testid="genui-diagnostics-card"]',
+    )
     if (!root) return null
     const grid = root.querySelector('zw-data-grid')
     const shadow = grid?.shadowRoot
@@ -155,6 +158,7 @@ async function readDiagnostics() {
 
 async function waitDiagnostics(view) {
   let last = null
+  let settled = false
   await browser
     .waitUntil(
       async () => {
@@ -174,8 +178,11 @@ async function waitDiagnostics(view) {
         timeoutMsg: `the ${view} diagnostics never settled`,
       },
     )
+    .then(() => {
+      settled = true
+    })
     .catch(() => false)
-  return last
+  return settled ? last : null
 }
 
 describe('the AI dock exposes read-only process and log diagnostics', () => {
@@ -189,12 +196,21 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
   }
 
   after(async () => {
+    const notRun = notes.some(note => /\bNOT_RUN\b/.test(note))
     await writeEvidence(CASE, {
-      verdict: failures.length === 0 ? 'PASS' : 'FAIL',
+      verdict: failures.length > 0 ? 'FAIL' : notRun ? 'NOT_RUN' : 'PASS',
       ...(failures.length === 0
         ? {}
         : { error: failures.map(item => item.error).join('\n') }),
-      extra: { notes, failures },
+      extra: {
+        notes,
+        failures,
+        ...(notRun
+          ? {
+              reason: notes.filter(note => /\bNOT_RUN\b/.test(note)).join('; '),
+            }
+          : {}),
+      },
     })
   })
 
@@ -216,20 +232,27 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     const connected = await connectHost('E2E Local')
     notes.push(`connect: ${JSON.stringify(connected)}`)
     if (!connected.connected) {
-      failures.push({ error: `could not connect: ${JSON.stringify(connected)}` })
+      failures.push({
+        error: `could not connect: ${JSON.stringify(connected)}`,
+      })
       return
     }
 
     const dock = await openDock()
     notes.push(`dock: ${JSON.stringify(dock)}`)
     if (!dock.opened) {
-      failures.push({ error: `could not open the AI dock: ${JSON.stringify(dock)}` })
+      failures.push({
+        error: `could not open the AI dock: ${JSON.stringify(dock)}`,
+      })
       return
     }
 
     const processesButton = await clickDiagnostics('processes')
     notes.push(`processes click: ${JSON.stringify(processesButton)}`)
-    check(processesButton.clicked, 'the process diagnostics button was disabled')
+    check(
+      processesButton.clicked,
+      'the process diagnostics button was disabled',
+    )
     const processes = await waitDiagnostics('processes')
     notes.push(`processes: ${JSON.stringify(processes)}`)
     check(processes !== null, 'the process diagnostics never rendered')
@@ -267,10 +290,7 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
         'logs empty: the platform returned no readable entries; the host note is authoritative',
       )
     }
-    const logShot = path.join(
-      screenshotDir,
-      `e2e-14-logs-${Date.now()}.png`,
-    )
+    const logShot = path.join(screenshotDir, `e2e-14-logs-${Date.now()}.png`)
     await browser.execute(() => {
       document
         .querySelector('[data-testid="genui-diagnostics-card"]')
@@ -282,9 +302,9 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
 
     const closed = await browser.execute(() => {
       const dockRoot = document.querySelector('[data-testid="ai-dock"]')
-      const close = Array.from(
-        dockRoot?.querySelectorAll('button') ?? [],
-      ).find(button => /close/i.test(button.textContent ?? ''))
+      const close = Array.from(dockRoot?.querySelectorAll('button') ?? []).find(
+        button => /close/i.test(button.textContent ?? ''),
+      )
       if (!(close instanceof HTMLElement)) return false
       close.click()
       return true
@@ -292,7 +312,8 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     await browser.pause(500)
     const after = await browser.execute(() => ({
       diagnostics:
-        document.querySelector('[data-testid="genui-diagnostics-card"]') !== null,
+        document.querySelector('[data-testid="genui-diagnostics-card"]') !==
+        null,
       remoteTabs: Array.from(document.querySelectorAll('[role="tab"]')).filter(
         tab => tab.getAttribute('data-tab-type') === 'remote',
       ).length,

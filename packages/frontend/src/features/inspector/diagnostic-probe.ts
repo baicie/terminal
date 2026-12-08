@@ -2,6 +2,7 @@ import type { InspectorExec, InspectorExecResult } from './inspector-probe'
 import type { ProbePlatform } from './server-inspector'
 import { PROBE_TTL_MS, platformFor } from './server-inspector'
 import {
+  classifyTransportError,
   classifyFailure,
   errorText,
   isCancelledError,
@@ -56,7 +57,7 @@ export async function runDiagnosticProbe(
     )
   } catch (error) {
     if (isCancelledError(error)) {
-      return { ok: false, reason: 'cancelled', message: errorText(error) }
+      return classifyTransportError(error)
     }
     detectError = error
   }
@@ -83,11 +84,13 @@ export async function runDiagnosticProbe(
   }
 
   if (detected === null) {
-    return {
-      ok: false,
-      reason: 'disconnected',
-      message: detectError ? errorText(detectError) : 'The session did not answer.',
-    }
+    return detectError
+      ? classifyTransportError(detectError)
+      : {
+          ok: false,
+          reason: 'disconnected',
+          message: 'The session did not answer.',
+        }
   }
 
   const platform: ProbePlatform | null = platformFor(detectedOutput)
@@ -111,20 +114,7 @@ export async function runDiagnosticProbe(
       probeTimeout,
     )
   } catch (error) {
-    if (isCancelledError(error)) {
-      return {
-        ok: false,
-        reason: 'cancelled',
-        message: errorText(error),
-        platform,
-      }
-    }
-    return {
-      ok: false,
-      reason: 'timeout',
-      message: errorText(error),
-      platform,
-    }
+    return classifyTransportError(error, platform)
   }
 
   const empty = probed.stdout.trim().length === 0
@@ -142,21 +132,24 @@ export async function runDiagnosticProbe(
       platform,
     }
   }
-  let truncated = false
+  let truncated = probed.truncated === true
   let parsedNotes: string[] = []
   let payload: Pick<DiagnosticSnapshot, 'processes' | 'logs'>
   if (options.view === 'processes') {
     const parsed = parseProcessOutput(probed.stdout, platform)
-    truncated = parsed.truncated
+    truncated = truncated || parsed.truncated
     parsedNotes = parsed.notes
     payload = { processes: parsed.processes }
   } else {
     const parsed = parseLogOutput(probed.stdout, platform)
-    truncated = parsed.truncated
+    truncated = truncated || parsed.truncated
     parsedNotes = parsed.notes
     payload = { logs: parsed.logs }
   }
   const notes = new Set(parsedNotes)
+  if (probed.truncated) {
+    notes.add('Host output was truncated at the 32 KiB inspector boundary')
+  }
   if (empty) {
     notes.add(
       options.view === 'processes'

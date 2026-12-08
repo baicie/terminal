@@ -39,6 +39,7 @@ import {
   platformFor,
 } from './server-inspector'
 import {
+  classifyTransportError,
   classifyFailure,
   errorText,
   isCancelledError,
@@ -54,6 +55,8 @@ export interface InspectorExecResult {
   exitCode: number | null
   /** The fixed command Rust actually ran, shown as provenance. */
   command: string
+  /** The host-side output ceiling clipped this result. */
+  truncated?: boolean
 }
 
 export interface InspectorExec {
@@ -149,7 +152,9 @@ export async function runInspectorProbe(
     return {
       ok: false,
       reason: 'disconnected',
-      message: detectError ? errorText(detectError) : 'The session did not answer.',
+      message: detectError
+        ? errorText(detectError)
+        : 'The session did not answer.',
     }
   }
 
@@ -178,20 +183,7 @@ export async function runInspectorProbe(
       probeTimeout,
     )
   } catch (error) {
-    if (isCancelledError(error)) {
-      return {
-        ok: false,
-        reason: 'cancelled',
-        message: errorText(error),
-        platform,
-      }
-    }
-    return {
-      ok: false,
-      reason: 'timeout',
-      message: errorText(error),
-      platform,
-    }
+    return classifyTransportError(error, platform)
   }
 
   const { metrics, notes } = parseProbeOutput(probed.stdout, platform)

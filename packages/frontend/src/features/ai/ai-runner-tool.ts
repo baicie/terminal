@@ -18,7 +18,13 @@
  */
 
 import type { AiFailure } from './ai-run-state'
-import type { AiBackendEvent, AiGenerateOutcome, GenerateInput } from './ai-ipc'
+import type {
+  AiBackendEvent,
+  AiGenerateOutcome,
+  GenerateInput,
+  RunHostBinding,
+} from './ai-ipc'
+import type { ApprovedContext } from './context-review'
 import { recordLiveTrace } from '@/features/genui/live-resource'
 
 /** The only name a backend may route; the runner re-checks it as defence in depth. */
@@ -41,6 +47,7 @@ export type ToolExecutor = (input: {
   requestId: string
   correlationId: string
   signal?: AbortSignal
+  hostBinding?: RunHostBinding
 }) => Promise<ToolExecutionResult>
 
 export interface ToolTurnHandlers {
@@ -57,6 +64,46 @@ export interface ToolTurnResult {
   /** True when the model chose the tool, so the first pass was not an answer. */
   delegated: boolean
   outcome: AiGenerateOutcome
+}
+
+export function hostBindingFor(
+  context: ApprovedContext,
+): RunHostBinding | undefined {
+  if (!context.hostId || !context.sessionId) return undefined
+  return {
+    hostId: context.hostId,
+    tabId: context.sessionId,
+    backendSessionId: context.backendSessionId ?? null,
+  }
+}
+
+/**
+ * Resolve when the run is aborted, without leaving the deferred tool/provider
+ * promise as an unhandled rejection.
+ */
+function raceAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.resolve(undefined)
+  return new Promise<T | undefined>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(undefined)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
 }
 
 /** Map a host-tool failure onto the failure vocabulary the dock renders. */
@@ -129,7 +176,8 @@ export async function generateWithToolTurn(
     ) {
       handlers.fail({
         kind: 'bad-response',
-        message: 'The model requested a tool on a turn that does not allow one.',
+        message:
+          'The model requested a tool on a turn that does not allow one.',
       })
       return
     }
@@ -143,6 +191,22 @@ export async function generateWithToolTurn(
     delegated = true
     acceptedToolCalls.push(event)
   })
+  if (outcome.failure && !signal?.aborted) {
+    handlers.fail(outcome.failure)
+    return { delegated, outcome }
+  }
+  if (
+    !outcome.failure &&
+    toolCalls.length === 0 &&
+    handlers.live() &&
+    !signal?.aborted
+  ) {
+    handlers.fail({
+      kind: 'bad-response',
+      message: 'The model pass ended without a result.',
+    })
+    return { delegated, outcome }
+  }
 
   /*
    * Wait for the first pass to finish before running the tool.
@@ -162,23 +226,40 @@ export async function generateWithToolTurn(
     runTool
   ) {
     const call = acceptedToolCalls[0]
-    const result = await runTool({
-      toolCallId: call.id,
-      requestId: request.requestId,
-      correlationId,
-      ...(signal ? { signal } : {}),
-    })
+    const result = await raceAbort(
+      runTool({
+        toolCallId: call.id,
+        requestId: request.requestId,
+        correlationId,
+        ...(request.hostBinding ? { hostBinding: request.hostBinding } : {}),
+        ...(signal ? { signal } : {}),
+      }),
+      signal,
+    )
+    if (result === undefined || signal?.aborted) {
+      return { delegated, outcome }
+    }
     if (handlers.live() && !signal?.aborted) {
       if (!result.ok) {
         handlers.fail(toolFailure(result))
       } else {
         handlers.start()
         if (handlers.live() && !signal?.aborted) {
-          const second = await generate(
-            { ...request, toolResult: result.text },
-            applySecondPass,
+          const second = await raceAbort(
+            generate({ ...request, toolResult: result.text }, applySecondPass),
+            signal,
           )
-          if (!second.sent && second.failure) handlers.fail(second.failure)
+          if (second === undefined || signal?.aborted) {
+            return { delegated, outcome }
+          }
+          if (second.failure && !signal?.aborted) {
+            handlers.fail(second.failure)
+          } else if (handlers.live() && !signal?.aborted) {
+            handlers.fail({
+              kind: 'bad-response',
+              message: 'The explanation pass ended without a result.',
+            })
+          }
         }
       }
     }

@@ -139,6 +139,21 @@ export interface GenerateInput {
   action: AiAction
   context: ApprovedContextForIpc
   toolResult?: string
+  /**
+   * The host/tab/backend-session the user approved the run for.
+   *
+   * Frontend-only: `generate()` does not serialize this field. The tool turn
+   * uses it to reject a Probe after a same-tab reconnect has replaced the
+   * backend session.
+   */
+  hostBinding?: RunHostBinding
+}
+
+export interface RunHostBinding {
+  hostId: string
+  tabId: string
+  /** `null` when the approved context had no live backend session. */
+  backendSessionId: string | null
 }
 
 /**
