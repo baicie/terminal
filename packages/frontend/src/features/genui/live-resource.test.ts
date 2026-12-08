@@ -142,7 +142,7 @@ describe('live resource owner and surface', () => {
   })
 
   it('advances the revision when the live card refreshes', () => {
-    const { identity } = setup()
+    const { commit, identity } = setup()
     expect(
       publishLiveResource(
         identity,
@@ -151,7 +151,16 @@ describe('live resource owner and surface', () => {
         identity.snapshotDigest,
       ),
     ).toBe(true)
-    expect(recordLiveRefresh(snapshot(), 'c'.repeat(64))).toBe(true)
+    commit.mockClear()
+    const refreshed = snapshot()
+    expect(recordLiveRefresh(refreshed, 'c'.repeat(64))).toBe(true)
+    expect(commit).toHaveBeenCalledWith(
+      refreshed,
+      expect.objectContaining({
+        revision: 2,
+        snapshotDigest: 'c'.repeat(64),
+      }),
+    )
     expect(getLiveResourceState()?.identity.revision).toBe(2)
     expect(
       publishLiveResource(
@@ -161,6 +170,25 @@ describe('live resource owner and surface', () => {
         identity.snapshotDigest,
       ),
     ).toBe(false)
+  })
+
+  it('drops a manual refresh after the active host changes', () => {
+    const { commit, identity } = setup()
+    expect(
+      publishLiveResource(
+        identity,
+        { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        snapshot(),
+        identity.snapshotDigest,
+      ),
+    ).toBe(true)
+    store.activeTabId = 'tab-b'
+    readActiveResourceOwner()
+    commit.mockClear()
+
+    expect(recordLiveRefresh(snapshot(), 'd'.repeat(64))).toBe(false)
+    expect(commit).not.toHaveBeenCalled()
+    expect(getLiveResourceState()?.identity.revision).toBe(1)
   })
 
   it('hashes a snapshot deterministically regardless of key order', async () => {

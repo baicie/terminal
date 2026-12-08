@@ -7,6 +7,7 @@ import {
 
 /** Kept bounded so a hostile or broken probe cannot fill the context window. */
 export const MAX_TOOL_RESULT_BYTES = 4 * 1024
+const TRUNCATION_MARKER = '\n[truncated]'
 
 export function serializeBoundedToolResult(
   result: ProbeResult,
@@ -51,15 +52,17 @@ export function serializeBoundedToolResult(
   let text = lines.join('\n')
   const encoder = new TextEncoder()
   if (encoder.encode(text).length > MAX_TOOL_RESULT_BYTES) {
+    const budget =
+      MAX_TOOL_RESULT_BYTES - encoder.encode(TRUNCATION_MARKER).length
     let bytes = 0
     let truncated = ''
     for (const char of text) {
       const width = encoder.encode(char).length
-      if (bytes + width > MAX_TOOL_RESULT_BYTES) break
+      if (bytes + width > budget) break
       truncated += char
       bytes += width
     }
-    text = truncated + '\n[truncated]'
+    text = truncated + TRUNCATION_MARKER
   }
   return text
 }

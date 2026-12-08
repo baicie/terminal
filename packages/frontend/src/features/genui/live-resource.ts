@@ -230,28 +230,32 @@ export function publishLiveResource(
   return true
 }
 
-/**
- * Record a successful manual refresh of the live surface.
- *
- * The action is dispatched through the same surface, so it must advance the same
- * revision counter as a model probe; otherwise a later model result would reuse a
- * stale revision and could overwrite the newer DOM state.
- */
+/** Commit a manual refresh at the same revision boundary as a model probe. */
 export function recordLiveRefresh(
   snapshot: ProbeResult,
   digest: string,
 ): boolean {
+  const active = readActiveResourceOwner()
   const current = surface
   const previous = stored
-  if (!current || !current.alive || !previous) return false
-  if (previous.surfaceId !== current.surfaceId) return false
-
+  const accepted =
+    active !== null &&
+    previous !== null &&
+    current !== null &&
+    current.alive &&
+    current.surfaceId === previous.surfaceId &&
+    sameOwner(active, previous.owner) &&
+    sameOwner(current.owner, previous.owner) &&
+    snapshot.hostId === previous.target.hostId &&
+    snapshot.sessionId === previous.target.sessionId
+  if (!accepted || current === null || previous === null) return false
   const revision = current.revision + 1
   const identity: RequestIdentity = {
     ...previous.identity,
     revision,
     snapshotDigest: digest,
   }
+  if (!current.handle.commit(snapshot, identity)) return false
   current.revision = revision
   stored = { ...previous, snapshot, identity }
   recordLiveTrace({
