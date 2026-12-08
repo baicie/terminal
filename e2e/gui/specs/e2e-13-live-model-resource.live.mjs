@@ -497,6 +497,9 @@ describe('a real model drives one native GenUI resource surface', () => {
       screenshotDir,
       `e2e-13-live-model-${Date.now()}.png`,
     )
+    const liveElement = await browser.$('[data-testid="genui-live-resource"]')
+    await liveElement.scrollIntoView()
+    await browser.pause(300)
     await browser.saveScreenshot(screenshot)
     notes.push(`live screenshot: ${screenshot}`)
 
