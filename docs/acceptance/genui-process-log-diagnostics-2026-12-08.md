@@ -38,15 +38,27 @@ node scripts/run-gui-e2e.mjs \
 
 ## 未运行
 
-- Windows WebView2 的进程/日志真实 GUI：`NOT_RUN`。
-- Linux WebKitGTK 的进程/日志真实 GUI：`NOT_RUN`。
 - 日志源在不同发行版可能为空；实现保留空结果和 host note，不伪造日志。
+- 三平台 live-model 不在 D1/D2/D3 范围；它们的真实模型资格仍分别记录。
+
+## 三平台 CI
+
+PR #231 的 Native GUI E2E 中，`e2e-14` 在三个平台均为 `PASS`：
+
+| 平台 | e2e-14 | job 级说明 |
+| --- | --- | --- |
+| macOS WKWebView | PASS | 另有既有 `rc-task04-restore*` 失败 |
+| Windows WebView2 | PASS | qualification 还受既有 PARTIAL 用例影响 |
+| Linux WebKitGTK | PASS | 另有既有 `ddq16-reconnect-settings` / restore 失败 |
+
+macOS CI 首次运行曾在 Data Grid 行升级前读取 `data-row-count`；PR #232 已让
+spec 等待真实行出现，macOS 与 Linux 后续复跑均 `PASS`。
 
 ## 验证
 
-- 前端全量：407 files / 3546 tests 通过。
-- 最终定向 GenUI/AI：12 files / 71 tests 通过。
-- typecheck、lint、source-size（924 文件）、build:budget（total 793.95 KB /
+- 合并后前端全量：409 files / 3556 tests 通过。
+- 最终定向 GenUI/AI 与合并前定向均通过。
+- typecheck、lint、source-size（924 文件）、build:budget（total 794.07 KB /
   800 KB）通过。
-- Rust AI 61 passed / 5 ignored；Inspector 7 passed。
+- Rust AI 65 passed / 5 ignored；Inspector 7 passed。
 - 真实 macOS GUI e2e-14 PASS。
