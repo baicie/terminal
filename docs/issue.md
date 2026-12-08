@@ -6,6 +6,12 @@
 
 ---
 
+## GenUI 远端日志可读性（2026-12-08）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已修复 | 远端日志在 300px AI Dock 中只是换行，仍是一堵不可读的文本墙；macOS `Df` 调试行中的 `error: 0` 还会被误判为 error | 按 `level/process/subsystem/message` 合并重复行并显示 `×N`，错误优先排序；日志改为 11px 等宽、severity 色条和 22rem 内部滚动窗；macOS 级别改取 `E/Df/A` token。e2e-14 `PASS`（runId `gui-1796734893897-56402`，200 条 → 28 组，`E 67 / D 133`），证据 [`docs/acceptance/genui-log-digest-2026-12-08.md`](acceptance/genui-log-digest-2026-12-08.md) |
+
 ## Phase VII 上批次复审（2026-12-04）
 
 详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。

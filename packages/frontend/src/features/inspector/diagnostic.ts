@@ -24,6 +24,12 @@ export interface LogLine {
   timestamp: string | null
   level: 'debug' | 'info' | 'warn' | 'error' | 'unknown'
   text: string
+  /** Process that emitted the line, when the host format exposes it. */
+  process?: string
+  /** Subsystem/category prefix, when the host format exposes it. */
+  subsystem?: string
+  /** Message without the timestamp, level, process and subsystem prefixes. */
+  message?: string
 }
 
 export interface DiagnosticSnapshot {
@@ -52,6 +58,19 @@ interface ParsedProcess {
   memoryBytes: number | null
   state: string
 }
+
+interface ParsedLogBody {
+  process?: string
+  subsystem?: string
+  message: string
+  macLevel?: LogLine['level']
+}
+
+const MACOS_LOG_BODY =
+  /^(?:\[[^\]]+\]\s+)?([A-Z][A-Za-z]?)\s+([^\s[]+)\[\d+(?::[0-9a-fA-F]+)?\]\s+(?:\[([^\]]+)\]\s*)?([\s\S]*)$/
+const SYSLOG_LOG_BODY =
+  /^([^\s]+)\s+([^\s[]+)\[(\d+)\]:\s*([\s\S]*)$/
+const SYSLOG_COLON_BODY = /^([^\s]+)\s+([^:\s]+):\s*([\s\S]*)$/
 
 export function parseProcessOutput(
   output: string,
@@ -99,6 +118,9 @@ export function parseLogOutput(
     }
     const parsed = parseLogLine(line, platform)
     const text = truncateUtf8Bytes(parsed.text, MAX_LOG_LINE_BYTES)
+    const message = parsed.message
+      ? truncateUtf8Bytes(parsed.message, MAX_LOG_LINE_BYTES)
+      : undefined
     const bytes = new TextEncoder().encode(text).byteLength
     if (totalBytes + bytes > MAX_LOG_BYTES) {
       truncated = true
@@ -110,6 +132,9 @@ export function parseLogOutput(
       timestamp: parsed.timestamp,
       level: parsed.level,
       text,
+      ...(parsed.process ? { process: parsed.process } : {}),
+      ...(parsed.subsystem ? { subsystem: parsed.subsystem } : {}),
+      ...(message !== undefined ? { message } : {}),
     })
   }
   if (logs.length === 0) notes.add('The host returned no readable log entries')
@@ -169,14 +194,23 @@ function parseWindowsProcess(line: string): ParsedProcess | null {
 function parseLogLine(
   line: string,
   platform: ProbePlatform,
-): { timestamp: string | null; level: LogLine['level']; text: string } {
+): {
+  timestamp: string | null
+  level: LogLine['level']
+  text: string
+  process?: string
+  subsystem?: string
+  message?: string
+} {
   if (platform === 'windows') {
     const parts = line.split('|')
     if (parts.length >= 3) {
+      const text = parts.slice(2).join('|').trim()
       return {
         timestamp: parts[0]?.trim() || null,
         level: normalizeLevel(parts[1] ?? ''),
-        text: parts.slice(2).join('|').trim(),
+        text,
+        message: text,
       }
     }
   }
@@ -184,11 +218,65 @@ function parseLogLine(
     /^(\d{4}-\d{2}-\d{2}[T ][0-9:.+-]+Z?|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(.*)$/,
   )
   const text = match?.[2]?.trim() || line.trim()
+  const body = parseLogBody(text, platform)
   return {
     timestamp: match?.[1] ?? null,
-    level: levelFromText(text),
+    level:
+      body.macLevel && body.macLevel !== 'unknown'
+        ? body.macLevel
+        : levelFromText(text),
     text,
+    ...(body.process ? { process: body.process } : {}),
+    ...(body.subsystem ? { subsystem: body.subsystem } : {}),
+    message: body.message,
   }
+}
+
+function parseLogBody(text: string, platform: ProbePlatform): ParsedLogBody {
+  if (platform === 'darwin') {
+    const mac = text.match(MACOS_LOG_BODY)
+    if (mac) {
+      return {
+        process: mac[2],
+        ...(mac[3] ? { subsystem: mac[3] } : {}),
+        message: mac[4].trim(),
+        macLevel: levelFromMacToken(mac[1]),
+      }
+    }
+  }
+  if (platform === 'linux') {
+    const syslog = text.match(SYSLOG_LOG_BODY)
+    if (syslog) {
+      return { process: syslog[2], message: syslog[4].trim() }
+    }
+    const colon = text.match(SYSLOG_COLON_BODY)
+    if (colon) {
+      return { process: colon[2], message: colon[3].trim() }
+    }
+  }
+  return { message: text }
+}
+
+function levelFromMacToken(token: string | undefined): LogLine['level'] {
+  if (!token) return 'unknown'
+  const normalized = token.toLowerCase()
+  if (
+    normalized.startsWith('e') ||
+    normalized.startsWith('c') ||
+    normalized.startsWith('f')
+  ) {
+    return 'error'
+  }
+  if (normalized.startsWith('w')) return 'warn'
+  if (normalized.startsWith('d')) return 'debug'
+  if (
+    normalized.startsWith('i') ||
+    normalized.startsWith('a') ||
+    normalized.startsWith('m')
+  ) {
+    return 'info'
+  }
+  return 'unknown'
 }
 
 function normalizeLevel(value: string): LogLine['level'] {

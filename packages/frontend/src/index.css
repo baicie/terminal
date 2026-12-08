@@ -111,22 +111,87 @@
   }
 }
 
-/* Long remote log lines wrap inside the narrow AI dock instead of being clipped. */
+/* Remote logs are grouped and kept in a compact, internally scrollable pane. */
 [data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] {
   max-width: 100%;
   min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 4px);
+  background: color-mix(in oklch, var(--muted) 35%, transparent);
 }
 
 [data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] ol {
   width: 100%;
+  max-height: min(22rem, 50vh);
+  overflow-y: auto;
   margin: 0;
-  padding-left: 1.25rem;
+  padding: 0.25rem 0;
+  list-style: none;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  scrollbar-width: thin;
 }
 
 [data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] li {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   word-break: break-word;
+  padding: 0.35rem 0.55rem 0.45rem 0.6rem;
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--border) 65%, transparent);
+  color: var(--foreground);
+}
+
+[data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] li:last-child {
+  border-bottom: 0;
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li::first-line {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='error'] {
+  border-left-color: var(--destructive);
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='error']::first-line {
+  color: var(--destructive);
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='warn'] {
+  border-left-color: var(--warning);
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='warn']::first-line {
+  color: var(--warning);
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='info'] {
+  border-left-color: var(--info);
+}
+
+[data-testid='genui-diagnostics-card']
+  [data-zw-genui='log-viewer']
+  li[data-level='debug'] {
+  border-left-color: var(--muted-foreground);
+  color: var(--muted-foreground);
 }
 
 @custom-variant dark (&:is(.dark *));

@@ -84,7 +84,7 @@ export default {
   'genui.diagnostics.processTitle': 'Processes',
   'genui.diagnostics.logTitle': 'Logs',
   'genui.diagnostics.logHint':
-    'Remote host logs. Severity labels come from the SSH host, not Terminal.',
+    'Remote host logs, grouped by repeated message. Severity labels come from the SSH host, not Terminal.',
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': 'Process',
   'genui.diagnostics.cpu': 'CPU %',
@@ -92,6 +92,7 @@ export default {
   'genui.diagnostics.state': 'State',
   'genui.diagnostics.empty': 'No rows returned',
   'genui.diagnostics.truncated': 'Truncated',
+  'genui.diagnostics.unique': 'unique',
   'genui.diagnostics.createFailed': 'Could not create the diagnostics surface.',
   'genui.diagnostics.mountFailed': 'Could not mount the diagnostics surface.',
 }

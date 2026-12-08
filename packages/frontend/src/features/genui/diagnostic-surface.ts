@@ -3,9 +3,9 @@ import { BASIC_CATALOG_ID, ZEUS_CATALOG_ID } from '@zeus-web/genui'
 import type {
   DiagnosticSnapshot,
   DiagnosticView,
-  LogLine,
 } from '@/features/inspector/diagnostic'
 import { formatBytes } from '@/features/inspector/server-inspector'
+import { digestLogs, type DiagnosticLogDigest } from './diagnostic-logs'
 import type { InspectorFailure, InspectorPhase } from './inspector-owner'
 import type { ResourceTarget } from './server-resource'
 
@@ -28,6 +28,7 @@ export interface DiagnosticLabels {
   empty: string
   truncated: string
   notCollected: string
+  unique: string
 }
 
 export interface DiagnosticCommitMeta {
@@ -53,8 +54,8 @@ export function createDiagnosticSurface(
         children: [
           'heading',
           'host',
-          isProcesses ? 'processes' : 'logs',
           'summary',
+          isProcesses ? 'processes' : 'logs',
           'observed',
           'status',
           'source',
@@ -161,6 +162,8 @@ export function projectDiagnosticResult(
   labels: DiagnosticLabels,
   meta?: DiagnosticCommitMeta,
 ): { readings: JsonObject; status: JsonObject } {
+  const logDigest =
+    snapshot.view === 'logs' ? digestLogs(snapshot.logs ?? []) : null
   const readings: JsonObject =
     snapshot.view === 'processes'
       ? {
@@ -174,25 +177,11 @@ export function projectDiagnosticResult(
           })),
         }
       : {
-          logs: (snapshot.logs ?? []).map(line => ({
-            id: line.id,
-            text: logText(line),
-            level: uiLevel(line),
-          })),
+          logs: logDigest?.entries ?? [],
         }
-  const count =
-    snapshot.view === 'processes'
-      ? (snapshot.processes ?? []).length
-      : (snapshot.logs ?? []).length
-  const summary = [
-    count === 0
-      ? labels.empty
-      : labels.title + ': ' + String(count),
-    snapshot.truncated ? labels.truncated : '',
-    snapshot.notes.join(' · '),
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const summary = logDigest
+    ? summarizeLogs(logDigest, snapshot, labels)
+    : summarizeProcesses(snapshot, labels)
   return {
     readings,
     status: {
@@ -210,6 +199,40 @@ export function projectDiagnosticResult(
         : {}),
     },
   }
+}
+
+function summarizeLogs(
+  digest: DiagnosticLogDigest,
+  snapshot: DiagnosticSnapshot,
+  labels: DiagnosticLabels,
+): string {
+  const count = (snapshot.logs ?? []).length
+  return [
+    count === 0 ? labels.empty : labels.logTitle + ': ' + String(count),
+    String(digest.uniqueCount) + ' ' + labels.unique,
+    'E ' + String(digest.errorCount),
+    'W ' + String(digest.warnCount),
+    'I ' + String(digest.infoCount),
+    'D ' + String(digest.debugCount),
+    snapshot.truncated ? labels.truncated : '',
+    snapshot.notes.join(' · '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function summarizeProcesses(
+  snapshot: DiagnosticSnapshot,
+  labels: DiagnosticLabels,
+): string {
+  const count = (snapshot.processes ?? []).length
+  return [
+    count === 0 ? labels.empty : labels.processTitle + ': ' + String(count),
+    snapshot.truncated ? labels.truncated : '',
+    snapshot.notes.join(' · '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export function projectDiagnosticPhase(
@@ -245,16 +268,6 @@ export function diagnosticSurfaceId(
   view: DiagnosticView,
 ): string {
   return 'terminal-diagnostics-' + view + '-' + target.sessionId
-}
-
-function logText(line: LogLine): string {
-  const timestamp = line.timestamp ? line.timestamp + ' ' : ''
-  const level = line.level === 'unknown' ? '[unknown] ' : ''
-  return timestamp + level + line.text
-}
-
-function uiLevel(line: LogLine): 'debug' | 'info' | 'warn' | 'error' {
-  return line.level === 'unknown' ? 'info' : line.level
 }
 
 function formatObservedAt(observedAt: number): string {

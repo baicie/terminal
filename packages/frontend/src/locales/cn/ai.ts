@@ -80,7 +80,7 @@ export default {
   'genui.diagnostics.processTitle': '进程',
   'genui.diagnostics.logTitle': '日志',
   'genui.diagnostics.logHint':
-    '远端主机日志；级别来自 SSH 主机，不是 Terminal 报错。',
+    '远端主机日志，重复消息已合并；级别来自 SSH 主机，不是 Terminal 报错。',
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': '进程名',
   'genui.diagnostics.cpu': 'CPU %',
@@ -88,6 +88,7 @@ export default {
   'genui.diagnostics.state': '状态',
   'genui.diagnostics.empty': '没有返回数据',
   'genui.diagnostics.truncated': '已截断',
+  'genui.diagnostics.unique': '条去重',
   'genui.diagnostics.createFailed': '无法创建诊断视图。',
   'genui.diagnostics.mountFailed': '无法挂载诊断视图。',
 }

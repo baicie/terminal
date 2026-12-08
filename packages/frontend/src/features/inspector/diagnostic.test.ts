@@ -78,8 +78,38 @@ describe('log parsing', () => {
       id: 'log-0',
       timestamp: '2026-12-08T10:00:00+08:00',
       level: 'error',
+      process: 'sshd',
+      message: 'error: denied',
     })
     expect(parsed.logs[1].level).toBe('unknown')
+  })
+
+  it('uses the macOS severity token instead of matching words in messages', () => {
+    const parsed = parseLogOutput(
+      [
+        '2026-12-08 20:36:53.519 E  rapportd[502:12f54d7] [com.apple.amp.mediaremote:XPC] Error Error Domain=x',
+        '2026-12-08 20:36:53.520 Df kernel[0:12d5d6b] udp_connection_summary error: 0 so_error: 0',
+        '2026-12-08 20:36:53.521 [unknown] A com.apple.WebKit.WebContent[44926:12f19c3] [com.apple.WebKit:Process] hello',
+      ].join('\n'),
+      'darwin',
+    )
+    expect(parsed.logs[0]).toMatchObject({
+      level: 'error',
+      process: 'rapportd',
+      subsystem: 'com.apple.amp.mediaremote:XPC',
+      message: 'Error Error Domain=x',
+    })
+    expect(parsed.logs[1]).toMatchObject({
+      level: 'debug',
+      process: 'kernel',
+      message: 'udp_connection_summary error: 0 so_error: 0',
+    })
+    expect(parsed.logs[2]).toMatchObject({
+      level: 'info',
+      process: 'com.apple.WebKit.WebContent',
+      subsystem: 'com.apple.WebKit:Process',
+      message: 'hello',
+    })
   })
 
   it('parses Windows timestamp/level/message rows', () => {
@@ -91,6 +121,7 @@ describe('log parsing', () => {
       timestamp: '2026-12-08T10:00:00Z',
       level: 'warn',
       text: 'disk nearly full',
+      message: 'disk nearly full',
     })
   })
 

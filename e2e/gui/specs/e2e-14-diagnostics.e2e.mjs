@@ -318,8 +318,8 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     const logShot = path.join(screenshotDir, `e2e-14-logs-${Date.now()}.png`)
     await browser.execute(() => {
       document
-        .querySelector('[data-testid="genui-diagnostics-card"]')
-        ?.scrollIntoView({ block: 'center' })
+        .querySelector('[data-testid="genui-diagnostics-log-hint"]')
+        ?.scrollIntoView({ block: 'start' })
     })
     await browser.pause(300)
     await browser.saveScreenshot(logShot)
