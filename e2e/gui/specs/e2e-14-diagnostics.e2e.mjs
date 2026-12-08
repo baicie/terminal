@@ -7,6 +7,8 @@
  */
 
 import { browser } from '@wdio/globals'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
 import { writeEvidence } from '../fixtures/evidence.mjs'
 
 const CASE = 'e2e-14'
@@ -230,6 +232,23 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     check(processes !== null, 'the process diagnostics never rendered')
     check(processes.table, 'the process diagnostics had no Table')
     check(processes.rows >= 1, 'the process Table had zero real rows')
+    const screenshotDir = path.resolve(
+      process.cwd(),
+      'artifacts/e2e-14/screens',
+    )
+    mkdirSync(screenshotDir, { recursive: true })
+    const processShot = path.join(
+      screenshotDir,
+      `e2e-14-processes-${Date.now()}.png`,
+    )
+    await browser.execute(() => {
+      document
+        .querySelector('[data-testid="genui-diagnostics-card"]')
+        ?.scrollIntoView({ block: 'center' })
+    })
+    await browser.pause(300)
+    await browser.saveScreenshot(processShot)
+    notes.push(`process screenshot: ${processShot}`)
 
     const logsButton = await clickDiagnostics('logs')
     notes.push(`logs click: ${JSON.stringify(logsButton)}`)
@@ -245,6 +264,18 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
         'logs empty: the platform returned no readable entries; the host note is authoritative',
       )
     }
+    const logShot = path.join(
+      screenshotDir,
+      `e2e-14-logs-${Date.now()}.png`,
+    )
+    await browser.execute(() => {
+      document
+        .querySelector('[data-testid="genui-diagnostics-card"]')
+        ?.scrollIntoView({ block: 'center' })
+    })
+    await browser.pause(300)
+    await browser.saveScreenshot(logShot)
+    notes.push(`log screenshot: ${logShot}`)
 
     const closed = await browser.execute(() => {
       const dockRoot = document.querySelector('[data-testid="ai-dock"]')
