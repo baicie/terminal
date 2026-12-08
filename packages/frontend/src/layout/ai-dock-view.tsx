@@ -24,6 +24,7 @@ import { AiDockHeader, AiDockNotice } from './ai-dock-chrome'
 import { AiDockFeatureOff } from './ai-dock-feature-off'
 import { AiDockResourceEntry } from './ai-dock-resource-entry'
 import { AiDockLiveResource } from './ai-dock-live-resource'
+import { AiDockDiagnostics } from './ai-dock-diagnostics'
 import type { AiDockProps } from './ai-dock-props'
 
 export function AiDock({
@@ -137,6 +138,13 @@ export function AiDock({
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-3">
           <AiDockResourceEntry
+            hostId={hostId}
+            sshSessionId={sshSessionId}
+            hostLabel={hostLabel}
+            readActive={readActiveSshTarget}
+          />
+
+          <AiDockDiagnostics
             hostId={hostId}
             sshSessionId={sshSessionId}
             hostLabel={hostLabel}
