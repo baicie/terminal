@@ -465,13 +465,13 @@ const budgets = {
   // baseline refresh: removing the card removes the 37.0 KB lazy chunk and
   // most of the remaining delta with it.
   //
-  // 784 KB (was 776 KB). GenUI next — the local process/log diagnostic slice
+  // 800 KB (was 776 KB). GenUI next — the local process/log diagnostic slice
   // adds fixed Inspector parsers, two host-generated surfaces and a lazy
-  // diagnostics panel. It reuses the already-shipped data-grid/LogViewer
-  // closure, so the incremental total is ~5.3 KB gzip (measured 777.61 KB).
-  // The cap carries the same 2–4 KB CI/local delta plus one revision of
-  // headroom; the initial path remains unchanged.
-  totalGzip: 784 * 1024,
+  // diagnostics panel. The process Table registers the pinned data-grid
+  // runtime for the first time, so the closure grows with it. Measured
+  // 793.95 KB; the cap carries the same 2–4 KB CI/local delta plus one
+  // revision of headroom. The initial path remains unchanged.
+  totalGzip: 800 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

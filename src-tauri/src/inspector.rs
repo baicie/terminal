@@ -102,7 +102,7 @@ pub(crate) const LINUX_LOGS_COMMAND: &str = concat!(
     " || tail -n 200 /var/log/messages 2>/dev/null"
 );
 pub(crate) const MACOS_LOGS_COMMAND: &str = concat!(
-    "log show --last 15m --style compact 2>/dev/null | tail -n 200",
+    "/usr/bin/log show --last 2m --style compact 2>/dev/null | tail -n 200",
     " || tail -n 200 /var/log/system.log 2>/dev/null"
 );
 pub(crate) const WINDOWS_LOGS_COMMAND: &str = concat!(

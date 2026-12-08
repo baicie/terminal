@@ -2,6 +2,7 @@ import type { GenUiController } from '@zeus-web/genui'
 import { createGenUiController } from '@zeus-web/genui'
 import { defineGenUiElements } from '@zeus-web/genui/wc'
 import { defineCustomElements as defineButtonElements } from '@zeus-web/button/wc'
+import { defineCustomElements as defineDataGridElements } from '@zeus-web/data-grid/wc'
 import { tauriInspectorExec } from '@/features/inspector/tauri-inspector-exec'
 import { runDiagnosticProbe } from '@/features/inspector/diagnostic-probe'
 import type {
@@ -46,6 +47,7 @@ export function mountDiagnosticCard(
   const { target, view, labels, host } = options
   defineGenUiElements()
   defineButtonElements()
+  defineDataGridElements()
   let active = true
   let binding: InspectorBinding | undefined
   const owner = createInspectorOwner<DiagnosticSnapshot>(

@@ -125,6 +125,8 @@ async function readDiagnostics() {
   return browser.execute(() => {
     const root = document.querySelector('[data-testid="genui-diagnostics-card"]')
     if (!root) return null
+    const grid = root.querySelector('zw-data-grid')
+    const shadow = grid?.shadowRoot
     const text = id =>
       root.querySelector(`[data-zw-genui-id="${id}"]`)?.textContent?.trim() ??
       null
@@ -135,7 +137,16 @@ async function readDiagnostics() {
       host: text('host'),
       summary: text('summary'),
       table: root.querySelector('[data-zw-genui="table"]') !== null,
+      rows: Math.max(
+        root.querySelectorAll('[data-slot="data-grid-row"]').length,
+        Number(grid?.getAttribute('data-row-count') ?? 0),
+        shadow?.querySelectorAll('[data-slot="data-grid-row"]').length ?? 0,
+      ),
       logs: root.querySelector('[data-zw-genui="log-viewer"]') !== null,
+      logEntries: Math.max(
+        root.querySelectorAll('[data-log-id]').length,
+        shadow?.querySelectorAll('[data-log-id]').length ?? 0,
+      ),
     }
   })
 }
@@ -218,6 +229,7 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     notes.push(`processes: ${JSON.stringify(processes)}`)
     check(processes !== null, 'the process diagnostics never rendered')
     check(processes.table, 'the process diagnostics had no Table')
+    check(processes.rows >= 1, 'the process Table had zero real rows')
 
     const logsButton = await clickDiagnostics('logs')
     notes.push(`logs click: ${JSON.stringify(logsButton)}`)
@@ -226,6 +238,13 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
     notes.push(`logs: ${JSON.stringify(logs)}`)
     check(logs !== null, 'the log diagnostics never rendered')
     check(logs.logs, 'the log diagnostics had no LogViewer')
+    if (process.platform === 'darwin') {
+      check(logs.logEntries >= 1, 'the macOS log viewer had zero entries')
+    } else if (logs.logEntries === 0) {
+      notes.push(
+        'logs empty: the platform returned no readable entries; the host note is authoritative',
+      )
+    }
 
     const closed = await browser.execute(() => {
       const dockRoot = document.querySelector('[data-testid="ai-dock"]')
