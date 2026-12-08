@@ -324,7 +324,13 @@ async function refreshLiveCard(previousObserved) {
       async () => {
         const card = await readLiveCard()
         last = card
-        return card !== null && card.observed !== previousObserved
+        return (
+          card !== null &&
+          /collected|collecté|采集完成/i.test(card.status ?? '') &&
+          card.observed !== null &&
+          !/—/.test(card.observed) &&
+          card.observed !== previousObserved
+        )
       },
       { timeout: 45_000, interval: 500 },
     )
