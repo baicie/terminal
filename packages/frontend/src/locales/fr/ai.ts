@@ -87,6 +87,8 @@ export default {
   'genui.diagnostics.title': 'Diagnostics',
   'genui.diagnostics.processTitle': 'Processus',
   'genui.diagnostics.logTitle': 'Journaux',
+  'genui.diagnostics.logHint':
+    "Journaux de l'hôte distant. Les niveaux viennent du serveur SSH, pas de Terminal.",
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': 'Processus',
   'genui.diagnostics.cpu': 'CPU %',

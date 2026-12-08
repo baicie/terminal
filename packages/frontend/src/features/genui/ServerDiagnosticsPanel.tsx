@@ -93,9 +93,7 @@ export function ServerDiagnosticsPanel({
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium">
-            {t('genui.diagnostics.entry')}
-          </p>
+          <p className="text-sm font-medium">{t('genui.diagnostics.entry')}</p>
           <p className="text-xs text-muted-foreground">
             {canRead
               ? t('genui.diagnostics.entryHint')
@@ -122,12 +120,22 @@ export function ServerDiagnosticsPanel({
         </button>
       </div>
       {view !== null && target !== null ? (
-        <DiagnosticCard
-          key={view + ':' + target.hostId + ':' + target.sessionId}
-          target={target}
-          view={view}
-          readActive={readActive}
-        />
+        <>
+          {view === 'logs' ? (
+            <p
+              className="mt-2 text-xs text-muted-foreground"
+              data-testid="genui-diagnostics-log-hint"
+            >
+              {t('genui.diagnostics.logHint')}
+            </p>
+          ) : null}
+          <DiagnosticCard
+            key={view + ':' + target.hostId + ':' + target.sessionId}
+            target={target}
+            view={view}
+            readActive={readActive}
+          />
+        </>
       ) : null}
     </section>
   )

@@ -83,6 +83,8 @@ export default {
   'genui.diagnostics.title': 'Diagnostics',
   'genui.diagnostics.processTitle': 'Processes',
   'genui.diagnostics.logTitle': 'Logs',
+  'genui.diagnostics.logHint':
+    'Remote host logs. Severity labels come from the SSH host, not Terminal.',
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': 'Process',
   'genui.diagnostics.cpu': 'CPU %',

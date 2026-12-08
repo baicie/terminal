@@ -71,13 +71,16 @@ export default {
   'genui.resource.createFailed': '无法创建服务器资源视图。',
   'genui.resource.mountFailed': '无法挂载服务器资源视图。',
   'genui.diagnostics.entry': '本地诊断',
-  'genui.diagnostics.entryHint': '只读读取当前 SSH 主机的进程和日志，不经过模型。',
+  'genui.diagnostics.entryHint':
+    '只读读取当前 SSH 主机的进程和日志，不经过模型。',
   'genui.diagnostics.noSession': '连接 SSH 主机后可查看进程和日志。',
   'genui.diagnostics.openProcesses': '查看进程',
   'genui.diagnostics.openLogs': '查看日志',
   'genui.diagnostics.title': '诊断',
   'genui.diagnostics.processTitle': '进程',
   'genui.diagnostics.logTitle': '日志',
+  'genui.diagnostics.logHint':
+    '远端主机日志；级别来自 SSH 主机，不是 Terminal 报错。',
   'genui.diagnostics.pid': 'PID',
   'genui.diagnostics.name': '进程名',
   'genui.diagnostics.cpu': 'CPU %',

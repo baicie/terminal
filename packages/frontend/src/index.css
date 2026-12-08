@@ -111,6 +111,24 @@
   }
 }
 
+/* Long remote log lines wrap inside the narrow AI dock instead of being clipped. */
+[data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] {
+  max-width: 100%;
+  min-width: 0;
+}
+
+[data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] ol {
+  width: 100%;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+[data-testid='genui-diagnostics-card'] [data-zw-genui='log-viewer'] li {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
