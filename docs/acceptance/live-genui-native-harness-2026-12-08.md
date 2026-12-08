@@ -95,8 +95,8 @@ provider.tool_call
 | 项 | 值 |
 | --- | --- |
 | 平台 | macOS 26 arm64 / WKWebView |
-| 候选 | `b2827cb89f92141ab2d93f564a985e536c5a772f`（integration，dirty=false） |
-| runId | `gui-1796706525808-25699` |
+| 候选 | `4da83f7eef59b82cdbec815f3cf0c0e6578af385`（integration，dirty=false） |
+| runId | `gui-1796706649828-26636` |
 | case | `e2e-13` |
 | verdict | `PASS` |
 | correlation | `live:mxe8r51f-7718caaf:ai-run-1` |
