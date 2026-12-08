@@ -18,11 +18,11 @@
 | 项 | 值 |
 | --- | --- |
 | 平台 | macOS 26 arm64 / WKWebView |
-| runId | `gui-1796707197388-30265` |
+| runId | `gui-1796707770129-32889` |
 | case | `e2e-14` |
 | verdict | `PASS` |
 | 进程 | `100` 行真实 `ps` 数据，`Collected` |
-| 日志 | `190` 条真实 macOS 系统日志，`Collected`，host 标记 truncated |
+| 日志 | `198` 条真实 macOS 系统日志，`Collected`，host 标记 truncated |
 | 关闭 Dock | `canvas=true`、`diagnostics=false`、`remoteTabs=1` |
 | 截图 | `docs/acceptance/assets/genui-processes-macos-2026-12-08.png` |
 | 截图 | `docs/acceptance/assets/genui-logs-macos-2026-12-08.png` |
