@@ -104,6 +104,16 @@ test('the run script seeds every per-spec profile, not just the parent', () => {
   )
 })
 
+test('live-model seeding is opt-in and strips the raw key from child processes', () => {
+  const source = readFileSync(
+    path.join(ROOT, 'scripts/run-gui-e2e.mjs'),
+    'utf8',
+  )
+  assert.match(source, /GUI_E2E_LIVE_MODEL === '1'/)
+  assert.match(source, /delete specEnvironment\.TERMINAL_REAL_MODEL_KEY/)
+  assert.match(source, /GUI_E2E_LIVE_MODEL_READY: liveModelReady \? '1' : '0'/)
+})
+
 test('the app resolves the override only when built with the gui-e2e feature', () => {
   const source = readFileSync(path.join(ROOT, 'src-tauri/src/db_recovery.rs'), 'utf8')
   const fn = source.slice(source.indexOf('fn config_root'), source.indexOf('pub fn database_path'))

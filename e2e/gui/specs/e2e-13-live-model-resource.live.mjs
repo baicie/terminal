@@ -1,0 +1,490 @@
+/**
+ * B2 — one real model → tool → SSH → native GenUI correlation.
+ *
+ * This spec is opt-in and is not matched by the default `.e2e.mjs` glob. It needs a
+ * real provider and the seeded Vault from the GUI runner:
+ *
+ *   GUI_E2E_LIVE_MODEL=1
+ *   TERMINAL_REAL_MODEL_ENDPOINT=...
+ *   TERMINAL_REAL_MODEL_ID=...
+ *   TERMINAL_REAL_MODEL_KEY=...
+ *   node scripts/run-gui-e2e.mjs \
+ *     --spec ./specs/e2e-13-live-model-resource.live.mjs
+ *
+ * Missing variables are recorded as NOT_RUN. The key and Vault password never enter
+ * evidence, notes or console output.
+ */
+import { browser } from '@wdio/globals'
+import { writeEvidence } from '../fixtures/evidence.mjs'
+import { fillInput } from '../fixtures/driver.mjs'
+
+const CASE = 'e2e-13'
+export const EXPECTED_CASES = 1
+
+const REQUIRED_TRACE = [
+  'provider.tool_call',
+  'tool.bound_owner',
+  'ssh.probe.start',
+  'ssh.probe.result',
+  'surface.commit',
+]
+
+async function connectHost(label) {
+  await browser.execute(() => {
+    const rail = document.querySelector('[data-testid="rail-hosts"]')
+    if (rail instanceof HTMLElement) rail.click()
+  })
+  const baseline = await browser.execute(
+    () =>
+      Array.from(document.querySelectorAll('[role="tab"]')).filter(
+        tab => tab.getAttribute('data-tab-type') === 'remote',
+      ).length,
+  )
+  const appeared = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          wanted =>
+            Array.from(
+              document.querySelectorAll('button.card-interactive'),
+            ).some(button => (button.textContent ?? '').includes(wanted)),
+          label,
+        ),
+      { timeout: 25_000, interval: 250 },
+    )
+    .catch(() => false)
+  if (!appeared)
+    return { connected: false, reason: `no card labelled ${label}` }
+
+  const clicked = await browser.execute(wanted => {
+    const card = Array.from(
+      document.querySelectorAll('button.card-interactive'),
+    ).find(button => (button.textContent ?? '').includes(wanted))
+    if (!(card instanceof HTMLElement)) return false
+    card.click()
+    return true
+  }, label)
+  if (!clicked) return { connected: false, reason: 'the card vanished' }
+
+  return browser.executeAsync(
+    async (wanted, baselineCount, done) => {
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 250))
+        const connect = document.querySelector(
+          '[data-testid="host-details-connect"]',
+        )
+        if (connect instanceof HTMLElement) {
+          connect.click()
+          break
+        }
+      }
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 250))
+        const remote = Array.from(
+          document.querySelectorAll('[role="tab"]'),
+        ).filter(tab => tab.getAttribute('data-tab-type') === 'remote')
+        if (remote.length > baselineCount) {
+          done({ connected: true, remote: remote.length, label: wanted })
+          return
+        }
+      }
+      done({ connected: false, reason: 'no new remote tab', label: wanted })
+    },
+    label,
+    baseline,
+  )
+}
+
+async function unlockVault(password) {
+  await browser.execute(() => {
+    const rail = document.querySelector('[data-testid="rail-vaults"]')
+    if (rail instanceof HTMLElement) rail.click()
+  })
+  const locked = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () => document.querySelector('#unlock-password') !== null,
+        ),
+      { timeout: 15_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!locked) {
+    const state = await browser.execute(() => ({
+      path: window.location.pathname,
+      create: document.querySelector('#create-password') !== null,
+      alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+    }))
+    return { unlocked: false, reason: 'no unlock field', state }
+  }
+  await fillInput(browser, '#unlock-password', password)
+  await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = Array.from(document.querySelectorAll('button')).find(
+            candidate =>
+              /unlock|déverrouiller|解锁/i.test(candidate.textContent ?? ''),
+          )
+          return button instanceof HTMLButtonElement && !button.disabled
+        }),
+      { timeout: 10_000, interval: 200 },
+    )
+    .catch(() => false)
+  await browser.execute(() => {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      candidate =>
+        /unlock|déverrouiller|解锁/i.test(candidate.textContent ?? ''),
+    )
+    if (button instanceof HTMLElement) button.click()
+  })
+  const unlocked = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () => document.querySelector('#unlock-password') === null,
+        ),
+      { timeout: 20_000, interval: 250 },
+    )
+    .catch(() => false)
+  const error = unlocked
+    ? null
+    : await browser.execute(
+        () =>
+          document.querySelector('[role="alert"]')?.textContent?.trim() ?? null,
+      )
+  await browser.execute(() => {
+    const rail = document.querySelector('[data-testid="rail-terminal"]')
+    if (rail instanceof HTMLElement) rail.click()
+  })
+  return { unlocked, error }
+}
+
+async function openAiDock() {
+  await browser.execute(() =>
+    window.dispatchEvent(new CustomEvent('shortcut:command-palette')),
+  )
+  const opened = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const row = Array.from(
+            document.querySelectorAll('[role="option"]'),
+          ).find(node =>
+            /AI assistant|assistant IA|AI 助手/i.test(node.textContent ?? ''),
+          )
+          if (!(row instanceof HTMLElement)) return false
+          row.click()
+          return true
+        }),
+      { timeout: 20_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!opened) return { opened: false }
+  const dock = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () => document.querySelector('[data-testid="ai-dock"]') !== null,
+        ),
+      { timeout: 10_000, interval: 200 },
+    )
+    .catch(() => false)
+  return { opened: dock }
+}
+
+async function selectResourceAction() {
+  const selected = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = Array.from(
+            document.querySelectorAll('[data-testid="ai-dock"] button'),
+          ).find(candidate =>
+            /Inspect server resources|Inspecter les ressources|查看服务器资源/i.test(
+              candidate.textContent ?? '',
+            ),
+          )
+          if (!(button instanceof HTMLElement)) return false
+          button.click()
+          return true
+        }),
+      { timeout: 15_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!selected) return false
+  return browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () =>
+            document.querySelector('[data-testid="ai-resource-prompt"]') !==
+            null,
+        ),
+      { timeout: 10_000, interval: 200 },
+    )
+    .catch(() => false)
+}
+
+async function sendPrompt(prompt) {
+  await fillInput(browser, '[data-testid="ai-resource-prompt"]', prompt)
+  const ready = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = document.querySelector('[data-testid="ai-send"]')
+          return button instanceof HTMLButtonElement && !button.disabled
+        }),
+      { timeout: 20_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!ready) return { sent: false, reason: 'send never became ready' }
+  await browser.execute(() => {
+    const button = document.querySelector('[data-testid="ai-send"]')
+    if (button instanceof HTMLElement) button.click()
+  })
+  return { sent: true }
+}
+
+async function readLiveCard() {
+  return browser.execute(() => {
+    const root = document.querySelector('[data-testid="genui-live-resource"]')
+    if (!(root instanceof HTMLElement)) return null
+    const style = getComputedStyle(root)
+    if (style.display === 'none' || root.classList.contains('hidden'))
+      return null
+    const correlationId = root.getAttribute('data-correlation-id')
+    if (!correlationId) return null
+    const text = id =>
+      root.querySelector(`[data-zw-genui-id="${id}"]`)?.textContent?.trim() ??
+      null
+    return {
+      correlationId,
+      digest: root.getAttribute('data-snapshot-digest') ?? '',
+      host: text('host'),
+      observed: text('observed'),
+      status: text('status'),
+      text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    }
+  })
+}
+
+async function waitForLiveCard() {
+  let last = null
+  const ready = await browser
+    .waitUntil(
+      async () => {
+        last = await readLiveCard()
+        return last !== null
+      },
+      { timeout: 120_000, interval: 500 },
+    )
+    .catch(() => false)
+  return { ready, card: last }
+}
+
+async function readTrace() {
+  return browser.execute(() =>
+    (window.__zeusLiveGenUiTrace ?? []).map(event => ({ ...event })),
+  )
+}
+
+async function waitForAnswer() {
+  return browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () =>
+            (
+              document.querySelector('[data-testid="ai-answer"]')
+                ?.textContent ?? ''
+            ).trim().length > 0,
+        ),
+      { timeout: 120_000, interval: 500 },
+    )
+    .catch(() => false)
+}
+
+async function refreshLiveCard(previousObserved) {
+  const clicked = await browser.execute(() => {
+    const root = document.querySelector('[data-testid="genui-live-resource"]')
+    const button = root?.querySelector('[data-zw-genui-id="refresh"]')
+    if (!(button instanceof HTMLElement)) return false
+    button.click()
+    return true
+  })
+  if (!clicked) return { refreshed: false, reason: 'no refresh control' }
+  let last = null
+  const refreshed = await browser
+    .waitUntil(
+      async () => {
+        const card = await readLiveCard()
+        last = card
+        return card !== null && card.observed !== previousObserved
+      },
+      { timeout: 45_000, interval: 500 },
+    )
+    .catch(() => false)
+  return { refreshed, card: last }
+}
+
+async function closeDock() {
+  const clicked = await browser.execute(() => {
+    const dock = document.querySelector('[data-testid="ai-dock"]')
+    const close = Array.from(dock?.querySelectorAll('button') ?? []).find(
+      candidate => /close|fermer|关闭/i.test(candidate.textContent ?? ''),
+    )
+    if (!(close instanceof HTMLElement)) return false
+    close.click()
+    return true
+  })
+  if (!clicked) return { closed: false, reason: 'no close control' }
+  await browser.pause(800)
+  return browser.execute(() => ({
+    closed: document.querySelector('[data-testid="ai-dock"]') === null,
+    canvas: document.querySelector('.xterm canvas') !== null,
+    remoteTabs: Array.from(document.querySelectorAll('[role="tab"]')).filter(
+      tab => tab.getAttribute('data-tab-type') === 'remote',
+    ).length,
+  }))
+}
+
+describe('a real model drives one native GenUI resource surface', () => {
+  const notes = []
+  const failures = []
+
+  function check(condition, message) {
+    if (!condition) {
+      failures.push({ error: message })
+      throw new Error(message)
+    }
+  }
+
+  after(async () => {
+    const notRun = notes.some(note => /\bNOT_RUN\b/.test(note))
+    await writeEvidence(CASE, {
+      verdict: failures.length > 0 ? 'FAIL' : notRun ? 'NOT_RUN' : 'PASS',
+      ...(failures.length === 0
+        ? {}
+        : { error: failures.map(item => item.error).join('\n') }),
+      extra: { notes, failures },
+    })
+  })
+
+  afterEach(function () {
+    if (this?.currentTest?.state !== 'failed' || failures.length > 0) return
+    const error = this.currentTest.err
+    failures.push({
+      error:
+        (typeof error === 'string' ? error : error?.message) ??
+        `case failed without reaching an assertion (${this.currentTest.title})`,
+    })
+  })
+
+  it('shares one correlation from provider through SSH to the native surface', async () => {
+    if (process.env.GUI_E2E_LIVE_MODEL !== '1') {
+      notes.push('NOT_RUN: GUI_E2E_LIVE_MODEL is not 1')
+      return
+    }
+    if (process.env.GUI_E2E_LIVE_MODEL_READY !== '1') {
+      notes.push('NOT_RUN: the live-model profile was not seeded')
+      return
+    }
+    const vaultPassword = process.env.GUI_E2E_LIVE_MODEL_VAULT_PASSWORD
+    if (!vaultPassword) {
+      notes.push('NOT_RUN: GUI_E2E_LIVE_MODEL_VAULT_PASSWORD is empty')
+      return
+    }
+
+    const unlock = await unlockVault(vaultPassword)
+    notes.push(`vault unlock: ${JSON.stringify(unlock)}`)
+    check(
+      unlock.unlocked,
+      `the isolated Vault did not unlock: ${JSON.stringify(unlock)}`,
+    )
+
+    const connection = await connectHost('E2E Local')
+    notes.push(`connect: ${JSON.stringify(connection)}`)
+    check(
+      connection.connected,
+      `the seeded host did not connect: ${JSON.stringify(connection)}`,
+    )
+
+    const dock = await openAiDock()
+    notes.push(`dock: ${JSON.stringify(dock)}`)
+    check(dock.opened, 'the AI dock did not open')
+
+    const selected = await selectResourceAction()
+    notes.push(`resource action: ${selected}`)
+    check(selected, 'the resource action did not open its prompt editor')
+
+    const sent = await sendPrompt('查看当前服务器资源。')
+    notes.push(`send: ${JSON.stringify(sent)}`)
+    check(sent.sent, `the prompt was not sent: ${JSON.stringify(sent)}`)
+
+    const live = await waitForLiveCard()
+    notes.push(`live card: ${JSON.stringify(live.card)}`)
+    check(
+      live.ready && live.card,
+      'the live resource surface never became visible',
+    )
+    check(
+      /^[0-9a-f]{64}$/i.test(live.card.digest),
+      `the surface digest is not a 64-hex digest: ${live.card.digest}`,
+    )
+
+    const trace = await readTrace()
+    const matching = trace.filter(
+      event => event.correlationId === live.card.correlationId,
+    )
+    notes.push(
+      `trace types: ${JSON.stringify(matching.map(event => event.type))}`,
+    )
+    for (const type of REQUIRED_TRACE) {
+      check(
+        matching.some(event => event.type === type),
+        `the correlation has no ${type} trace event`,
+      )
+    }
+    const commit = matching.find(event => event.type === 'surface.commit')
+    check(
+      commit?.snapshotDigest === live.card.digest,
+      `the commit digest does not match the DOM: ${JSON.stringify(commit)}`,
+    )
+
+    // The UI prints observation time at second precision; leave the previous second
+    // before clicking so a successful refresh is visible in the DOM as well as trace.
+    await browser.pause(1_200)
+    const refreshed = await refreshLiveCard(live.card.observed)
+    notes.push(`refresh: ${JSON.stringify(refreshed)}`)
+    check(
+      refreshed.refreshed,
+      `the live surface did not refresh: ${JSON.stringify(refreshed)}`,
+    )
+    const afterRefresh = await readTrace()
+    const refreshTrace = afterRefresh.filter(
+      event => event.correlationId === live.card.correlationId,
+    )
+    check(
+      refreshTrace.some(event => event.type === 'action.refresh'),
+      'the refresh action was not traced',
+    )
+    const latestCommit = refreshTrace
+      .filter(event => event.type === 'surface.commit')
+      .at(-1)
+    check(
+      latestCommit?.revision > commit.revision,
+      `the refresh did not advance revision: ${JSON.stringify(latestCommit)}`,
+    )
+
+    const answered = await waitForAnswer()
+    notes.push(`answer: ${answered}`)
+    check(answered, 'the explanation pass produced no answer')
+
+    const closed = await closeDock()
+    notes.push(`after close: ${JSON.stringify(closed)}`)
+    check(closed.closed, 'the AI dock did not close')
+    check(closed.canvas, 'closing the AI dock removed the terminal canvas')
+    check(closed.remoteTabs >= 1, 'closing the AI dock closed the SSH tab')
+  })
+})

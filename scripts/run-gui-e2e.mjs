@@ -20,7 +20,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import {
   stopOwnedAppProcesses,
@@ -1037,8 +1037,58 @@ if (fixture !== null && specFiles.length > 0) {
   log(`seeded ${fixture.seededProfiles.length} per-spec profile(s)`)
 }
 
+/*
+ * Live-model profiles are opt-in and never part of the default suite.
+ *
+ * The normal runner must not require a paid endpoint, a key or a Vault password.
+ * When the operator explicitly sets `GUI_E2E_LIVE_MODEL=1`, every spec profile gets
+ * the same seeded model row and a Vault file. The API key is read from the child
+ * environment and is never logged; a missing variable is a NOT_RUN the spec records.
+ */
+let liveModelReady = false
+let liveModelProfileId = 'e2e-live-model'
+let liveModelVaultPassword = ''
+if (process.env.GUI_E2E_LIVE_MODEL === '1') {
+  if (fixture === null) {
+    log('live-model seed skipped: the SSH fixture is unavailable')
+  } else {
+    const { seedLiveModelProfile } =
+      await import('../e2e/gui/fixtures/seed-live-model-profile.mjs')
+    const homes = [...new Set(specFiles.map(profileHomeFor))]
+    const password =
+      process.env.TERMINAL_GUI_E2E_VAULT_PASSWORD ??
+      randomBytes(24).toString('base64url')
+    liveModelReady = homes.length > 0
+    for (const specHome of homes) {
+      const result = await seedLiveModelProfile({
+        home: specHome,
+        configDir: isolatedProfileEnv(specHome).TERMINAL_GUI_E2E_CONFIG_DIR,
+        vaultPassword: password,
+      })
+      if (result.status !== 'READY') {
+        liveModelReady = false
+        log(`live-model seed: NOT_RUN (${result.reason})`)
+        break
+      }
+      liveModelProfileId = result.profileId
+    }
+    if (liveModelReady) {
+      liveModelVaultPassword = password
+      log(`live-model seed: ready for ${homes.length} profile(s)`)
+    }
+  }
+}
+
+const specEnvironment = { ...process.env }
+// The seed step has already copied the key into the isolated Vault. The WebDriver
+// and app processes do not need the raw key, so do not leave it in their environment.
+delete specEnvironment.TERMINAL_REAL_MODEL_KEY
+delete specEnvironment.TERMINAL_REAL_MODEL_ENDPOINT
+delete specEnvironment.TERMINAL_REAL_MODEL_ID
+delete specEnvironment.TERMINAL_GUI_E2E_VAULT_PASSWORD
+
 const run = await runSpecs(specFiles, {
-  ...process.env,
+  ...specEnvironment,
   GUI_E2E_BINARY: binary,
   GUI_E2E_HOME: home,
   GUI_E2E_SOURCE_FINGERPRINT: sourceFingerprint,
@@ -1089,6 +1139,10 @@ const run = await runSpecs(specFiles, {
    * silently.
    */
   GUI_E2E_REJECTING_LABEL: fixture?.rejectingLabel ?? '',
+  GUI_E2E_LIVE_MODEL: process.env.GUI_E2E_LIVE_MODEL ?? '',
+  GUI_E2E_LIVE_MODEL_READY: liveModelReady ? '1' : '0',
+  GUI_E2E_LIVE_MODEL_PROFILE_ID: liveModelProfileId,
+  GUI_E2E_LIVE_MODEL_VAULT_PASSWORD: liveModelVaultPassword,
 })
 
 if (fixture !== null) {
