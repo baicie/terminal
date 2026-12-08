@@ -88,6 +88,40 @@ provider.tool_call
 - Windows WebView2 / Linux WebKitGTK 的 live-model 结果必须单独记录，不能以
   macOS 结果替代。
 
+## 实测结果（macOS，2026-12-08）
+
+本轮在合并 A2/A3、D1/D2 和本 Harness 的 integration 候选上执行：
+
+| 项 | 值 |
+| --- | --- |
+| 平台 | macOS 26 arm64 / WKWebView |
+| 候选 | `b2827cb89f92141ab2d93f564a985e536c5a772f`（integration，dirty=false） |
+| runId | `gui-1796706525808-25699` |
+| case | `e2e-13` |
+| verdict | `PASS` |
+| correlation | `live:mxe8r51f-7718caaf:ai-run-1` |
+| 初始 digest | `83abd9490f35ee59cf4677f7e3abc163f4b47e73d46987051d356d69d1cc76ba` |
+| 刷新 digest | `73c060a47857a163b24d0b63c4060b3ccd0c067c8478a9cfe08f25e45c24faf1` |
+| 初始 observedAt | `2026/12/8 13:11:10` |
+| 刷新 observedAt | `2026/12/8 13:11:12` |
+| trace | `provider.tool_call → tool.bound_owner → ssh.probe.start → ssh.probe.result → surface.commit` |
+| 第二阶段回答 | 出现 `[data-testid="ai-answer"]` |
+| 关闭 Dock | `closed=true`、`canvas=true`、`remoteTabs=1` |
+
+证据：
+
+- JSON：`docs/acceptance/assets/live-genui-macos-2026-12-08.json`
+- 截图：`docs/acceptance/assets/live-genui-macos-2026-12-08.png`
+
+这次运行前半段曾因 Harness 的 Vault 入口和 Refresh 断言失败，修正为
+`/vaults` 深链和“等待 `Collected` 且 observedAt 改变”后重跑通过；失败运行不计入
+live PASS。
+
+## 仍未运行
+
+- B3 的 Probe 中取消、A→B 迟到结果、同 tab 重连原生场景仍为 `NOT_RUN`。
+- Windows WebView2、Linux WebKitGTK 的 live-model 原生场景仍为 `NOT_RUN`。
+
 ## 证据脱敏
 
 `e2e/gui/fixtures/evidence.mjs` 已覆盖：
