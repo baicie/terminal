@@ -45,6 +45,9 @@ describe('ServerDiagnosticsPanel', () => {
     fireEvent.click(screen.getByTestId('genui-diagnostics-logs'))
     await waitFor(() => expect(mountDiagnosticCard).toHaveBeenCalledTimes(2))
     expect(mountDiagnosticCard.mock.calls[1][0]).toMatchObject({ view: 'logs' })
+    expect(
+      screen.getByTestId('genui-diagnostics-log-hint').textContent,
+    ).toMatch(/remote host log/i)
     expect(firstClose).toHaveBeenCalled()
 
     unmount()
@@ -53,7 +56,11 @@ describe('ServerDiagnosticsPanel', () => {
 
   it('keeps the entry disabled without an active SSH session', () => {
     render(
-      <ServerDiagnosticsPanel hostId={null} sessionId={null} hostLabel={null} />,
+      <ServerDiagnosticsPanel
+        hostId={null}
+        sessionId={null}
+        hostLabel={null}
+      />,
     )
     expect(
       (screen.getByTestId('genui-diagnostics-processes') as HTMLButtonElement)
