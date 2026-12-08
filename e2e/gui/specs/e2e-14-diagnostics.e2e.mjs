@@ -124,6 +124,28 @@ async function clickDiagnostics(view) {
   }, view)
 }
 
+async function waitForDiagnosticsReady() {
+  return browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const button = document.querySelector(
+            '[data-testid="genui-diagnostics-processes"]',
+          )
+          return (
+            button instanceof HTMLButtonElement && button.disabled === false
+          )
+        }),
+      {
+        timeout: 30_000,
+        interval: 250,
+        timeoutMsg:
+          'the diagnostics entry never received an active SSH session',
+      },
+    )
+    .catch(() => false)
+}
+
 async function readDiagnostics() {
   return browser.execute(() => {
     const root = document.querySelector(
@@ -247,6 +269,9 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
       return
     }
 
+    const ready = await waitForDiagnosticsReady()
+    notes.push(`diagnostics ready: ${ready}`)
+    check(ready, 'the diagnostics entry never received an active SSH session')
     const processesButton = await clickDiagnostics('processes')
     notes.push(`processes click: ${JSON.stringify(processesButton)}`)
     check(
