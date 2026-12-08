@@ -96,10 +96,36 @@ async function connectHost(label) {
 }
 
 async function unlockVault(password) {
-  await browser.execute(() => {
-    const rail = document.querySelector('[data-testid="rail-vaults"]')
-    if (rail instanceof HTMLElement) rail.click()
-  })
+  /*
+   * Vaults is an advanced destination, not a rail item. Open it through the
+   * product's command palette, the same route the navigation panel exposes.
+   */
+  await browser.execute(() =>
+    window.dispatchEvent(new CustomEvent('shortcut:command-palette')),
+  )
+  const opened = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const row = Array.from(
+            document.querySelectorAll('[role="option"]'),
+          ).find(node => /Vaults|Coffres|保管库/i.test(node.textContent ?? ''))
+          if (!(row instanceof HTMLElement)) return false
+          row.click()
+          return true
+        }),
+      { timeout: 15_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!opened) {
+    const state = await browser.execute(() => ({
+      path: window.location.pathname,
+      options: Array.from(document.querySelectorAll('[role="option"]')).map(
+        node => (node.textContent ?? '').trim(),
+      ),
+    }))
+    return { unlocked: false, reason: 'no Vaults command', state }
+  }
   const locked = await browser
     .waitUntil(
       async () =>
