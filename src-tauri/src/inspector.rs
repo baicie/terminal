@@ -25,6 +25,12 @@ pub enum InspectorProbeKind {
     Linux,
     Darwin,
     Windows,
+    LinuxProcesses,
+    MacosProcesses,
+    WindowsProcesses,
+    LinuxLogs,
+    MacosLogs,
+    WindowsLogs,
 }
 
 /// `uname -s` is the platform gate. It exists on every Unix host the product
@@ -73,6 +79,37 @@ pub(crate) const WINDOWS_PROBE_COMMAND: &str = concat!(
     "JABvAHMAPQBHAGUAdAAtAEMAaQBtAEkAbgBzAHQAYQBuAGMAZQAgAFcAaQBuADMAMgBfAE8AcABlAHIAYQB0AGkAbgBnAFMAeQBzAHQAZQBtAAoAVwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAoACcAbwBzAD0AJwAgACsAIAAkAG8AcwAuAEMAYQBwAHQAaQBvAG4AKQAKAFcAcgBpAHQAZQAtAE8AdQB0AHAAdQB0ACAAKAAnAHUAcAB0AGkAbQBlAD0AJwAgACsAIABbAG0AYQB0AGgAXQA6ADoAUgBvAHUAbgBkACgAKAAoAEcAZQB0AC0ARABhAHQAZQApAC0AJABvAHMALgBMAGEAcwB0AEIAbwBvAHQAVQBwAFQAaQBtAGUAKQAuAFQAbwB0AGEAbABTAGUAYwBvAG4AZABzACkAKQAKAFcAcgBpAHQAZQAtAE8AdQB0AHAAdQB0ACAAKAAnAG0AZQBtAD0AJwAgACsAIAAoACQAbwBzAC4AVABvAHQAYQBsAFYAaQBzAGkAYgBsAGUATQBlAG0AbwByAHkAUwBpAHoAZQAqADEAMAAyADQAKQAgACsAIAAnACAAJwAgACsAIAAoACgAJABvAHMALgBUAG8AdABhAGwAVgBpAHMAaQBiAGwAZQBNAGUAbQBvAHIAeQBTAGkAegBlAC0AJABvAHMALgBGAHIAZQBlAFAAaAB5AHMAaQBjAGEAbABNAGUAbQBvAHIAeQApACoAMQAwADIANAApACkACgAkAGQAPQBHAGUAdAAtAFAAUwBEAHIAaQB2AGUAIABDAAoAaQBmACAAKAAkAGQAKQAgAHsAIABXAHIAaQB0AGUALQBPAHUAdABwAHUAdAAgACgAJwBkAGkAcwBrAD0AJwAgACsAIAAoACQAZAAuAFUAcwBlAGQAKwAkAGQALgBGAHIAZQBlACkAIAArACAAJwAgACcAIAArACAAJABkAC4AVQBzAGUAZAApACAAfQAKAA=="
 );
 
+/// Linux/macOS process samples. `ps` is fixed; the renderer never supplies a
+/// sort key or a row count.
+pub(crate) const LINUX_PROCESSES_COMMAND: &str =
+    "ps -eo pid=,pcpu=,rss=,stat=,comm= --sort=-pcpu | head -n 100";
+pub(crate) const MACOS_PROCESSES_COMMAND: &str =
+    "ps -axo pid=,pcpu=,rss=,stat=,comm= -r | head -n 100";
+
+/// Windows process sampling. `CPU` is cumulative CPU time, so the parser reports
+/// it as unavailable rather than pretending it is an instantaneous percentage.
+pub(crate) const WINDOWS_PROCESSES_COMMAND: &str = concat!(
+    "powershell -NoProfile -NonInteractive -EncodedCommand ",
+    "RwBlAHQALQBQAHIAbwBjAGUAcwBzACAAfAAgAFMAbwByAHQALQBPAGIAagBlAGMAdAAgAEMAUABVACAALQBEAGUAcwBjAGUAbgBkAGkAbgBnACAAfAAgAFMAZQBsAGUAYwB0AC0ATwBiAGoAZQBjAHQAIAAtAEYAaQByAHMAdAAgADEAMAAwACAAfAAgAEYAbwByAEUAYQBjAGgALQBPAGIAagBlAGMAdAAgAHsAIAAiACQAKAAkAF8ALgBJAGQAKQB8ACQAKAAkAF8ALgBQAHIAbwBjAGUAcwBzAE4AYQBtAGUAKQB8ACQAKAAkAF8ALgBDAFAAVQApAHwAJAAoACQAXwAuAFcAbwByAGsAaQBuAGcAUwBlAHQANgA0ACkAIgAgAH0A"
+);
+
+/// Log commands are deliberately best-effort: a host may have no journal, no
+/// readable system log, or no permission for `log show`. An empty result is a
+/// successful "nothing available", not a failed probe.
+pub(crate) const LINUX_LOGS_COMMAND: &str = concat!(
+    "journalctl -n 200 --no-pager -o short-iso 2>/dev/null",
+    " || tail -n 200 /var/log/syslog 2>/dev/null",
+    " || tail -n 200 /var/log/messages 2>/dev/null"
+);
+pub(crate) const MACOS_LOGS_COMMAND: &str = concat!(
+    "/usr/bin/log show --last 2m --style compact 2>/dev/null | tail -n 200",
+    " || tail -n 200 /var/log/system.log 2>/dev/null"
+);
+pub(crate) const WINDOWS_LOGS_COMMAND: &str = concat!(
+    "powershell -NoProfile -NonInteractive -EncodedCommand ",
+    "RwBlAHQALQBXAGkAbgBFAHYAZQBuAHQAIAAtAEwAbwBnAE4AYQBtAGUAIABTAHkAcwB0AGUAbQAgAC0ATQBhAHgARQB2AGUAbgB0AHMAIAAyADAAMAAgAHwAIABGAG8AcgBFAGEAYwBoAC0ATwBiAGoAZQBjAHQAIAB7ACAAIgAkACgAJABfAC4AVABpAG0AZQBDAHIAZQBhAHQAZQBkAC4AVABvAFMAdAByAGkAbgBnACgAJwBvACcAKQApAHwAJAAoACQAXwAuAEwAZQB2AGUAbABEAGkAcwBwAGwAYQB5AE4AYQBtAGUAKQB8ACQAKAAkAF8ALgBNAGUAcwBzAGEAZwBlACAALQByAGUAcABsAGEAYwBlACAAIgBgAHIAPwBgAG4AIgAsACAAJwAgACcAKQAiACAAfQA="
+);
+
 /// Resolve an intent to its fixed command. Exhaustive by construction: adding a
 /// variant without a command is a compile error.
 pub(crate) fn probe_command(kind: InspectorProbeKind) -> &'static str {
@@ -82,6 +119,12 @@ pub(crate) fn probe_command(kind: InspectorProbeKind) -> &'static str {
         InspectorProbeKind::Linux => LINUX_PROBE_COMMAND,
         InspectorProbeKind::Darwin => DARWIN_PROBE_COMMAND,
         InspectorProbeKind::Windows => WINDOWS_PROBE_COMMAND,
+        InspectorProbeKind::LinuxProcesses => LINUX_PROCESSES_COMMAND,
+        InspectorProbeKind::MacosProcesses => MACOS_PROCESSES_COMMAND,
+        InspectorProbeKind::WindowsProcesses => WINDOWS_PROCESSES_COMMAND,
+        InspectorProbeKind::LinuxLogs => LINUX_LOGS_COMMAND,
+        InspectorProbeKind::MacosLogs => MACOS_LOGS_COMMAND,
+        InspectorProbeKind::WindowsLogs => WINDOWS_LOGS_COMMAND,
     }
 }
 
@@ -161,6 +204,12 @@ mod tests {
             InspectorProbeKind::Linux,
             InspectorProbeKind::Darwin,
             InspectorProbeKind::Windows,
+            InspectorProbeKind::LinuxProcesses,
+            InspectorProbeKind::MacosProcesses,
+            InspectorProbeKind::WindowsProcesses,
+            InspectorProbeKind::LinuxLogs,
+            InspectorProbeKind::MacosLogs,
+            InspectorProbeKind::WindowsLogs,
         ] {
             let command = probe_command(kind);
             assert!(!command.is_empty());
@@ -198,6 +247,8 @@ mod tests {
         assert!(serde_json::from_str::<InspectorProbeKind>("\"linux\"").is_ok());
         assert!(serde_json::from_str::<InspectorProbeKind>("\"windows\"").is_ok());
         assert!(serde_json::from_str::<InspectorProbeKind>("\"detect-windows\"").is_ok());
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"linux-processes\"").is_ok());
+        assert!(serde_json::from_str::<InspectorProbeKind>("\"macos-logs\"").is_ok());
         assert!(serde_json::from_str::<InspectorProbeKind>("\"rm -rf /\"").is_err());
     }
 
@@ -225,6 +276,41 @@ mod tests {
             "Get-PSDrive C",
         ] {
             assert!(script.contains(fragment), "missing {fragment}");
+        }
+    }
+
+    #[test]
+    fn diagnostic_commands_are_fixed_and_windows_scripts_decode() {
+        use base64::Engine;
+        assert!(LINUX_PROCESSES_COMMAND.contains("ps -eo"));
+        assert!(MACOS_PROCESSES_COMMAND.contains("ps -axo"));
+        assert!(LINUX_LOGS_COMMAND.contains("journalctl"));
+        assert!(MACOS_LOGS_COMMAND.contains("log show"));
+
+        for (command, fragments) in [
+            (
+                WINDOWS_PROCESSES_COMMAND,
+                vec!["Get-Process", "WorkingSet64"],
+            ),
+            (
+                WINDOWS_LOGS_COMMAND,
+                vec!["Get-WinEvent", "LevelDisplayName"],
+            ),
+        ] {
+            let encoded = command
+                .strip_prefix("powershell -NoProfile -NonInteractive -EncodedCommand ")
+                .expect("diagnostic windows probe must be encoded");
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .expect("diagnostic command must be base64");
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            let script = String::from_utf16(&units).expect("valid UTF-16");
+            for fragment in fragments {
+                assert!(script.contains(fragment), "missing {fragment}");
+            }
         }
     }
 

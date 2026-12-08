@@ -1,3 +1,5 @@
+import type { DiagnosticProbeKind } from './diagnostic'
+
 /**
  * Server Inspector: read-only facts about a host the user is already connected to.
  *
@@ -58,7 +60,8 @@ export type InspectorStatus =
 export type ProbePlatform = 'linux' | 'darwin' | 'windows'
 
 /** The only probe intents the renderer may ask the Rust gateway to run. */
-export type InspectorProbeKind = 'detect' | 'detect-windows' | ProbePlatform
+export type InspectorProbeKind =
+  'detect' | 'detect-windows' | ProbePlatform | DiagnosticProbeKind
 
 /** Stable keys for the metric rows and their provenance. */
 export type InspectorMetricKey =

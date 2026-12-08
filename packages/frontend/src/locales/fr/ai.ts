@@ -77,4 +77,25 @@ export default {
   'genui.resource.failure': 'Échec de l’actualisation',
   'genui.resource.createFailed': 'Impossible de créer la vue des ressources.',
   'genui.resource.mountFailed': 'Impossible de monter la vue des ressources.',
+  'genui.diagnostics.entry': 'Diagnostics locaux',
+  'genui.diagnostics.entryHint':
+    'Lit les processus et les journaux de l’hôte SSH actif sans utiliser le modèle.',
+  'genui.diagnostics.noSession':
+    'Connectez un hôte SSH pour voir les diagnostics.',
+  'genui.diagnostics.openProcesses': 'Voir les processus',
+  'genui.diagnostics.openLogs': 'Voir les journaux',
+  'genui.diagnostics.title': 'Diagnostics',
+  'genui.diagnostics.processTitle': 'Processus',
+  'genui.diagnostics.logTitle': 'Journaux',
+  'genui.diagnostics.pid': 'PID',
+  'genui.diagnostics.name': 'Processus',
+  'genui.diagnostics.cpu': 'CPU %',
+  'genui.diagnostics.memory': 'Mémoire',
+  'genui.diagnostics.state': 'État',
+  'genui.diagnostics.empty': 'Aucune ligne retournée',
+  'genui.diagnostics.truncated': 'Tronqué',
+  'genui.diagnostics.createFailed':
+    'Impossible de créer la vue des diagnostics.',
+  'genui.diagnostics.mountFailed':
+    'Impossible de monter la vue des diagnostics.',
 }

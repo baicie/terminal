@@ -1,0 +1,44 @@
+{
+  "schema": "zeus.live-genui-qualification/v1",
+  "candidate": {
+    "terminalSha": "383533dcea8c02a49caeb53db5fafc8691fa4b2f",
+    "coreVersion": "0.2.0-rc.11",
+    "uiVersion": "0.2.0-rc.12",
+    "artifactManifestDigest": "b663e9c1a26af61d5fa2622518b75af0ff5899705957ac0d618370f7c26624a1"
+  },
+  "source": "native-gui",
+  "platform": "macos",
+  "runId": "gui-1796707770129-32889",
+  "correlationId": null,
+  "assertions": [
+    {
+      "id": "processes.real-ssh",
+      "required": true,
+      "passed": true,
+      "detail": "100 rows, Collected"
+    },
+    {
+      "id": "logs.real-ssh",
+      "required": true,
+      "passed": true,
+      "detail": "198 entries, Collected, truncated"
+    },
+    {
+      "id": "close.terminal-alive",
+      "required": true,
+      "passed": true,
+      "detail": "canvas=true, remoteTabs=1"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "genui-processes-macos-2026-12-08.png",
+      "sha256": "ea633cf01e81c5df558dc1f3018a46a7932100a6f93ee0deabe7216fc4c67d1e"
+    },
+    {
+      "name": "genui-logs-macos-2026-12-08.png",
+      "sha256": "9047234540e58e5f3513ced5a0ea82226440d392eb5d42f525d40e9a5282902a"
+    }
+  ],
+  "verdict": "PASS"
+}

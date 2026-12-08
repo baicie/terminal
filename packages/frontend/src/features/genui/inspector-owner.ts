@@ -9,15 +9,21 @@ export interface InspectorTarget {
   sessionId: string
 }
 
+export type InspectorSnapshot = InspectorTarget
+
 export type InspectorPhase = 'loading' | 'refreshing' | 'ready' | 'error'
 export type InspectorFailure = Extract<
   InspectorOutcome,
   { ok: false }
 >['reason']
 
-export type InspectorPublish = (
+export type InspectorOutcomeFor<T extends InspectorSnapshot> =
+  | { ok: true; result: T }
+  | Extract<InspectorOutcome, { ok: false }>
+
+export type InspectorPublish<T extends InspectorSnapshot = ProbeResult> = (
   phase: InspectorPhase,
-  lastSuccess: ProbeResult | null,
+  lastSuccess: T | null,
   failure?: InspectorFailure,
 ) => void
 
@@ -35,10 +41,10 @@ export interface InspectorOwnerOptions {
   now?: () => number
 }
 
-type Probe = (
+type Probe<T extends InspectorSnapshot> = (
   exec: InspectorExec,
   options: { hostId: string; sessionId: string; requestId: string },
-) => Promise<InspectorOutcome>
+) => Promise<InspectorOutcomeFor<T>>
 
 const noop = (): void => {}
 const DEFAULT_ACTION_MAX_AGE_MS = 30_000
@@ -56,10 +62,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * started. A result is published only while the binding generation and the
  * active host/session both still match the captured target.
  */
-export function createInspectorOwner(
+export function createInspectorOwner<
+  T extends InspectorSnapshot = ProbeResult,
+>(
   bridge: InspectorExec,
   readActive: () => InspectorTarget | null,
-  probe: Probe,
+  probe: Probe<T>,
   options: InspectorOwnerOptions = {},
 ) {
   let generation = 0
@@ -72,7 +80,7 @@ export function createInspectorOwner(
   return function bind(
     target: InspectorTarget,
     surfaceId: string,
-    publish: InspectorPublish,
+    publish: InspectorPublish<T>,
   ): InspectorBinding {
     releaseCurrent()
     const mine = ++generation
@@ -89,7 +97,7 @@ export function createInspectorOwner(
      */
     let drained: Promise<void> = Promise.resolve()
     let currentRequest: string | null = null
-    let last: ProbeResult | null = null
+    let last: T | null = null
 
     const live = (): boolean => {
       if (mine !== generation) return false
@@ -101,7 +109,7 @@ export function createInspectorOwner(
       )
     }
 
-    const accept = (outcome: InspectorOutcome): void => {
+    const accept = (outcome: InspectorOutcomeFor<T>): void => {
       if (!live()) return
       if (!outcome.ok) {
         publish('error', last, outcome.reason)

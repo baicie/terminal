@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AiDockHeader, AiDockNotice } from './ai-dock-chrome'
 import type { AiDockResourceProps } from './ai-dock-resource-entry'
 import { AiDockResourceEntry } from './ai-dock-resource-entry'
+import { AiDockDiagnostics } from './ai-dock-diagnostics'
 
 export function AiDockFeatureOff({
   onClose,
@@ -25,6 +26,14 @@ export function AiDockFeatureOff({
       </div>
       <div className="mt-3 px-3">
         <AiDockResourceEntry {...resource} />
+        <div className="mt-3">
+          <AiDockDiagnostics
+            hostId={resource.hostId}
+            sshSessionId={resource.sshSessionId}
+            hostLabel={resource.hostLabel}
+            readActive={resource.readActive}
+          />
+        </div>
       </div>
       <div className="mt-auto">
         <AiDockNotice />
