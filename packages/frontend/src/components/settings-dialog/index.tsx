@@ -30,6 +30,7 @@ import {
 } from '@/service/notifications'
 import { syncCloseToTray } from '@/service/window-ux'
 import { useAppStore } from '@/store/app'
+import { DEFAULT_APP_THEME } from '@/utils/appearance-defaults'
 import { GeneralSettings } from './general-settings'
 import { StorageSettingsDialog } from './storage-settings-dialog'
 import { TeamSettingsDialog } from './team-settings-dialog'
@@ -97,7 +98,7 @@ const SettingsDialog: React.FC<SettingsDialogProps> = ({ open, onClose }) => {
     if (!settings) return
     try {
       await saveAppSettings(settings)
-      app.setTheme(settings.theme || 'system')
+      app.setTheme(settings.theme ?? DEFAULT_APP_THEME)
       app.setLanguage(settings.language || 'en')
       await i18nCore.changeLanguage(settings.language || 'en')
       onClose()
