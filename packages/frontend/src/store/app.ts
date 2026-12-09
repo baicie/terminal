@@ -1,6 +1,5 @@
 import type { SplitGroup, Tab } from '@/types'
 import { create } from 'zustand'
-import { DEFAULT_APP_THEME } from '@/utils/appearance-defaults'
 import {
   getTemporaryTerminalProfile,
   removeTemporaryTerminalProfile,
@@ -86,6 +85,7 @@ export interface AppState {
   leftPanel: LeftPanelMode
   setLeftPanel: (panel: LeftPanelMode) => void
   recentlyClosedTabs: RecentlyClosedTab[]
+  // Actions
   setTheme: (theme: AppThemeMode) => void
   setLanguage: (language: string) => void
   hydrateFromDatabase: () => Promise<boolean>
@@ -107,7 +107,7 @@ export interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   config: {},
-  theme: DEFAULT_APP_THEME,
+  theme: 'dark',
   language: 'en',
   tabs: [],
   splitGroups: [],
