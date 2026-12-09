@@ -1,6 +1,7 @@
 /**
  * Settings CRUD 操作
  */
+import { DEFAULT_APP_THEME, DEFAULT_LIGHT_TERMINAL_PRESET } from '@/utils/appearance-defaults'
 import { executeQuery, select } from './connection'
 import type { AppSettings } from './types'
 
@@ -8,7 +9,7 @@ import type { AppSettings } from './types'
 const LEGACY_TERMINAL_THEME_LIGHT = 'solarized-light'
 
 export const defaultSettings: AppSettings = {
-  theme: 'dark',
+  theme: DEFAULT_APP_THEME,
   language: 'en',
   fontSize: 14,
   fontFamily: 'Menlo, Monaco, "Courier New", monospace',
@@ -25,9 +26,9 @@ export const defaultSettings: AppSettings = {
   syncServiceToken: '',
   syncServiceBucket: '',
   syncServiceRegion: '',
-  terminalTheme: 'one-dark',
+  terminalTheme: DEFAULT_LIGHT_TERMINAL_PRESET,
   terminalThemeDark: 'one-dark',
-  terminalThemeLight: 'github-light',
+  terminalThemeLight: DEFAULT_LIGHT_TERMINAL_PRESET,
   terminalThemeLightMigrated: false,
   minimizeToTray: false,
   nativeNotifications: true,
