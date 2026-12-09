@@ -8,11 +8,14 @@
 - [x] macOS 资源卡真实读取内存：`vm_stat` + `hw.memsize` 的 used/total 对，替换此前恒为 N/A 的占位解析。
 - [x] 保留本地进程/日志入口：对话侧栏「更多操作 → 现有工具」回到原 `AiDock`，`e2e-14` 仍通过。
 - [x] 真实 macOS 回放：`e2e-13` PASS（runId `gui-1796816672622-48911`，两次采集各自 correlation，报告 2 条保留，关闭后终端 canvas/SSH tab/焦点保留）。
-- [ ] 输入预测切片 1（仅设计评审）：macOS 本地 zsh 行内后缀，`→` 接受、可继续编辑/撤销，Enter 只执行原行；见 [终端输入预测设计](../../zeus/docs/internal/design/terminal-ai-conversation/terminal-input-prediction.md)。
+- [ ] 输入预测切片 1（仅设计评审）：macOS 本地 zsh 行内后缀，`→` 接受、可继续编辑/撤销，Enter 只执行原行；见 [终端输入预测设计](https://github.com/baicie/zeus/blob/main/docs/internal/design/terminal-ai-conversation/terminal-input-prediction.md)。
 - [ ] 输入预测切片 2：多标签/分屏独立历史、关闭 AI 面板不影响本地续写、断网/无模型配置可用；fish/PowerShell/TUI/隐藏输入保持原行为。
 - [ ] 输入预测切片 3：用户主动请求的模型候选排序，冻结候选表、请求/会话/编辑版本票据校验、超时与晚到丢弃。
 - [ ] 输入预测切片 4：真实输入手感与 p95 延迟测量，再决定是否扩大 shell/远端适配。
+- [ ] 输入预测评审 Gate：确认首版只交付 macOS 本地 zsh 切片 1；模型排序与远端适配在切片 3 反馈后再决定。
 - [ ] Windows WebView2 / Linux WebKitGTK 的对话侧栏与 live-model 场景仍未运行（`NOT_RUN`）。
+- [ ] 默认亮色跨平台：Windows WebView2 / Linux WebKitGTK 的新配置启动、保存深色/跟随系统后重启恢复的原生验证。
+- [ ] 对话壳最终候选证据：在合并后 `main` 上重采 `e2e-13` / `e2e-14`，让 evidence 的 source 绑定最终 merge commit；当前本地证据源码内容与 `1ee0517a` 相同，但 JSON 记录为 `2a3007ff` + dirty。
 
 ## Terminal Next 实施交接（2026-12-03）
 
