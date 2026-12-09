@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import type { ResourceLabels } from '@/features/genui/server-resource'
 import { ConversationReader } from './ConversationReader'
+import { ConversationLiveSurface } from './ConversationLiveSurface'
 import type { ChatTranslate } from './locale'
 import type { ConversationTurn } from './types'
 
@@ -9,6 +10,7 @@ interface ConversationReaderAreaProps {
   view: 'chat' | 'reports'
   turns: readonly ConversationTurn[]
   reports: readonly ConversationTurn[]
+  activeTurn: ConversationTurn | null
   owner: string
   busy: boolean
   labels: ResourceLabels
@@ -31,6 +33,7 @@ export function ConversationReaderArea({
   view,
   turns,
   reports,
+  activeTurn,
   owner,
   busy,
   labels,
@@ -54,6 +57,14 @@ export function ConversationReaderArea({
           element.scrollHeight - element.scrollTop - element.clientHeight < 32
       }}
     >
+      <ConversationLiveSurface
+        view={view}
+        turn={activeTurn}
+        hostId={liveProps.hostId}
+        sessionId={liveProps.sessionId}
+        hostLabel={liveProps.hostLabel}
+        readActive={liveProps.readActive}
+      />
       <ConversationReader
         t={t}
         view={view}
@@ -62,7 +73,6 @@ export function ConversationReaderArea({
         owner={owner}
         busy={busy}
         labels={labels}
-        liveProps={liveProps}
         onInspect={onInspect}
         onCopy={onCopy}
         onQuote={onQuote}

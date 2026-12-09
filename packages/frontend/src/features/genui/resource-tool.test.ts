@@ -98,6 +98,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(probe).toHaveBeenCalledWith(
       { exec: expect.any(Function) },
@@ -155,6 +160,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(probe).not.toHaveBeenCalled()
     expect(output).toMatchObject({ ok: false, code: 'disconnected' })
@@ -166,6 +176,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(probe).not.toHaveBeenCalled()
     expect(output).toMatchObject({ ok: false, code: 'surface-unavailable' })
@@ -178,6 +193,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(publish).toHaveBeenCalledTimes(1)
     expect(output).toMatchObject({ ok: false, code: 'stale-owner' })
@@ -195,6 +215,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(output).toEqual({
       ok: false,
@@ -225,6 +250,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       requestId: 'run-cancel',
       correlationId: 'live:run-cancel',
       signal: controller.signal,
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     await Promise.resolve()
     controller.abort()
@@ -248,6 +278,11 @@ describe('the live resource tool binds the active host at execution time', () =>
       toolCallId: 'call-bytes',
       requestId: 'run-bytes',
       correlationId: 'live:run-bytes',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'backend-a',
+      },
     })
     expect(output.ok).toBe(true)
     if (!output.ok) throw new Error('expected a snapshot')

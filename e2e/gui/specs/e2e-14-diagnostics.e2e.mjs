@@ -202,7 +202,6 @@ async function readDiagnostics() {
       root.querySelector(`[data-zw-genui-id="${id}"]`)?.textContent?.trim() ??
       null
     return {
-      text: (root.textContent ?? '').replace(/\s+/g, ' ').trim(),
       status: text('status'),
       observed: text('observed'),
       host: text('host'),

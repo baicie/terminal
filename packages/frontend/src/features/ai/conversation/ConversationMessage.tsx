@@ -1,18 +1,13 @@
 import { useMemo } from 'react'
-import type { ResourceLabels, ResourceTarget } from '@/features/genui/server-resource'
-import { LiveResourcePanel } from '@/features/genui/LiveResourcePanel'
+import type {
+  ResourceLabels,
+  ResourceTarget,
+} from '@/features/genui/server-resource'
 import { ConversationActions } from './ConversationActions'
 import { ConversationTool } from './ConversationTool'
 import { ResourceReportCard } from './ResourceReportCard'
 import type { ChatTranslate } from './locale'
 import type { ConversationTurn, ResourceReading } from './types'
-
-interface LiveProps {
-  hostId: string | null
-  sessionId: string | null
-  hostLabel: string | null
-  readActive?: () => { hostId: string; sessionId: string } | null
-}
 
 interface ConversationMessageProps {
   turn: ConversationTurn
@@ -21,7 +16,6 @@ interface ConversationMessageProps {
   busy: boolean
   reports: boolean
   labels: ResourceLabels
-  liveProps: LiveProps
   onQuote(): void
   onRetry(): void
   onCopy(text: string): void
@@ -34,20 +28,12 @@ export function ConversationMessage({
   busy,
   reports,
   labels,
-  liveProps,
   onQuote,
   onRetry,
   onCopy,
 }: ConversationMessageProps) {
   const sample = turn.sample
   const hasReport = turn.status === 'done' && sample !== undefined
-  const activeProbe =
-    !reports &&
-    turn.action === 'inspect-server-resource' &&
-    (turn.status === 'requested' ||
-      turn.status === 'reading' ||
-      turn.status === 'writing') &&
-    sample === undefined
   const reportTarget = useMemo(
     () => (sample ? targetOf(sample) : null),
     [sample],
@@ -55,7 +41,7 @@ export function ConversationMessage({
   const showSample =
     sample !== undefined &&
     reportTarget !== null &&
-    (hasReport || turn.status === 'writing')
+    (hasReport || turn.status === 'writing' || turn.status === 'stopped')
 
   return (
     <article
@@ -82,14 +68,6 @@ export function ConversationMessage({
         </span>
       </div>
       {turn.tool && !reports && <ConversationTool turn={turn} t={t} />}
-      {activeProbe && (
-        <LiveResourcePanel
-          hostId={liveProps.hostId}
-          sessionId={liveProps.sessionId}
-          hostLabel={liveProps.hostLabel}
-          readActive={liveProps.readActive}
-        />
-      )}
       {turn.answer && (
         <p
           className="whitespace-pre-wrap break-words text-xs leading-relaxed"

@@ -245,8 +245,10 @@ describe('the user edits the exact text that is sent', () => {
       'approved',
       'contentSha256',
       'destination',
+      'question',
       'text',
     ])
+    expect(request.context.question).toBe('keep')
     expect(JSON.stringify(request)).not.toContain('SECRET_SENTINEL_123')
     expect(JSON.stringify(request)).not.toContain('redactionEdits')
   })

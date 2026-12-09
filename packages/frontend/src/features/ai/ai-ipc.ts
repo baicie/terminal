@@ -57,6 +57,8 @@ export interface AiGenerateOutcome {
 /** The text the user approved, plus the digest they approved. */
 export interface ApprovedContextForIpc {
   text: string
+  /** The user's question, kept out of the delimited data block. */
+  question: string
   contentSha256: string
   approved: boolean
   approvalVersion: number
@@ -211,6 +213,9 @@ export function contextForIpc(context: ApprovedContext): ApprovedContextForIpc {
   }
   return {
     text: context.text,
+    // The digest covers `text`, which includes the question on the approval
+    // payload; the backend compares it before splitting the two for the model.
+    question: context.question ?? context.text,
     contentSha256: context.contentSha256,
     approved: context.approved,
     approvalVersion: context.approvalVersion,

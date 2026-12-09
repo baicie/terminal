@@ -289,6 +289,63 @@ async function waitForAnswer() {
     .catch(() => false)
 }
 
+async function sendFollowUp(question) {
+  return browser.execute(text => {
+    const input = document.querySelector('[data-conversation-draft]')
+    if (!(input instanceof HTMLTextAreaElement)) return false
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )?.set
+    setter?.call(input, text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const send = document.querySelector('[data-conversation-action="send"]')
+    if (!(send instanceof HTMLButtonElement) || send.disabled) return false
+    send.click()
+    return true
+  }, question)
+}
+
+async function conversationSnapshot() {
+  return browser.execute(() => ({
+    turns: Array.from(
+      document.querySelectorAll('[data-conversation-turn]'),
+    ).map(turn => ({
+      phase: turn.getAttribute('data-phase'),
+      text: (turn.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    })),
+    reports: Array.from(
+      document.querySelectorAll('[data-testid="conversation-report-card"]'),
+    ).map(card => ({
+      correlationId: card.getAttribute('data-correlation-id'),
+      digest: card.getAttribute('data-snapshot-digest'),
+      text: (card.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    })),
+  }))
+}
+
+async function waitForConversationIdle() {
+  return browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const turns = Array.from(
+            document.querySelectorAll('[data-conversation-turn]'),
+          )
+          return (
+            turns.length >= 3 &&
+            turns.every(turn =>
+              ['done', 'failed', 'stopped'].includes(
+                turn.getAttribute('data-phase') ?? '',
+              ),
+            )
+          )
+        }),
+      { timeout: 120_000, interval: 500 },
+    )
+    .catch(() => false)
+}
+
 async function refreshLiveCard(previousObserved) {
   const clicked = await browser.execute(() => {
     const button = document.querySelector('[data-conversation-action="inspect"]')
@@ -429,16 +486,35 @@ describe('a real model drives one native GenUI resource surface', () => {
       wideLayout?.presentation === 'column',
       'the wide AI dock is not a column',
     )
-    await browser.setWindowSize(800, 800)
-    await browser.pause(500)
-    const narrowLayout = await browser.execute(() => {
-      const panel = document.querySelector('[data-testid="right-panel"]')
-      if (!(panel instanceof HTMLElement)) return null
-      return {
-        width: getComputedStyle(panel).width,
-        presentation: panel.getAttribute('data-presentation'),
-      }
-    })
+    /*
+     * The 60-column floor depends on the measured cell width, not on a fixed
+     * 800px viewport. Try progressively narrower windows and require the dock to
+     * become an overlay once the shell cannot afford a 300px column.
+     */
+    let narrowLayout = null
+    for (const width of [800, 720, 640]) {
+      await browser.setWindowSize(width, 800)
+      const overlaid = await browser
+        .waitUntil(
+          async () => {
+            narrowLayout = await browser.execute(() => {
+              const panel = document.querySelector(
+                '[data-testid="right-panel"]',
+              )
+              if (!(panel instanceof HTMLElement)) return null
+              return {
+                width: getComputedStyle(panel).width,
+                presentation: panel.getAttribute('data-presentation'),
+                innerWidth: window.innerWidth,
+              }
+            })
+            return narrowLayout?.presentation === 'overlay'
+          },
+          { timeout: 5_000, interval: 200 },
+        )
+        .catch(() => false)
+      if (overlaid) break
+    }
     notes.push(`narrow layout: ${JSON.stringify(narrowLayout)}`)
     check(narrowLayout?.width === '300px', 'the narrow AI dock is not 300 px wide')
     check(
@@ -486,6 +562,51 @@ describe('a real model drives one native GenUI resource surface', () => {
     notes.push(`answer: ${answered}`)
     check(answered, 'the explanation pass produced no answer')
 
+    /*
+     * A normal follow-up is not a resource tool turn. It must answer from the
+     * existing report, must not call the tool again, and must leave that report
+     * byte-for-byte where it was.
+     */
+    const reportsBeforeFollowUp = await conversationSnapshot()
+    const toolCallsBefore = (await readTrace()).filter(
+      event => event.type === 'provider.tool_call',
+    ).length
+    const followUp = await sendFollowUp('How much disk space was free?')
+    notes.push(`follow-up started: ${followUp}`)
+    check(followUp, 'the ordinary follow-up did not start')
+    const followUpDone = await browser
+      .waitUntil(
+        async () =>
+          (await conversationSnapshot()).turns.filter(
+            turn => turn.phase === 'done',
+          ).length >= 2,
+        { timeout: 120_000, interval: 500 },
+      )
+      .catch(() => false)
+    notes.push(`follow-up done: ${followUpDone}`)
+    check(followUpDone, 'the ordinary follow-up produced no answer')
+    const afterFollowUp = await conversationSnapshot()
+    const toolCallsAfter = (await readTrace()).filter(
+      event => event.type === 'provider.tool_call',
+    ).length
+    check(
+      toolCallsAfter === toolCallsBefore,
+      'an ordinary follow-up requested the resource tool',
+    )
+    check(
+      reportsBeforeFollowUp.reports.length === afterFollowUp.reports.length,
+      'a normal follow-up changed the report list',
+    )
+    check(
+      reportsBeforeFollowUp.reports.every(
+        (report, index) =>
+          report.correlationId === afterFollowUp.reports[index]?.correlationId &&
+          report.digest === afterFollowUp.reports[index]?.digest &&
+          report.text === afterFollowUp.reports[index]?.text,
+      ),
+      'a normal follow-up changed an existing report',
+    )
+
     // The UI prints observation time at second precision; leave the previous second
     // before clicking so a successful refresh is visible in the DOM as well as trace.
     await browser.pause(1_200)
@@ -517,6 +638,9 @@ describe('a real model drives one native GenUI resource surface', () => {
     )
     notes.push(`reports after resample: ${reportCount}`)
     check(reportCount >= 2, 'the earlier report was not preserved')
+    const idle = await waitForConversationIdle()
+    notes.push(`conversation idle: ${idle}`)
+    check(idle, 'the conversation did not settle after the resample')
     const screenshotDir = path.resolve(
       process.cwd(),
       'artifacts/e2e-13/screens',

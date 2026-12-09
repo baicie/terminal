@@ -1,25 +1,9 @@
-import type { AiRun } from '../ai-run-state'
 import type { AiRunner } from '../ai-runner'
-import { buildContext } from '../context-review'
-import { createHashOf } from '../content-hash'
 import type { ModelProfilePublic } from '../model-profile'
-import {
-  getLiveResourceState,
-  subscribeLiveResource,
-} from '@/features/genui/live-resource'
-import {
-  getLiveTrace,
-  subscribeLiveTrace,
-} from '@/features/genui/live-trace'
-import {
-  buildChatText,
-  conversationOwnerKey,
-  phaseFor,
-  readingFromLive,
-  readingTime,
-  selectReferences,
-} from './model'
-import { traceIsCommit, traceMatches, tracePatch } from './trace'
+import { buildChatText, conversationOwnerKey, selectReferences } from './model'
+import { subscribeThreadLive } from './thread-live'
+import { sendTurn } from './thread-send'
+import { ThreadStore } from './thread-state'
 import type {
   ConversationAction,
   ConversationState,
@@ -37,263 +21,268 @@ export interface ConversationRuntime {
   selectedText: string | null
 }
 
-const MAX_TURNS = 50
-
+/**
+ * One tab's conversation.
+ *
+ * This class owns identity and lifecycle: the owner key (tab + backend session),
+ * the turn currently awaiting an answer, and the cancel tickets that stop a
+ * second request from being dispatched after the user pressed Stop. Prompt
+ * assembly lives in `thread-send`; runner/live subscriptions live in
+ * `thread-live`; the observable state lives in `ThreadStore`.
+ */
 export class ConversationThread {
-  private listeners = new Set<() => void>()
-  private value: ConversationState = {
-    turns: [],
-    draft: '',
-    quoted: null,
-    omitRefs: false,
-    activeId: null,
-  }
+  private readonly state = new ThreadStore()
   private key = ''
   private sequence = 0
+  private cancelled = new Set<number>()
+  private abort: AbortController | null = null
   private runtime: ConversationRuntime | null = null
   private subscribedRunner: AiRunner | null = null
-  private unsubscribeRunner: (() => void) | null = null
+  private unsubscribeLive: (() => void) | null = null
 
-  snapshot = (): ConversationState => this.value
+  snapshot = (): ConversationState => this.state.snapshot()
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
+  subscribe = (listener: () => void): (() => void) =>
+    this.state.subscribe(listener)
 
   bind(runtime: ConversationRuntime): void {
     const next = conversationOwnerKey(runtime.tabId, runtime.backendSessionId)
     if (this.key !== next) {
-      this.stop()
+      this.abandon('The SSH session changed before the answer arrived.')
       this.key = next
-      this.patch({ quoted: null, omitRefs: false })
+      this.state.patch({
+        quoted: null,
+        omitRefs: false,
+        omitHistory: false,
+        activeId: null,
+      })
     }
     this.runtime = runtime
     this.subscribeRunner(runtime.runner)
   }
 
   draft(draft: string): void {
-    this.patch({ draft })
+    this.state.patch({ draft })
   }
 
   quote(id: number, prompt: string): void {
-    this.patch({
+    this.state.patch({
       quoted: id,
       omitRefs: false,
-      draft: this.value.draft || prompt,
+      draft: this.state.snapshot().draft || prompt,
     })
   }
 
   removeRefs(): void {
-    this.patch({ quoted: null, omitRefs: true })
+    this.state.patch({ quoted: null, omitRefs: true })
+  }
+
+  removeHistory(): void {
+    this.state.patch({ omitHistory: true })
+  }
+
+  includeHistory(): void {
+    this.state.patch({ omitHistory: false })
+  }
+
+  /**
+   * A destination change is not permission to carry the old conversation to a
+   * different endpoint. Drop every optional attachment; the user can deliberately
+   * re-add the selection or quote a report before sending.
+   */
+  forgetAttachments(): void {
+    this.runtime = this.runtime ? { ...this.runtime, selectedText: null } : null
+    this.state.patch({ quoted: null, omitRefs: true, omitHistory: true })
   }
 
   stop(): void {
-    const id = this.value.activeId
+    const id = this.state.snapshot().activeId
     if (id === null) return
+    this.cancelled.add(id)
+    this.abort?.abort()
+    this.abort = null
     this.runtime?.runner.cancel()
-    if (!this.runtime?.runner.current().runId) {
-      this.updateTurn(id, { status: 'stopped' })
-      this.patch({ activeId: null })
+    const current = this.state.turn(id)
+    if (
+      current?.status === 'requested' ||
+      current?.status === 'reading' ||
+      current?.status === 'writing'
+    ) {
+      this.state.updateTurn(id, { status: 'stopped' })
     }
+    /*
+     * Keep the turn busy until the runner acknowledges cancellation. Clearing
+     * activeId here let the next send race the still-cancelling run and fail
+     * with `run-in-progress`.
+     */
+    if (!this.ownsLiveRun(current)) this.state.patch({ activeId: null })
   }
 
   clear(): void {
     this.stop()
-    this.patch({ turns: [], quoted: null, omitRefs: false })
+    this.state.patch({
+      turns: [],
+      quoted: null,
+      omitRefs: false,
+      omitHistory: false,
+    })
   }
 
-  async send(question: string, action: ConversationAction): Promise<void> {
-    if (this.value.activeId !== null) return
-    const text = question.trim()
-    if (action === 'chat' && text.length === 0) return
-    const runtime = this.runtime
-    const id = ++this.sequence
-    const refs =
-      action === 'chat' ? this.references(text) : ([] as ResourceReading[])
-    const turn: ConversationTurn = {
-      id,
-      runId: '',
-      owner: this.key,
-      question: text || question,
-      answer: '',
-      action,
-      status: 'requested',
-      references: refs.map(readingTime),
-    }
-    const turns = [...this.value.turns, turn].slice(-MAX_TURNS)
-    this.patch({ turns, activeId: id, draft: '', quoted: null, omitRefs: false })
-    if (!runtime?.profile) {
-      this.fail(id, 'Choose a model profile before sending.')
-      return
-    }
-    const prompt =
-      action === 'chat'
-        ? buildChatText(
-            text,
-            this.value.turns.filter(turn => turn.owner === this.key),
-            refs,
-            runtime.selectedText,
-          )
-        : text
-    const built = buildContext({
-      kind: 'output',
-      action,
-      hostId: runtime.hostId,
-      sessionId: runtime.tabId,
-      backendSessionId: runtime.backendSessionId,
-      text: prompt,
-      approved: false,
+  send(question: string, action: ConversationAction): Promise<void> {
+    return sendTurn(question, action, {
+      store: this.state,
+      owner: () => this.key,
+      runtime: () => this.runtime,
+      nextId: () => ++this.sequence,
+      isCurrent: id => this.isCurrent(id),
+      fail: (id, message) => this.fail(id, message),
+      settleCancelled: id => this.settleCancelled(id),
+      setAbort: controller => {
+        this.abort = controller
+      },
     })
-    if (!built.ok) {
-      this.fail(id, 'This message is too large to send.')
-      return
-    }
-    try {
-      const digest = await createHashOf(built.context.text)
-      if (this.value.activeId !== id) return
-      const context = {
-        ...built.context,
-        contentSha256: digest,
-        approved: true,
-        destination: {
-          profileId: runtime.profile.id,
-          endpoint: runtime.profile.endpoint,
-          modelId: runtime.profile.modelId,
-        },
-      }
-      const result = await runtime.runner.start({
-        action,
-        profile: runtime.profile,
-        context,
-      })
-      if (this.value.activeId !== id) return
-      if (!result.ok) {
-        this.fail(id, result.message)
-        return
-      }
-      this.updateTurn(id, {
-        runId:
-          this.value.turns.find(item => item.id === id)?.runId ||
-          result.runId,
-        status: action === 'inspect-server-resource' ? 'reading' : 'writing',
-      })
-    } catch (error) {
-      this.fail(id, error instanceof Error ? error.message : String(error))
-    }
+  }
+
+  references(question: string): ResourceReading[] {
+    const state = this.state.snapshot()
+    return selectReferences(
+      state.turns.filter(turn => turn.owner === this.key),
+      question,
+      state.quoted,
+      state.omitRefs,
+    )
+  }
+
+  /** The exact approved text the next send would carry, for the disclosure UI. */
+  preview(question: string): string {
+    const state = this.state.snapshot()
+    const runtime = this.runtime
+    const text = question.trim()
+    if (!runtime || text.length === 0) return text
+    const prompt = buildChatText(
+      text,
+      state.omitHistory
+        ? []
+        : state.turns.filter(turn => turn.owner === this.key),
+      this.references(text),
+      runtime.selectedText,
+    )
+    return prompt.context
+      ? `${prompt.question}\n\n${prompt.context}`
+      : prompt.question
+  }
+
+  /** Release listeners without cancelling: used when a closed tab is evicted. */
+  release(): void {
+    this.unsubscribeLive?.()
+    this.unsubscribeLive = null
+    this.subscribedRunner = null
+    this.state.release()
   }
 
   private subscribeRunner(runner: AiRunner): void {
     if (this.subscribedRunner === runner) return
-    this.unsubscribeRunner?.()
+    this.unsubscribeLive?.()
+    this.unsubscribeLive = null
     this.subscribedRunner = runner
-    this.unsubscribeRunner = runner.subscribe(run => this.onRun(run))
-    subscribeLiveResource(() => this.onLive())
-    subscribeLiveTrace(() => this.onTrace())
-  }
-
-  private onRun(run: AiRun): void {
-    const turn = this.activeTurn()
-    if (!turn) return
-    if (!turn.runId && run.runId) this.updateTurn(turn.id, { runId: run.runId })
-    const current = this.value.turns.find(item => item.id === turn.id)
-    if (!current || run.runId !== current.runId) return
-    const status = phaseFor(run, current)
-    this.updateTurn(current.id, {
-      answer: run.text,
-      status,
-      ...(run.failure ? { failure: run.failure } : {}),
+    this.unsubscribeLive = subscribeThreadLive(runner, {
+      store: this.state,
+      owner: () => this.key,
+      hostLabel: () => this.runtime?.hostLabel ?? null,
+      activeTurn: () => this.activeTurn(),
+      stop: () => this.stop(),
     })
-    if (current.action === 'inspect-server-resource') this.captureLive(current.id)
-    if (status === 'done' || status === 'stopped' || status === 'failed') {
-      this.patch({ activeId: null })
-    }
-  }
-
-  private onLive(): void {
-    const turn = this.activeTurn()
-    if (!turn || turn.action !== 'inspect-server-resource') return
-    this.captureLive(turn.id)
-  }
-
-  private captureLive(id: number): void {
-    const turn = this.value.turns.find(item => item.id === id)
-    if (!turn) return
-    const live = getLiveResourceState()
-    if (
-      !live ||
-      conversationOwnerKey(live.owner.tabId, live.owner.backendSessionId) !==
-        turn.owner
-    ) {
-      return
-    }
-    const sample = readingFromLive(
-      live,
-      this.runtime?.hostLabel ?? live.target.hostLabel,
-    )
-    this.updateTurn(id, {
-      sample,
-      status: turn.status === 'done' ? 'done' : 'writing',
-      tool: turn.tool
-        ? {
-            ...turn.tool,
-            status: 'succeeded',
-            finishedAt: turn.tool.finishedAt ?? Date.now(),
-            summary: `${live.snapshot.platform ?? 'host'} · ${readingTime(sample)}`,
-          }
-        : undefined,
-    })
-  }
-
-  private onTrace(): void {
-    const turn = this.activeTurn()
-    if (!turn || turn.action !== 'inspect-server-resource') return
-    const event = getLiveTrace().at(-1)
-    if (!event) return
-    if (!traceMatches(turn, event)) return
-    const patch = tracePatch(turn, event, this.runtime?.hostLabel ?? null)
-    if (patch) this.updateTurn(turn.id, patch)
-    if (traceIsCommit(event)) this.captureLive(turn.id)
-  }
-
-  references(question: string): ResourceReading[] {
-    return selectReferences(
-      this.value.turns.filter(turn => turn.owner === this.key),
-      question,
-      this.value.quoted,
-      this.value.omitRefs,
-    )
   }
 
   private activeTurn(): ConversationTurn | null {
-    if (this.value.activeId === null) return null
-    return this.value.turns.find(turn => turn.id === this.value.activeId) ?? null
+    const runId = this.runtime?.runner.current().runId ?? ''
+    if (runId) {
+      const matched = this.state
+        .snapshot()
+        .turns.find(turn => turn.runId === runId)
+      if (matched) return matched
+    }
+    const activeId = this.state.snapshot().activeId
+    if (activeId === null) return null
+    const active = this.state.turn(activeId) ?? null
+    return active?.runId ? null : active
   }
 
   private fail(id: number, message: string): void {
-    this.updateTurn(id, {
+    const turn = this.state.turn(id)
+    if (turn && (turn.status === 'stopped' || this.cancelled.has(id))) {
+      this.cancelled.delete(id)
+      this.state.patch({ activeId: null })
+      return
+    }
+    this.cancelled.delete(id)
+    this.state.updateTurn(id, {
       status: 'failed',
       failure: { kind: 'bad-response', message },
     })
-    this.patch({ activeId: null })
+    this.state.patch({ activeId: null })
   }
 
-  private updateTurn(id: number, patch: Partial<ConversationTurn>): void {
-    this.patch({
-      turns: this.value.turns.map(turn => (turn.id === id ? { ...turn, ...patch } : turn)),
-    })
+  private isCurrent(id: number): boolean {
+    return this.state.snapshot().activeId === id && !this.cancelled.has(id)
   }
 
-  private patch(patch: Partial<ConversationState>): void {
-    this.value = { ...this.value, ...patch }
-    for (const listener of this.listeners) {
-      try {
-        listener()
-      } catch {
-        // A broken consumer must not stop the thread.
-      }
+  private ownsLiveRun(turn: ConversationTurn | undefined): boolean {
+    const run = this.runtime?.runner.current()
+    if (!run?.runId || !turn) return false
+    if (
+      run.status !== 'preparing' &&
+      run.status !== 'awaiting-context' &&
+      run.status !== 'running' &&
+      run.status !== 'streaming' &&
+      run.status !== 'cancelling'
+    ) {
+      return false
     }
+    return turn.runId === '' || turn.runId === run.runId
+  }
+
+  private settleCancelled(id: number): void {
+    this.cancelled.delete(id)
+    const turn = this.state.turn(id)
+    if (
+      turn &&
+      (turn.status === 'requested' ||
+        turn.status === 'reading' ||
+        turn.status === 'writing')
+    ) {
+      this.state.updateTurn(id, { status: 'stopped' })
+    }
+  }
+
+  private abandon(message: string): void {
+    const id = this.state.snapshot().activeId
+    const runTurn =
+      id === null
+        ? this.state
+            .snapshot()
+            .turns.find(
+              turn =>
+                turn.runId !== '' &&
+                (turn.status === 'requested' ||
+                  turn.status === 'reading' ||
+                  turn.status === 'writing'),
+            )
+        : null
+    const target = id ?? runTurn?.id ?? null
+    if (target !== null) {
+      this.cancelled.add(target)
+      this.abort?.abort()
+      this.abort = null
+      this.state.updateTurn(target, {
+        status: 'stopped',
+        failure: { kind: 'cancelled', message },
+      })
+    }
+    this.unsubscribeLive?.()
+    this.unsubscribeLive = null
+    this.subscribedRunner = null
+    this.runtime?.runner.cancel()
+    this.state.patch({ activeId: null })
   }
 }

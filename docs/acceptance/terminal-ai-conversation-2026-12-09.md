@@ -45,7 +45,6 @@
 
 - `docs/acceptance/assets/conversation-live-macos-2026-12-09.png`
 - `docs/acceptance/assets/conversation-live-macos-2026-12-09.json`
-- `docs/acceptance/assets/conversation-diagnostics-macos-2026-12-09.png`
 - `docs/acceptance/assets/conversation-diagnostics-macos-2026-12-09.json`
 
 ## 门禁
@@ -59,3 +58,51 @@
 - Windows WebView2、Linux WebKitGTK 的对话侧栏与真实模型闭环为 `NOT_RUN`。
 - 真实同一会话内多轮追问只验证了「引用旧报告再采集」；模型对历史文本的理解质量未做人工评分。
 - 输入预测仍为设计评审稿，未实现。
+
+## 2026-12-10 复审修复
+
+- 聊天请求把当前问题作为独立 user message；历史、采样、选区才进入 delimited data block。
+- 切换模型会停止活动轮并清空历史/采样/选区；“本次发送内容”可展开，也可重新附带历史或选区。
+- 活动资源 Surface 移到消息列表外，切换到“报告”只隐藏、不卸载。
+- 每轮发送有独立 AbortSignal/取消票据；停止准备中的第二轮不会再发出请求。
+- 标签页关闭会释放线程、runner 与 live 监听；Surface 提交失败不再显示工具成功。
+- 选区按 UTF-8 码点截断；macOS `vm_stat` 空输出按“未采集”处理，不再显示 `0%`。
+- `e2e-13` 新增普通文字追问断言：不得触发工具，旧报告 correlation/digest/正文必须保持不变。
+- 验收 JSON 已移除开发机系统日志正文；`e2e-14` 后续只记录状态、条数、采样时间。
+
+本轮修复的最终原生证据仍需在合并后的 `main` 上重采；上文 `e2e-13` / `e2e-14`
+的 runId 仍绑定旧候选，不能作为本次修复后的原生 PASS。
+
+## 2026-12-10 复审修复复验
+
+### e2e-13 真实模型 → 工具 → SSH → GenUI
+
+| 项 | 值 |
+| --- | --- |
+| 结果 | `PASS` |
+| runId | `gui-1796837996210-56977` |
+| 布局 | 1200px `column` / 300px；800px `overlay` / 300px |
+| 第一次采集 | correlation `live:mxgeyay3-bd70dfd5:ai-run-1`，observed `2026/12/10 01:40:09`，内存 `77%`（6.2 / 8.0 GiB），磁盘 `/` `5%`（10.5 / 228.3 GiB），负载 `4.56` |
+| 普通追问 | `PASS`：未新增 `provider.tool_call`，旧报告 correlation/digest/正文保持不变 |
+| 第二次采集 | correlation `live:mxgeyay3-bd70dfd5:ai-run-3`，observed `2026/12/10 01:40:19`，内存 `74%`（5.9 / 8.0 GiB） |
+| 报告保留 | 2 条报告 |
+| 关闭后 | canvas=true、closed=true、focusTerminal=true、remoteTabs=1 |
+
+### e2e-14 本地进程 / 日志诊断
+
+| 项 | 值 |
+| --- | --- |
+| 结果 | `PASS` |
+| runId | `gui-1796837829278-55100` |
+| 进程 / 日志 | `100` 行 / 197 条日志（100 组），`Collected` |
+| 关闭后 | canvas=true、diagnostics=false、remoteTabs=1 |
+
+截图与 JSON：
+
+- `docs/acceptance/assets/conversation-live-macos-2026-12-10.png`（仅 AI 侧栏，真实模型报告卡）
+- `docs/acceptance/assets/conversation-live-macos-2026-12-10.json`
+- `docs/acceptance/assets/conversation-diagnostics-summary-macos-2026-12-10.png`（仅日志摘要，不包含远端日志正文）
+- `docs/acceptance/assets/conversation-diagnostics-macos-2026-12-10.json`
+
+旧的 `conversation-diagnostics-macos-2026-12-09.png` 因包含远端主机日志正文已从公开
+验收资产移除；`2026-12-09` 的 JSON 也已删除同一正文。

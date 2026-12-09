@@ -64,6 +64,7 @@ fn run(
         api_key: config.key.clone().map(zeroize::Zeroizing::new),
         action: AiAction::InspectServerResource,
         text: text.to_string(),
+        question: text.to_string(),
         tools: true,
         tool_result,
     };
@@ -183,6 +184,7 @@ fn a_real_stream_honours_cancellation() {
         api_key: config.key.clone().map(zeroize::Zeroizing::new),
         action: AiAction::InspectServerResource,
         text: "查看当前服务器资源。".to_string(),
+        question: "查看当前服务器资源。".to_string(),
         tools: true,
         tool_result: None,
     };

@@ -1,0 +1,52 @@
+{
+  "case": "e2e-14",
+  "verdict": "PASS",
+  "recordedAt": "2026-12-09T17:37:29.774Z",
+  "runId": "gui-1796837829278-55100",
+  "invocationId": "gui-1796837829278-55100/e2e-14",
+  "provenance": {
+    "sourceFingerprint": "06bfb121a14e48bd482dce2f6f5ab4fce574bb6fc081e37b5cbffeeaee45cffc",
+    "binarySha256": "260e97da3fc910a32b9c4c49040404cdd6b92ce2aaee5396c0d0081fd8e13458",
+    "buildManifestSha256": "6c6970311db359ae32f6569f41431d9977782841565a9c67f52a292595d01928",
+    "runtimePreflightResult": "PASS",
+    "workflowRunId": null,
+    "jobId": null
+  },
+  "platform": {
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64",
+    "node": "v24.16.0",
+    "osVersion": "Darwin Kernel Version 24.6.0: Tue Apr 21 20:18:14 PDT 2026; root:xnu-11417.140.69.710.16~1/RELEASE_ARM64_T8103"
+  },
+  "source": {
+    "sha": "29f755320223ce62c2974650ecce11a6551c551b",
+    "branch": "codex/terminal-ai-conversation-fixes",
+    "dirty": true
+  },
+  "binary": {
+    "path": "src-tauri/target/release/terminal",
+    "sha256": "260e97da3fc910a32b9c4c49040404cdd6b92ce2aaee5396c0d0081fd8e13458",
+    "bytes": 37831264
+  },
+  "window": null,
+  "terminal": null,
+  "command": null,
+  "screenshot": "e2e/gui/artifacts/e2e-14/screens/e2e-14-1796837849697.png",
+  "extra": {
+    "notes": [
+      "connect: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
+      "dock: {\"opened\":true}",
+      "existing tools: true",
+      "diagnostics ready: true",
+      "processes click: {\"clicked\":true}",
+      "processes: {\"host\":\"E2E Local\",\"logEntries\":0,\"logs\":false,\"observed\":\"Observed: 2026/12/10 01:37:22\",\"rows\":100,\"status\":\"Collected\",\"summary\":\"Processes: 100\",\"table\":true}",
+      "process screenshot: /Users/[user]/.codex/worktrees/terminal-ai-review-fixes/terminal/e2e/gui/artifacts/e2e-14/screens/e2e-14-processes-1796837842939.png",
+      "logs click: {\"clicked\":true}",
+      "logs: {\"host\":\"E2E Local\",\"logEntries\":100,\"logs\":true,\"observed\":\"Observed: 2026/12/10 01:37:28\",\"rows\":0,\"status\":\"Collected\",\"summary\":\"Logs: 197 · 100 unique · E 13 · W 0 · I 38 · D 146 · Truncated · Host output was truncated at the 32 KiB inspector boundary\",\"table\":false}",
+      "log screenshot: /Users/[user]/.codex/worktrees/terminal-ai-review-fixes/terminal/e2e/gui/artifacts/e2e-14/screens/e2e-14-logs-1796837848750.png",
+      "after close: {\"canvas\":true,\"diagnostics\":false,\"remoteTabs\":1}"
+    ],
+    "failures": []
+  }
+}

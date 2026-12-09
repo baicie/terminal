@@ -3,13 +3,6 @@ import { ConversationMessage } from './ConversationMessage'
 import type { ChatTranslate } from './locale'
 import type { ConversationTurn } from './types'
 
-interface LiveProps {
-  hostId: string | null
-  sessionId: string | null
-  hostLabel: string | null
-  readActive?: () => { hostId: string; sessionId: string } | null
-}
-
 interface ConversationReaderProps {
   t: ChatTranslate
   view: 'chat' | 'reports'
@@ -18,7 +11,6 @@ interface ConversationReaderProps {
   owner: string
   busy: boolean
   labels: ResourceLabels
-  liveProps: LiveProps
   onInspect(): void
   onCopy(text: string): void
   onQuote(id: number): void
@@ -33,7 +25,6 @@ export function ConversationReader({
   owner,
   busy,
   labels,
-  liveProps,
   onInspect,
   onCopy,
   onQuote,
@@ -65,7 +56,6 @@ export function ConversationReader({
           busy={busy}
           reports={view === 'reports'}
           labels={labels}
-          liveProps={liveProps}
           onCopy={onCopy}
           onQuote={() => onQuote(turn.id)}
           onRetry={() => onRetry(turn)}

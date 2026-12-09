@@ -39,16 +39,23 @@ export function tracePatch(
     return {
       tool: {
         ...turn.tool,
-        status: 'succeeded',
+        // A rejected commit returns `schemaValid: false`; calling that a success
+        // tells the user the card updated when the renderer refused the snapshot.
+        status: event.schemaValid ? 'succeeded' : 'failed',
         finishedAt: at,
-        summary: event.snapshotDigest.slice(0, 12),
+        summary: event.schemaValid
+          ? event.snapshotDigest.slice(0, 12)
+          : 'The card rejected this snapshot.',
       },
     }
   }
   return null
 }
 
-export function traceMatches(turn: ConversationTurn, event: LiveTraceEvent): boolean {
+export function traceMatches(
+  turn: ConversationTurn,
+  event: LiveTraceEvent,
+): boolean {
   return (
     ('requestId' in event && event.requestId === turn.runId) ||
     (event.type === 'surface.commit' &&
@@ -61,7 +68,9 @@ export function traceIsCommit(event: LiveTraceEvent): boolean {
 }
 
 function eventAt(event: LiveTraceEvent): string {
-  return (event as LiveTraceEvent & { at?: string }).at ?? new Date().toISOString()
+  return (
+    (event as LiveTraceEvent & { at?: string }).at ?? new Date().toISOString()
+  )
 }
 
 export type { ToolStep }

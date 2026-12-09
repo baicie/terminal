@@ -83,6 +83,18 @@ describe('darwin output', () => {
     expect(notes.join(' ')).toMatch(/no readable used\/total/i)
   })
 
+  it('does not turn an empty vm_stat result into 0% used', () => {
+    // `hw.memsize` can be readable while `vm_stat` is empty; a zero used value
+    // would render as 0% instead of the honest "not collected".
+    const { metrics, notes } = parseProbeOutput(
+      'os=Darwin\nmem=0 8589934592\n',
+      'darwin',
+    )
+    expect(metrics.memoryUsedBytes).toBeNull()
+    expect(metrics.memoryTotalBytes).toBeNull()
+    expect(notes.join(' ')).toMatch(/no readable used\/total/i)
+  })
+
   it('rejects a boot timestamp that is not a number', () => {
     const { metrics } = parseProbeOutput('uptime={ sec = abc, usec = 0 }\n', 'darwin')
     expect(metrics.uptimeSeconds).toBeNull()

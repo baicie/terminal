@@ -159,54 +159,63 @@ export async function generateWithToolTurn(
   const first = await raceAbort(
     generate(request, event => {
       if (signal?.aborted) return
-    if (event.type !== 'toolCall') {
-      handlers.apply(event)
-      return
-    }
-    toolCalls.push(event)
-    if (toolCalls.length !== 1) {
-      handlers.fail({
-        kind: 'bad-response',
-        message: 'The model returned more than one tool call.',
+      if (event.type !== 'toolCall') {
+        /*
+         * A provider may close the tool-call pass with `done`. That closes the
+         * *first* pass, not the run: applying it would mark the run completed
+         * while the SSH probe is still running, so the explanation pass would
+         * have nowhere to land. Hold it until the pass is known to be plain text.
+         */
+        if (event.type === 'done') {
+          // A completion sentinel closes the *first* pass. It must not complete
+          // the run while a tool is still going to be executed.
+          if (toolCalls.length === 0) handlers.apply(event)
+        } else {
+          handlers.apply(event)
+        }
+        return
+      }
+      toolCalls.push(event)
+      if (toolCalls.length !== 1) {
+        handlers.fail({
+          kind: 'bad-response',
+          message: 'The model returned more than one tool call.',
+        })
+        return
+      }
+      if (event.name !== RESOURCE_TOOL_NAME) {
+        handlers.fail({
+          kind: 'bad-response',
+          message: 'The model selected an unsupported tool.',
+        })
+        return
+      }
+      if (
+        request.action !== 'inspect-server-resource' ||
+        request.toolResult !== undefined ||
+        !runTool
+      ) {
+        handlers.fail({
+          kind: 'bad-response',
+          message:
+            'The model requested a tool on a turn that does not allow one.',
+        })
+        return
+      }
+      recordLiveTrace({
+        type: 'provider.tool_call',
+        correlationId,
+        requestId: request.requestId,
+        toolCallId: event.id,
+        name: event.name,
       })
-      return
-    }
-    if (event.name !== RESOURCE_TOOL_NAME) {
-      handlers.fail({
-        kind: 'bad-response',
-        message: 'The model selected an unsupported tool.',
-      })
-      return
-    }
-    if (
-      request.action !== 'inspect-server-resource' ||
-      request.toolResult !== undefined ||
-      !runTool
-    ) {
-      handlers.fail({
-        kind: 'bad-response',
-        message:
-          'The model requested a tool on a turn that does not allow one.',
-      })
-      return
-    }
-    recordLiveTrace({
-      type: 'provider.tool_call',
-      correlationId,
-      requestId: request.requestId,
-      toolCallId: event.id,
-      name: event.name,
-    })
-    delegated = true
-    acceptedToolCalls.push(event)
+      delegated = true
+      acceptedToolCalls.push(event)
     }),
     signal,
   )
   if (first === undefined || signal?.aborted) {
-    return {
-      delegated,
-      outcome: { sent: false },
-    }
+    return { delegated, outcome: { sent: false } }
   }
   const outcome = first
   if (outcome.failure && !signal?.aborted) {
