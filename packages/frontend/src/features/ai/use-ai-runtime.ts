@@ -23,13 +23,16 @@
  * configuration, and `secretRef` is a pointer, not a key. Only the key itself moved.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useAppStore } from '@/store/app'
 import { AiRunner } from '@/features/ai/ai-runner'
 import { cancelRun, generate, isAvailable } from '@/features/ai/ai-ipc'
 import type { ModelProfilePublic } from '@/features/ai/model-profile'
 import { listModelProfiles } from '@/service/database/ai-profiles'
-import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
+import {
+  sessionIdForTab,
+  subscribeTerminalSessionIds,
+} from '@/features/terminal/services/terminal-session-ids'
 import { inspectActiveServerForTool } from '@/features/genui/resource-tool'
 
 export interface AiRuntime {
@@ -78,6 +81,18 @@ function getRunner(): AiRunner {
     nextRunId: () => `ai-run-${++runCounter}`,
   })
   return runnerSingleton
+}
+
+/**
+ * The backend session behind a tab, updated on reconnect.
+ *
+ * The tab id is stable across a drop; the backend id is not. Reading only the tab
+ * would make a same-tab reconnect look unchanged to the runner.
+ */
+function useBackendSessionId(tabId: string | null): string | null {
+  const [, forceRender] = useReducer((value: number) => value + 1, 0)
+  useEffect(() => subscribeTerminalSessionIds(() => forceRender()), [])
+  return tabId ? sessionIdForTab(tabId) : null
 }
 
 /** Test-only: drop the singleton so a suite starts with no run in flight. */
@@ -129,9 +144,10 @@ export function useAiRuntime(): AiRuntime {
    * situation. This is the other half: what to do about a run already in flight.
    */
   const activeTabId = useAppStore(state => state.activeTabId)
+  const backendSessionId = useBackendSessionId(activeTabId ?? null)
   useEffect(() => {
-    runner.sessionChanged(activeTabId ?? null)
-  }, [runner, activeTabId])
+    runner.sessionChanged(activeTabId ?? null, backendSessionId)
+  }, [runner, activeTabId, backendSessionId])
 
   return { runner, profiles, available, loading, reload }
 }

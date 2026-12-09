@@ -282,6 +282,9 @@ pub struct ExecResult {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: i32,
+    /// True when a caller-supplied output ceiling clipped a stream.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// SSH key generation result
@@ -599,6 +602,7 @@ mod tests {
             stdout: "hello".into(),
             stderr: "err".into(),
             exit_code: 0,
+            truncated: false,
         };
         let json = serde_json::to_string(&result).unwrap();
         let back: ExecResult = serde_json::from_str(&json).unwrap();

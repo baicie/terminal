@@ -10,6 +10,10 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/store/app'
+import {
+  __resetTerminalSessionIdsForTests,
+  publishTerminalSessionId,
+} from '@/features/terminal/services/terminal-session-ids'
 
 vi.mock('@/service/database/ai-profiles', () => ({
   listModelProfiles: vi.fn(async () => []),
@@ -33,6 +37,7 @@ function mountRuntime() {
 describe('the runner is told when the visible tab changes', () => {
   beforeEach(() => {
     __resetAiRunnerForTests()
+    __resetTerminalSessionIdsForTests()
     useAppStore.setState({ tabs: [], splitGroups: [], activeTabId: null })
   })
 
@@ -53,7 +58,7 @@ describe('the runner is told when the visible tab changes', () => {
     expect(
       spy,
       'switching tabs must reach the runner, or an in-flight answer lands under the wrong session',
-    ).toHaveBeenCalledWith('tab-a')
+    ).toHaveBeenCalledWith('tab-a', null)
 
     act(() => {
       useAppStore.setState({
@@ -64,12 +69,12 @@ describe('the runner is told when the visible tab changes', () => {
         activeTabId: 'tab-b',
       })
     })
-    expect(spy).toHaveBeenLastCalledWith('tab-b')
+    expect(spy).toHaveBeenLastCalledWith('tab-b', null)
 
     act(() => {
       useAppStore.setState({ activeTabId: null })
     })
-    expect(spy).toHaveBeenLastCalledWith(null)
+    expect(spy).toHaveBeenLastCalledWith(null, null)
   })
 
   it('does not fire again when an unrelated store field changes', () => {
@@ -87,5 +92,28 @@ describe('the runner is told when the visible tab changes', () => {
       useAppStore.setState({ sidebarVisible: !useAppStore.getState().sidebarVisible })
     })
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('tells the runner when the same tab reconnects to a new backend session', () => {
+    const runner = mountRuntime()
+    const spy = vi.spyOn(runner, 'sessionChanged')
+    act(() => {
+      useAppStore.setState({
+        tabs: [{ id: 'tab-a', label: 'A', type: 'local' }],
+        activeTabId: 'tab-a',
+      })
+    })
+    act(() => {
+      publishTerminalSessionId('tab-a', 'ssh-1')
+    })
+    expect(spy).toHaveBeenLastCalledWith('tab-a', 'ssh-1')
+
+    act(() => {
+      publishTerminalSessionId('tab-a', 'ssh-2')
+    })
+    expect(
+      spy,
+      'the tab did not change, but the backend session did; old answers must not stay current',
+    ).toHaveBeenLastCalledWith('tab-a', 'ssh-2')
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   mountResourceCard,
@@ -32,6 +32,13 @@ function ServerResourceCard({
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const readActiveRef = useRef(readActive)
+  readActiveRef.current = readActive
+  const hasReadActive = readActive !== undefined
+  const readActiveStable = useCallback(
+    () => readActiveRef.current?.() ?? null,
+    [],
+  )
 
   useEffect(() => {
     setCreateError(null)
@@ -44,11 +51,11 @@ function ServerResourceCard({
       labels,
       host: hostRef.current,
       createError: () => setCreateError(t('genui.resource.createFailed')),
-      readActive,
+      ...(hasReadActive ? { readActive: readActiveStable } : {}),
     })
     if (!mount) return
     return () => mount.close()
-  }, [target, labels, attempt, readActive, t])
+  }, [target, labels, attempt, hasReadActive, readActiveStable, t])
 
   return (
     <section

@@ -1,14 +1,8 @@
 /**
  * Running one AI request: the glue between the contracts.
  *
- * ## Where the request actually goes now
- *
- * It goes to Rust. This class keeps the checks that are about the *user's intent* —
- * a context they approved, a text that has not changed since, a session they have not
- * left, one run at a time — and hands the approved text across the IPC boundary.
- * Everything that touches the network or the key (endpoint validation against the
- * stored row, the vault read, the HTTP request, the SSE parse, the timeout) is on the
- * other side, in `src-tauri/src/ai/`.
+ * It goes to Rust. This class keeps the user-intent checks (approval, unchanged
+ * text, session, one run) and hands the approved text across the IPC boundary.
  *
  * The pre-flight checks here are not the security boundary and are not presented as
  * one: the backend repeats every one of them on the values it re-reads from the
@@ -45,6 +39,7 @@ import {
 import { RunIdIssuer } from './run-id-issuer'
 import { contextForIpc, type AiBackendEvent } from './ai-ipc'
 import { generateWithToolTurn, hostBindingFor } from './ai-runner-tool'
+import { planSessionChange } from './ai-runner-session'
 import type { AiAction, AiRuntimeDeps } from './ai-runtime-deps'
 
 export type { AiRuntimeDeps } from './ai-runtime-deps'
@@ -143,6 +138,7 @@ export class AiRunner {
       runId,
       action: input.action,
       sessionId: input.context.sessionId,
+      backendSessionId: input.context.backendSessionId ?? null,
       hostId: input.context.hostId,
     })
     const ipcContext = contextForIpc(input.context)
@@ -170,17 +166,18 @@ export class AiRunner {
     this.transition({ type: 'cancel', runId: this.state.runId })
   }
 
-  /** Tell the runner the visible session changed, so a result can be marked stale. */
-  sessionChanged(visibleSessionId: string | null): void {
-    if (this.state.status === 'idle' || this.state.sessionId === visibleSessionId) {
-      this.transition({ type: 'session-changed', visibleSessionId })
-      return
+  /** A reconnect keeps the tab but replaces the backend session; compare both. */
+  sessionChanged(
+    visibleSessionId: string | null,
+    visibleBackendSessionId: string | null = null,
+  ): void {
+    const plan = planSessionChange(this.state, visibleSessionId, visibleBackendSessionId)
+    if (plan.cancel) {
+      this.abortController?.abort()
+      void this.deps.cancel(this.state.runId).catch(() => undefined)
+      this.transition({ type: 'cancel', runId: this.state.runId })
     }
-    const runId = this.state.runId
-    this.abortController?.abort()
-    void this.deps.cancel(runId).catch(() => undefined)
-    if (isRunning(this.state)) this.transition({ type: 'cancel', runId })
-    this.transition({ type: 'session-changed', visibleSessionId })
+    this.transition(plan.event)
   }
   /** Clear the current run. */
   reset(): void {
