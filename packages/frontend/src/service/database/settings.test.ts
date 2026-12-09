@@ -39,6 +39,8 @@ describe('terminalThemeLight default and one-time migration', () => {
 
     const settings = await getAppSettings()
 
+    expect(settings.theme).toBe('light')
+    expect(settings.terminalTheme).toBe('github-light')
     expect(defaultSettings.terminalThemeLight).toBe('github-light')
     expect(defaultSettings.terminalThemeLightMigrated).toBe(false)
     expect(settings.terminalThemeLight).toBe('github-light')
@@ -46,6 +48,18 @@ describe('terminalThemeLight default and one-time migration', () => {
     expect(settings.terminalThemeLightMigrated).toBe(true)
     expect(writeCalls()).toHaveLength(0)
   })
+
+  it.each([undefined, 'dark', 'system'] as const)(
+    'reads a partial settings row with saved appearance %s',
+    async theme => {
+      vi.mocked(select).mockResolvedValueOnce(
+        storedValue({ theme, language: 'cn' }),
+      )
+      const settings = await getAppSettings()
+      expect(settings.theme).toBe(theme ?? 'light')
+      expect(settings.language).toBe('cn')
+    },
+  )
 
   it('removes a named key instead of keeping the stored value', async () => {
     /*

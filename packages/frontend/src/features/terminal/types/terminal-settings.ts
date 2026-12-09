@@ -5,6 +5,7 @@
  */
 
 import type { TerminalThemePreset } from '@/service/database'
+import { DEFAULT_LIGHT_TERMINAL_PRESET } from '@/utils/appearance-defaults'
 
 // Re-export theme types and utilities from canonical location
 export {
@@ -35,5 +36,5 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
   cursorStyle: 'block',
   cursorBlink: true,
   scrollback: 1000,
-  theme: 'one-dark',
+  theme: DEFAULT_LIGHT_TERMINAL_PRESET,
 }

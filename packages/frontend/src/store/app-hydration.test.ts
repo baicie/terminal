@@ -11,6 +11,11 @@ describe('app settings hydration', () => {
     getAppSettings.mockReset()
   })
 
+  it('starts in light mode before reading SQLite', async () => {
+    const { useAppStore } = await import('./app')
+    expect(useAppStore.getInitialState().theme).toBe('light')
+  })
+
   it('reports a failed hydration instead of silently reverting user settings', async () => {
     // Theme, language and every persisted preference come from this one read.
     // Swallowing the error leaves the app looking healthy while the user's
