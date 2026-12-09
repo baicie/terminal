@@ -64,7 +64,7 @@ pub(crate) const DARWIN_PROBE_COMMAND: &str = concat!(
     "; ",
     r#"echo "uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/[^0-9]*sec = \([0-9]*\).*/\1/')""#,
     "; ",
-    r#"echo "mem=$(vm_stat 2>/dev/null | head -3 | tr "\n" " ")""#,
+    r#"echo "mem=$(vm_stat 2>/dev/null | awk -v total=$(sysctl -n hw.memsize 2>/dev/null) '/page size of/ {ps=$8} /Pages active:/ {a=$3} /Pages wired down:/ {w=$4} /Pages occupied by compressor:/ {c=$5} END {printf "%.0f %d", (a+w+c)*ps, total}')""#,
     "; ",
     r#"echo "disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024" "$3*1024}')""#,
 );

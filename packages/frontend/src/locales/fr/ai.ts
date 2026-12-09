@@ -6,6 +6,7 @@ export default {
     'Ajoutez un profil de modèle dans les réglages pour utiliser l’assistant.',
   'ai.openSettings': 'Ouvrir les réglages',
   'ai.action': 'Action',
+  'ai.action.chat': 'Discussion',
   'ai.action.explain-selection': 'Expliquer la sélection',
   'ai.action.explain-error': 'Expliquer l’erreur',
   'ai.action.summarize-output': 'Résumer la sortie',

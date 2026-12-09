@@ -85,7 +85,7 @@ export default {
   'cmdPalette.openInspector': 'Inspect the server',
   'cmdPalette.openInspectorDesc': 'Read-only host facts',
   'cmdPalette.openAiDock': 'Open the AI assistant',
-  'cmdPalette.openAiDockDesc': 'Ask about the selected text',
+  'cmdPalette.openAiDockDesc': 'Chat in the current terminal',
   'cmdPalette.openSnippetDock': 'Open the snippet dock',
   'cmdPalette.openSnippetDockDesc': 'Snippets in the right column',
 }

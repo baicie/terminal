@@ -76,8 +76,15 @@ pub const MAX_CONTEXT_BYTES: usize = 64 * 1024;
 /// The same bound the frontend applies to the bounded resource result.
 pub const MAX_TOOL_RESULT_BYTES: usize = 4 * 1024;
 
-fn tools_allowed(action: prompt::AiAction, tool_result: Option<&str>) -> bool {
-    action == prompt::AiAction::InspectServerResource && tool_result.is_none()
+fn tools_allowed(
+    action: prompt::AiAction,
+    tool_result: Option<&str>,
+    scope: Option<ResourceScope>,
+) -> bool {
+    tool_result.is_none()
+        && (action == prompt::AiAction::InspectServerResource
+            || (action == prompt::AiAction::Chat
+                && scope == Some(ResourceScope::CurrentConnectionReadonly)))
 }
 
 /// The tool result belongs only to the resource action, and only within the
@@ -85,11 +92,15 @@ fn tools_allowed(action: prompt::AiAction, tool_result: Option<&str>) -> bool {
 fn validate_tool_result(
     action: prompt::AiAction,
     tool_result: Option<&str>,
+    scope: Option<ResourceScope>,
 ) -> Result<(), AiFailure> {
     let Some(tool_result) = tool_result else {
         return Ok(());
     };
-    if action != prompt::AiAction::InspectServerResource {
+    let allowed = action == prompt::AiAction::InspectServerResource
+        || (action == prompt::AiAction::Chat
+            && scope == Some(ResourceScope::CurrentConnectionReadonly));
+    if !allowed {
         return Err(AiFailure::with_message(
             AiFailureKind::BadResponse,
             "A tool result is only valid for inspect-server-resource.",
@@ -219,6 +230,15 @@ pub struct GenerateRequest {
     /// A bounded host-produced tool result for the second pass.
     #[serde(default)]
     pub tool_result: Option<String>,
+    /// Set only when the renderer explicitly asked for a read-only resource read.
+    #[serde(default)]
+    pub resource_scope: Option<ResourceScope>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResourceScope {
+    CurrentConnectionReadonly,
 }
 
 /// The approval payload version. A mismatch is refused, not migrated: an old
@@ -413,13 +433,21 @@ pub async fn ai_generate<R: Runtime>(
     if request.request_id.trim().is_empty() {
         return Err("a run needs a request id".to_string());
     }
-    if let Err(failure) = validate_tool_result(request.action, request.tool_result.as_deref()) {
+    if let Err(failure) = validate_tool_result(
+        request.action,
+        request.tool_result.as_deref(),
+        request.resource_scope,
+    ) {
         return Ok(GenerateOutcome {
             sent: false,
             failure: Some(failure),
         });
     }
-    let allow_tools = tools_allowed(request.action, request.tool_result.as_deref());
+    let allow_tools = tools_allowed(
+        request.action,
+        request.tool_result.as_deref(),
+        request.resource_scope,
+    );
 
     // ---- the profile, re-read rather than trusted ----
     let pool = application_pool(&app).await?;

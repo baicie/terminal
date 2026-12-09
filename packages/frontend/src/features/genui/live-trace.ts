@@ -47,6 +47,7 @@ export type LiveTraceEvent =
     }
 
 const nodeTrace: LiveTraceEvent[] = []
+const listeners = new Set<() => void>()
 
 export function recordLiveTrace(event: LiveTraceEvent): void {
   const events = traceEvents()
@@ -55,10 +56,22 @@ export function recordLiveTrace(event: LiveTraceEvent): void {
     at: new Date().toISOString(),
   } as unknown as LiveTraceEvent)
   if (events.length > 200) events.shift()
+  for (const listener of listeners) {
+    try {
+      listener()
+    } catch {
+      // A display subscriber must not stop tracing.
+    }
+  }
 }
 
 export function getLiveTrace(): readonly LiveTraceEvent[] {
   return traceEvents()
+}
+
+export function subscribeLiveTrace(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
 
 export function resetLiveTraceForTests(): void {

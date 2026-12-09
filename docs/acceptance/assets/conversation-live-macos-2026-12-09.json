@@ -1,0 +1,54 @@
+{
+  "case": "e2e-13",
+  "verdict": "PASS",
+  "recordedAt": "2026-12-09T11:45:10.139Z",
+  "runId": "gui-1796816672622-48911",
+  "invocationId": "gui-1796816672622-48911/e2e-13",
+  "provenance": {
+    "sourceFingerprint": "29e9408b5843525ee4704993498e7108329af4495db89cb815ea0a31e7336736",
+    "binarySha256": "d87f630e0957bde3713caf0d779862007bf626d89199c53147968a0cdc799c55",
+    "buildManifestSha256": "d67a54fe9b437acb40a4ee300354085997d40ba4c92e62d4b8342f521909abca",
+    "runtimePreflightResult": "PASS",
+    "workflowRunId": null,
+    "jobId": null
+  },
+  "platform": {
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64",
+    "node": "v24.16.0",
+    "osVersion": "Darwin Kernel Version 24.6.0: Tue Apr 21 20:18:14 PDT 2026; root:xnu-11417.140.69.710.16~1/RELEASE_ARM64_T8103"
+  },
+  "source": {
+    "sha": "2a3007ffb14a32129c2b9e5f1b78e5abc8b628a2",
+    "branch": "codex/terminal-ai-conversation",
+    "dirty": true
+  },
+  "binary": {
+    "path": "src-tauri/target/release/terminal",
+    "sha256": "d87f630e0957bde3713caf0d779862007bf626d89199c53147968a0cdc799c55",
+    "bytes": 37831104
+  },
+  "window": null,
+  "terminal": null,
+  "command": null,
+  "screenshot": "e2e/gui/artifacts/e2e-13/screens/e2e-13-1796816710076.png",
+  "extra": {
+    "notes": [
+      "vault unlock: {\"unlocked\":true,\"error\":null}",
+      "connect: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
+      "dock: {\"opened\":true}",
+      "wide layout: {\"presentation\":\"column\",\"width\":\"300px\"}",
+      "narrow layout: {\"presentation\":\"overlay\",\"width\":\"300px\"}",
+      "resource action: true",
+      "live card: {\"correlationId\":\"live:mxg29crg-415104d1:ai-run-1\",\"digest\":\"e0d708ad021c48476f8fd91d749eda12a3d008a5d34e669609d9f36c08623866\",\"host\":\"E2E Local\",\"observed\":\"Observed: 2026/12/9 19:44:55\",\"status\":\"Collected\",\"text\":\"Resource report19:44:55Server resourcesE2E LocalMemory75Memory detail: 6.0 GiB / 8.0 GiBDisk (/)5Disk detail: 10.5 GiB / 228.3 GiBCPUN/A1-minute load8.91Uptime: 9h 29mObserved: 2026/12/9 19:44:55CollectedCollected with: live SSH probe\"}",
+      "trace types: [\"provider.tool_call\",\"tool.bound_owner\",\"ssh.probe.start\",\"ssh.probe.result\",\"surface.commit\",\"dispose\"]",
+      "answer: true",
+      "refresh: {\"refreshed\":true,\"card\":{\"correlationId\":\"live:mxg29crg-415104d1:ai-run-2\",\"digest\":\"3672f10167f0e77bf3e81a1012c7bf191119836cdced18d694ce65155cad704b\",\"host\":\"E2E Local\",\"observed\":\"Observed: 2026/12/9 19:45:08\",\"status\":\"Collected\",\"text\":\"Resource report19:45:08Server resourcesE2E LocalMemory75Memory detail: 6.0 GiB / 8.0 GiBDisk (/)5Disk detail: 10.5 GiB / 228.3 GiBCPUN/A1-minute load7.61Uptime: 9h 29mObserved: 2026/12/9 19:45:08CollectedCollected with: live SSH probe\"}}",
+      "reports after resample: 2",
+      "live screenshot: /Users/[user]/.codex/worktrees/terminal-ai-dock-prototype/terminal/e2e/gui/artifacts/e2e-13/screens/e2e-13-live-model-1796816708800.png",
+      "after close: {\"canvas\":true,\"closed\":true,\"focusTerminal\":true,\"remoteTabs\":1}"
+    ],
+    "failures": []
+  }
+}

@@ -49,6 +49,12 @@ export function ActivityRail({ className }: { className?: string }) {
   const rightPanel = useRightPanelStore(state => state.rightPanel)
   const toggleRightPanel = useRightPanelStore(state => state.toggleRightPanel)
   const items = railItems()
+  const dockLabel =
+    rightPanel === 'none'
+      ? t('nav.sftp')
+      : rightPanel === 'ai'
+        ? `${t('common.close')} ${t('ai.title')}`
+        : t('common.close')
 
   const openConnections = () => {
     const next = leftPanel === 'explorer' ? 'none' : 'explorer'
@@ -120,7 +126,7 @@ export function ActivityRail({ className }: { className?: string }) {
               if (rightPanel === 'none') navigate('/terminal')
             }}
             aria-pressed={rightPanel !== 'none'}
-            aria-label={t('nav.sftp')}
+            aria-label={dockLabel}
             data-testid="rail-sftp"
             className={cn(
               railItemClass(),
@@ -130,7 +136,7 @@ export function ActivityRail({ className }: { className?: string }) {
             <FilesGlyph />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="right">{t('nav.sftp')}</TooltipContent>
+        <TooltipContent side="right">{dockLabel}</TooltipContent>
       </Tooltip>
 
       <div className="my-1 h-px w-5 bg-border/60" aria-hidden="true" />

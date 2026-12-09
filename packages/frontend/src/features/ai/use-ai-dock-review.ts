@@ -21,6 +21,7 @@ import type { AiRunner, StartResult } from './ai-runner'
 
 /** Which context kind each action consumes. */
 const ACTION_CONTEXT: Record<AiAction, ContextKind> = {
+  chat: 'output',
   'explain-selection': 'selection',
   'explain-error': 'error',
   'summarize-output': 'output',
