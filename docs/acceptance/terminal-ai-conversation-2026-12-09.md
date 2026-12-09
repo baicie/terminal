@@ -80,11 +80,11 @@
 | 项 | 值 |
 | --- | --- |
 | 结果 | `PASS` |
-| runId | `gui-1796837996210-56977` |
+| runId | `gui-1796838297638-60549`（source `759902c8`，clean） |
 | 布局 | 1200px `column` / 300px；800px `overlay` / 300px |
-| 第一次采集 | correlation `live:mxgeyay3-bd70dfd5:ai-run-1`，observed `2026/12/10 01:40:09`，内存 `77%`（6.2 / 8.0 GiB），磁盘 `/` `5%`（10.5 / 228.3 GiB），负载 `4.56` |
+| 第一次采集 | correlation `live:mxgf4rd4-918ea2a3:ai-run-1`，observed `2026/12/10 01:45:13`，内存 `73%`（5.8 / 8.0 GiB），磁盘 `/` `5%`（10.5 / 228.3 GiB），负载 `4.74` |
 | 普通追问 | `PASS`：未新增 `provider.tool_call`，旧报告 correlation/digest/正文保持不变 |
-| 第二次采集 | correlation `live:mxgeyay3-bd70dfd5:ai-run-3`，observed `2026/12/10 01:40:19`，内存 `74%`（5.9 / 8.0 GiB） |
+| 第二次采集 | correlation `live:mxgf4rd4-918ea2a3:ai-run-3`，observed `2026/12/10 01:45:23`，内存 `73%`（5.8 / 8.0 GiB） |
 | 报告保留 | 2 条报告 |
 | 关闭后 | canvas=true、closed=true、focusTerminal=true、remoteTabs=1 |
 
@@ -93,8 +93,8 @@
 | 项 | 值 |
 | --- | --- |
 | 结果 | `PASS` |
-| runId | `gui-1796837829278-55100` |
-| 进程 / 日志 | `100` 行 / 197 条日志（100 组），`Collected` |
+| runId | `gui-1796838443889-61476`（source `759902c8`，clean） |
+| 进程 / 日志 | `100` 行 / 184 条日志（61 组），`Collected` |
 | 关闭后 | canvas=true、diagnostics=false、remoteTabs=1 |
 
 截图与 JSON：
