@@ -109,14 +109,14 @@ describe('the live resource panel commits a model-selected snapshot', () => {
       '50',
     )
     expect(
-      screen.getByTestId('genui-live-resource').getAttribute(
-        'data-correlation-id',
-      ),
+      screen
+        .getByTestId('genui-live-resource')
+        .getAttribute('data-correlation-id'),
     ).toBe('live:run-1')
     expect(
-      screen.getByTestId('genui-live-resource').getAttribute(
-        'data-snapshot-digest',
-      ),
+      screen
+        .getByTestId('genui-live-resource')
+        .getAttribute('data-snapshot-digest'),
     ).toBe(digest)
   })
 
@@ -134,6 +134,11 @@ describe('the live resource panel commits a model-selected snapshot', () => {
       toolCallId: 'call-1',
       requestId: 'run-1',
       correlationId: 'live:run-1',
+      hostBinding: {
+        hostId: 'host-a',
+        tabId: 'tab-a',
+        backendSessionId: 'session-a',
+      },
     })
     expect(output.ok).toBe(true)
     await waitFor(() => {
@@ -142,10 +147,9 @@ describe('the live resource panel commits a model-selected snapshot', () => {
       )
     })
     expect(
-      screen.getByTestId('genui-live-resource').getAttribute(
-        'data-correlation-id',
-      ),
+      screen
+        .getByTestId('genui-live-resource')
+        .getAttribute('data-correlation-id'),
     ).toBe('live:run-1')
   })
-
 })

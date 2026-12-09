@@ -36,6 +36,21 @@
 
 验收记录：[`docs/acceptance/terminal-ai-conversation-2026-12-09.md`](acceptance/terminal-ai-conversation-2026-12-09.md)
 
+## 对话侧栏复审修复（2026-12-10）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已修复 P1 | 切换模型后下一轮静默携带旧对话和选区 | 修改目的地会停止活动轮、清空历史/采样/选区；发送前可展开实际 payload，也可重新附带历史或选区 |
+| ✅ 已修复 P1 | 普通追问被放进“只分析其中内容”的数据块 | 当前问题作为独立 user message；历史、采样和选区才进入 delimited context，Rust prompt 测试锁定 |
+| ✅ 已修复 P1 | 切换“报告”会卸载活动 Surface，导致 Probe 前检查失败 | 活动 Surface 移到消息列表外的持久槽位；视图切换只隐藏，不卸载 |
+| ✅ 已修复 P1 | 第二轮准备阶段点停止后仍可能发出请求 | 每轮 AbortSignal + 取消票据在摘要和 IPC 前复核；运行器在 `cancelling` 期间保留 busy，避免下一次请求抢跑 |
+| ✅ 已修复 P1 | 公开验收 JSON 收录开发机系统日志正文 | e2e-14 不再读取 `textContent`；已提交的 macOS 证据移除整段日志文本，只保留状态、条数、采样时间 |
+| ✅ 已修复 P2 | Surface 提交失败仍把工具显示为成功 | `schemaValid: false` 映射为 failed，并新增 trace 回归 |
+| ✅ 已修复 P2 | 关闭终端标签页后线程和全局监听残留 | 会话存储监听 tab 集合，关闭时 stop + 释放 runner/live listeners |
+| ✅ 已修复 P2 | 长选区截断可能切坏 emoji | 按 UTF-8 边界一次截断；新增 emoji 边界测试 |
+| ✅ 已修复 P2 | macOS `vm_stat` 空输出显示 `0%` used | macOS used 必须为正，Rust awk 要求读到页计数；新增解析回归 |
+| 📋 后续 | 真实模型普通追问、三平台 live-model、最终证据重采 | 代码与单测通过；真实 Provider、Windows/Linux 原生结果仍为 `NOT_RUN` |
+
 ## Phase VII 上批次复审（2026-12-04）
 
 详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。

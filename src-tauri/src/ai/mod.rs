@@ -263,6 +263,9 @@ pub struct ApprovedDestination {
 #[serde(rename_all = "camelCase")]
 pub struct ApprovedContext {
     pub text: String,
+    /// The question the user typed, separate from the data block in `text`.
+    #[serde(default)]
+    pub question: String,
     /// True SHA-256 (lowercase hex) over the UTF-8 bytes of `text`.
     pub content_sha256: String,
     pub approved: bool,
@@ -509,6 +512,7 @@ pub async fn ai_generate<R: Runtime>(
         api_key,
         action: request.action,
         text: request.context.text,
+        question: request.context.question,
         tools: allow_tools,
         tool_result: request.tool_result,
     };

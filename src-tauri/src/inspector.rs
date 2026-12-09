@@ -55,8 +55,8 @@ pub(crate) const LINUX_PROBE_COMMAND: &str = concat!(
 );
 
 /// The macOS reading. `uptime` is a boot timestamp; the parser converts it to
-/// seconds. `[^0-9]*sec` anchors the first `sec` field so the later `usec`
-/// field cannot win the greedy match.
+/// seconds. `sysctl -n kern.boottime` is the macOS spelling; Linux has no
+/// `kern.boottime`, so that branch is selected only after `uname -s` says Darwin.
 pub(crate) const DARWIN_PROBE_COMMAND: &str = concat!(
     r#"echo "os=$(uname -s)""#,
     "; ",
@@ -64,7 +64,7 @@ pub(crate) const DARWIN_PROBE_COMMAND: &str = concat!(
     "; ",
     r#"echo "uptime=$(sysctl -n kern.boottime 2>/dev/null | sed 's/[^0-9]*sec = \([0-9]*\).*/\1/')""#,
     "; ",
-    r#"echo "mem=$(vm_stat 2>/dev/null | awk -v total=$(sysctl -n hw.memsize 2>/dev/null) '/page size of/ {ps=$8} /Pages active:/ {a=$3} /Pages wired down:/ {w=$4} /Pages occupied by compressor:/ {c=$5} END {printf "%.0f %d", (a+w+c)*ps, total}')""#,
+    r#"echo "mem=$(vm_stat 2>/dev/null | awk -v total=$(sysctl -n hw.memsize 2>/dev/null) '/page size of/ {ps=$8} /Pages active:/ {a=$3; seen=1} /Pages wired down:/ {w=$4} /Pages occupied by compressor:/ {c=$5} END {if (seen && ps > 0 && total > 0) printf "%.0f %d", (a+w+c)*ps, total}')""#,
     "; ",
     r#"echo "disk=$(df -k / 2>/dev/null | awk 'NR==2 {print $2*1024" "$3*1024}')""#,
 );
@@ -145,6 +145,10 @@ pub struct InspectorExecResult {
 /// its own 100-row / 200-line / 32 KiB limits, but the IPC payload must already
 /// be bounded before it crosses into JavaScript.
 pub(crate) const MAX_DIAGNOSTIC_STDOUT_BYTES: usize = 32 * 1024;
+/// Resource metrics are a handful of short lines. Bounding them in the SSH
+/// reader keeps a misbehaving host from filling the process heap before the
+/// renderer can apply its own limits.
+pub(crate) const MAX_RESOURCE_STDOUT_BYTES: usize = 32 * 1024;
 
 fn is_diagnostic(kind: InspectorProbeKind) -> bool {
     matches!(
@@ -156,6 +160,19 @@ fn is_diagnostic(kind: InspectorProbeKind) -> bool {
             | InspectorProbeKind::MacosLogs
             | InspectorProbeKind::WindowsLogs
     )
+}
+
+fn bounded_stdout_limit(kind: InspectorProbeKind) -> Option<usize> {
+    if is_diagnostic(kind) {
+        Some(MAX_DIAGNOSTIC_STDOUT_BYTES)
+    } else if matches!(
+        kind,
+        InspectorProbeKind::Linux | InspectorProbeKind::Darwin | InspectorProbeKind::Windows
+    ) {
+        Some(MAX_RESOURCE_STDOUT_BYTES)
+    } else {
+        None
+    }
 }
 
 /// Keep a valid UTF-8 prefix no larger than `max_bytes`.
@@ -200,13 +217,14 @@ pub async fn inspector_exec(
 ) -> Result<InspectorExecResult, SessionError> {
     validate_request_id(&request_id)?;
     let command = probe_command(probe_kind);
-    let result: ExecResult = if is_diagnostic(probe_kind) {
+    let limit = bounded_stdout_limit(probe_kind);
+    let result: ExecResult = if let Some(limit) = limit {
         crate::commands::session_exec_limited(
             session_id,
             command.to_string(),
             timeout_ms,
             Some(internal_exec_id(&request_id)),
-            MAX_DIAGNOSTIC_STDOUT_BYTES,
+            limit,
         )
         .await?
     } else {
@@ -218,8 +236,8 @@ pub async fn inspector_exec(
         )
         .await?
     };
-    let (stdout, inspector_truncated) = if is_diagnostic(probe_kind) {
-        truncate_utf8_prefix(&result.stdout, MAX_DIAGNOSTIC_STDOUT_BYTES)
+    let (stdout, inspector_truncated) = if let Some(limit) = limit {
+        truncate_utf8_prefix(&result.stdout, limit)
     } else {
         (result.stdout, false)
     };
@@ -281,6 +299,27 @@ mod tests {
     }
 
     #[test]
+    fn resource_and_diagnostic_probes_are_bounded_before_ipc() {
+        assert_eq!(
+            bounded_stdout_limit(InspectorProbeKind::Linux),
+            Some(MAX_RESOURCE_STDOUT_BYTES)
+        );
+        assert_eq!(
+            bounded_stdout_limit(InspectorProbeKind::Darwin),
+            Some(MAX_RESOURCE_STDOUT_BYTES)
+        );
+        assert_eq!(
+            bounded_stdout_limit(InspectorProbeKind::Windows),
+            Some(MAX_RESOURCE_STDOUT_BYTES)
+        );
+        assert_eq!(
+            bounded_stdout_limit(InspectorProbeKind::LinuxLogs),
+            Some(MAX_DIAGNOSTIC_STDOUT_BYTES)
+        );
+        assert_eq!(bounded_stdout_limit(InspectorProbeKind::Detect), None);
+    }
+
+    #[test]
     fn the_darwin_uptime_probe_cannot_select_the_usec_field() {
         let uptime_line = DARWIN_PROBE_COMMAND
             .split("; ")
@@ -288,6 +327,14 @@ mod tests {
             .expect("darwin probe must read kern.boottime");
         assert!(!uptime_line.contains("s/.*sec"));
         assert!(uptime_line.contains("s/[^0-9]*sec"));
+    }
+
+    #[test]
+    fn the_darwin_memory_probe_requires_vm_stat_counters() {
+        let mem_line = DARWIN_PROBE_COMMAND;
+        assert!(mem_line.contains("seen=1"));
+        assert!(mem_line.contains("if (seen"));
+        assert!(!mem_line.contains("END {printf"));
     }
 
     #[test]

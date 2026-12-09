@@ -143,6 +143,8 @@ pub struct RunRequest {
     pub api_key: Option<Zeroizing<String>>,
     pub action: AiAction,
     pub text: String,
+    /// The user's question; kept out of the delimited data block.
+    pub question: String,
     /// Whether this run may choose the read-only resource tool.
     pub tools: bool,
     /// A bounded, host-produced tool result for the second pass.
@@ -421,6 +423,7 @@ pub async fn run(
         messages: build_messages_with_tool_result(
             request.action,
             &request.text,
+            (request.action == AiAction::Chat).then_some(request.question.as_str()),
             request.tool_result.as_deref(),
         ),
         max_tokens: request.max_output_tokens,

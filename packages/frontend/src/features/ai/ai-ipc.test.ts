@@ -30,6 +30,7 @@ const { cancelRun, contextForIpc, generate, isAvailable, listProfiles } =
 function context(text = 'kubectl get pods') {
   return {
     text,
+    question: text,
     contentSha256: 'a'.repeat(64),
     approved: true as const,
     approvalVersion: 2,
@@ -197,6 +198,7 @@ describe('the context crossing the boundary', () => {
     })
     expect(payload).toEqual({
       text: 'kubectl get pods',
+      question: 'kubectl get pods',
       contentSha256: 'a'.repeat(64),
       approved: true,
       approvalVersion: 2,
@@ -213,6 +215,7 @@ describe('the context crossing the boundary', () => {
       'approved',
       'contentSha256',
       'destination',
+      'question',
       'text',
     ])
   })

@@ -53,6 +53,15 @@ export interface ApprovedContext {
   kind: ContextKind
   /** The approval names the action, not only the text. */
   action: AiAction | null
+  /**
+   * The question the user typed, separate from cited data.
+   *
+   * The backend uses this as the ordinary user message; `text` may contain
+   * conversation history, measurements and terminal output that must stay in a
+   * delimited data block. Kept in the approval so the digest covers the question
+   * too.
+   */
+  question?: string
   hostId: string | null
   /** The tab that published the selection. Identifies *where*, not *what*. */
   sessionId: string | null
@@ -155,6 +164,11 @@ export function buildContext(input: {
    */
   backendSessionId?: string | null
   text: string
+  /**
+   * The current question, when the caller has one. Defaults to `text` for the
+   * older single-block actions.
+   */
+  question?: string
   redactionEdits?: readonly RedactionEdit[]
   approved?: boolean
 }):
@@ -183,6 +197,7 @@ export function buildContext(input: {
     context: {
       kind: input.kind,
       action: input.action ?? null,
+      question: input.question ?? text,
       hostId: input.hostId,
       sessionId: input.sessionId,
       backendSessionId: input.backendSessionId ?? null,

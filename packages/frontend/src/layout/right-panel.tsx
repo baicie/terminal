@@ -14,6 +14,7 @@ import { useAppStore } from '@/store/app'
 import { useInspectorSessionId } from './use-inspector-session-id'
 import { useTerminalSelectionSubscription } from './use-terminal-selection-subscription'
 import { sessionIdForTab } from '@/features/terminal/services/terminal-session-ids'
+import { selectionForActiveTab } from './right-panel-selection'
 
 /**
  * The right column.
@@ -75,10 +76,10 @@ export function RightPanel({
   // left it showing "select something" after the user had already done so.
   useTerminalSelectionSubscription(rightPanel === 'ai')
   const selection = rightPanel === 'ai' ? currentTerminalSelection() : null
-  // The Inspector needs the **backend** session id — the one `session_exec` accepts —
-  // not the tab id. They are different values: the session manager keys its records by
-  // tab id and the backend has never seen that value, so passing it meant an exec
-  // against a session that does not exist.
+  const aiTabId = activeTab?.id ?? null
+  const activeSelection = selectionForActiveTab(selection, aiTabId)
+  // The Inspector needs the backend session id, not the tab id; `session_exec`
+  // has never seen the tab id.
   const inspectorSessionId = useInspectorSessionId(
     rightPanel === 'inspector',
     activeTab?.id ?? null,
@@ -150,9 +151,9 @@ export function RightPanel({
           runner={ai.runner}
           profiles={ai.profiles}
           available={ai.available}
-          selectedText={selection?.text ?? null}
-          sessionId={selection?.sessionId ?? activeTab?.id ?? null}
-          backendSessionId={selection?.backendSessionId ?? aiSessionId}
+          selectedText={activeSelection?.text ?? null}
+          sessionId={aiTabId}
+          backendSessionId={activeSelection?.backendSessionId ?? aiSessionId}
           hostId={activeTab?.hostId ?? null}
           sshSessionId={aiSessionId}
           hostLabel={activeTab?.label ?? null}

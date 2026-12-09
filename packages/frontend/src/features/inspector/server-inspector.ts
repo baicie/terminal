@@ -1,29 +1,10 @@
 import type { DiagnosticProbeKind } from './diagnostic'
 
 /**
- * Server Inspector: read-only facts about a host the user is already connected to.
+ * Read-only facts about a host the user is already connected to.
  *
- * ## What this is not
- *
- * Not a monitor. Not a time-series database. Not an alerting or repair agent. The
- * design is explicit: the user clicks Refresh, one short probe runs, the result is
- * shown with its collection time, and closing the panel stops everything. No timers
- * survive the panel, and no history is kept.
- *
- * ## Why the probe commands are a fixed allowlist
- *
- * A probe runs shell commands on someone's server. Every one of them is a constant in
- * this module, chosen by us, with no parameter that a caller could use to influence
- * it. That is the difference between "the app reads some facts" and "the app runs
- * whatever the model suggested" — and the second one is a capability this feature
- * deliberately does not have.
- *
- * ## Why missing data is `null` and never a guess
- *
- * A host without `free` has no memory reading. A macOS box has no `/proc/loadavg`. The
- * design forbids drawing a healthy-looking number from absent data, so every metric is
- * `number | null` and the UI shows `N/A`. A fabricated zero is worse than a blank: it
- * reads as "nothing is wrong".
+ * The probe commands are a fixed allowlist in Rust. Missing data is `null`, never a
+ * fabricated zero: a blank is honest, "0% used" from an absent `vm_stat` is not.
  */
 
 /** The facts the inspector collects. Each is optional because not every OS has it. */
@@ -61,7 +42,10 @@ export type ProbePlatform = 'linux' | 'darwin' | 'windows'
 
 /** The only probe intents the renderer may ask the Rust gateway to run. */
 export type InspectorProbeKind =
-  'detect' | 'detect-windows' | ProbePlatform | DiagnosticProbeKind
+  | 'detect'
+  | 'detect-windows'
+  | ProbePlatform
+  | DiagnosticProbeKind
 
 /** Stable keys for the metric rows and their provenance. */
 export type InspectorMetricKey =
@@ -140,7 +124,10 @@ export const METRIC_SOURCES: Record<
  * Exported so the parser is testable against real command output captured from each
  * platform, rather than against a shape invented for the test.
  */
-export function parseProbeLine(line: string, platform: ProbePlatform): Partial<InspectorMetrics> & { notes?: string[] } {
+export function parseProbeLine(
+  line: string,
+  platform: ProbePlatform,
+): Partial<InspectorMetrics> & { notes?: string[] } {
   const trimmed = line.trim()
   const eq = trimmed.indexOf('=')
   if (eq < 0) return {}
@@ -150,7 +137,6 @@ export function parseProbeLine(line: string, platform: ProbePlatform): Partial<I
   switch (key) {
     case 'os':
       return value ? { os: value } : { os: null }
-
     case 'load': {
       const parts = value.split(/\s+/).filter(Boolean).map(Number)
       if (parts.length < 3 || parts.some(part => !Number.isFinite(part))) {
@@ -164,24 +150,34 @@ export function parseProbeLine(line: string, platform: ProbePlatform): Partial<I
         // `kern.boottime` gives a boot timestamp; uptime is now minus that.
         const boot = Number(value)
         if (!Number.isFinite(boot) || boot <= 0) return { uptimeSeconds: null }
-        return { uptimeSeconds: Math.max(0, Math.round(Date.now() / 1000 - boot)) }
+        return {
+          uptimeSeconds: Math.max(0, Math.round(Date.now() / 1000 - boot)),
+        }
       }
       const seconds = Number(value)
-      return Number.isFinite(seconds) ? { uptimeSeconds: seconds } : { uptimeSeconds: null }
+      return Number.isFinite(seconds)
+        ? { uptimeSeconds: seconds }
+        : { uptimeSeconds: null }
     }
-
     case 'mem': {
       const pair = value.split(/\s+/).map(Number)
       const [total, used] =
-        platform === 'darwin'
-          ? [pair[1], pair[0]]
-          : [pair[0], pair[1]]
-      if (!Number.isFinite(total) || !Number.isFinite(used) || total <= 0) {
+        platform === 'darwin' ? [pair[1], pair[0]] : [pair[0], pair[1]]
+      if (
+        !Number.isFinite(total) ||
+        !Number.isFinite(used) ||
+        total <= 0 ||
+        (platform === 'darwin' && used <= 0)
+      ) {
         return {
           memoryUsedBytes: null,
           memoryTotalBytes: null,
           ...(platform === 'darwin'
-            ? { notes: ['macOS memory probe produced no readable used/total pair'] }
+            ? {
+                notes: [
+                  'macOS memory probe produced no readable used/total pair',
+                ],
+              }
             : {}),
         }
       }
@@ -246,7 +242,10 @@ export function isStale(result: ProbeResult, now: number): boolean {
 }
 
 /** Percentages for a used/total pair, or null. Never 0 for missing data. */
-export function ratioPercent(used: number | null, total: number | null): number | null {
+export function ratioPercent(
+  used: number | null,
+  total: number | null,
+): number | null {
   if (used === null || total === null || total <= 0) return null
   return Math.round((used / total) * 100)
 }

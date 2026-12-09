@@ -48,7 +48,11 @@ describe('conversation model', () => {
           backendSessionId: 'session-a',
           generation: 2,
         },
-        target: { hostId: 'host-a', sessionId: 'session-a', hostLabel: 'Host A' },
+        target: {
+          hostId: 'host-a',
+          sessionId: 'session-a',
+          hostLabel: 'Host A',
+        },
         snapshot,
         identity: {
           owner: {
@@ -72,7 +76,7 @@ describe('conversation model', () => {
   })
 
   it('carries history and references into the chat text', () => {
-    const text = buildChatText(
+    const prompt = buildChatText(
       'And now?',
       [turn],
       [
@@ -97,11 +101,20 @@ describe('conversation model', () => {
       ],
       'selected text',
     )
-    expect(text).toContain('Conversation history:')
-    expect(text).toContain('Memory is half full.')
-    expect(text).toContain('Referenced measurements:')
-    expect(text).toContain('selected text')
-    expect(text).toContain('Current question:')
+    expect(prompt.question).toBe('And now?')
+    expect(prompt.context).toContain('Conversation history:')
+    expect(prompt.context).toContain('Memory is half full.')
+    expect(prompt.context).toContain('Referenced measurements:')
+    expect(prompt.context).toContain('selected text')
+    expect(prompt.context).not.toContain('Current question:')
+  })
+
+  it('truncates a selection on code point boundaries', () => {
+    const prompt = buildChatText('q', [], [], '😀'.repeat(3000))
+    expect(prompt.context).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(
+      new TextEncoder().encode(prompt.context ?? '').byteLength,
+    ).toBeLessThanOrEqual(4 * 1024 + 32)
   })
 
   it('exports a report from the frozen snapshot', () => {

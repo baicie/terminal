@@ -56,5 +56,7 @@ export interface ConversationState {
   readonly draft: string
   readonly quoted: number | null
   readonly omitRefs: boolean
+  /** Don't carry prior turns when the next destination hasn't been approved. */
+  readonly omitHistory: boolean
   readonly activeId: number | null
 }

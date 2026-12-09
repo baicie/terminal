@@ -10,6 +10,7 @@ export type StartRefusal =
   | 'destination-changed'
   | 'session-changed'
   | 'run-in-progress'
+  | 'cancelled'
 
 export const REFUSAL_MESSAGES: Record<StartRefusal, string> = {
   'no-profile': 'Choose a model profile first.',
@@ -22,6 +23,7 @@ export const REFUSAL_MESSAGES: Record<StartRefusal, string> = {
     'The model profile changed after you approved it. Review the destination and send again.',
   'session-changed': 'You switched sessions. Re-select the text in this one.',
   'run-in-progress': 'A request is already running. Cancel it or wait.',
+  cancelled: 'Cancelled.',
 }
 
 /** A failure the UI can render without inventing one. */

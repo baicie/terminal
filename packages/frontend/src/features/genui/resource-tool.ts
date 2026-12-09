@@ -121,14 +121,25 @@ export function createLiveResourceTool(
         false,
       )
     }
+    /*
+     * A reconnect keeps the tab and the host but replaces the backend session. The
+     * active read would otherwise pass for the *new* session and the model's old
+     * request would describe a machine the user did not ask about. Require the
+     * exact backend session that was approved for this run.
+     */
+    if (!input.hostBinding?.backendSessionId) {
+      return failure(
+        'This request was not bound to an SSH session.',
+        'stale-owner',
+        true,
+      )
+    }
     if (
-      input.hostBinding &&
-      (owner.hostId !== input.hostBinding.hostId ||
-        owner.tabId !== input.hostBinding.tabId ||
-        input.hostBinding.backendSessionId === null ||
-        owner.backendSessionId !== input.hostBinding.backendSessionId ||
-        activeTarget.hostId !== input.hostBinding.hostId ||
-        activeTarget.sessionId !== input.hostBinding.backendSessionId)
+      owner.hostId !== input.hostBinding.hostId ||
+      owner.tabId !== input.hostBinding.tabId ||
+      owner.backendSessionId !== input.hostBinding.backendSessionId ||
+      activeTarget.hostId !== input.hostBinding.hostId ||
+      activeTarget.sessionId !== input.hostBinding.backendSessionId
     ) {
       return failure(
         'The SSH session changed before the resource probe could start.',

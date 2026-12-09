@@ -1,19 +1,8 @@
 /**
- * Running one AI request: the glue between the contracts.
+ * Pumps one AI request from approved input to backend events.
  *
- * It goes to Rust. This class keeps the user-intent checks (approval, unchanged
- * text, session, one run) and hands the approved text across the IPC boundary.
- *
- * The pre-flight checks here are not the security boundary and are not presented as
- * one: the backend repeats every one of them on the values it re-reads from the
- * profile row. What they buy is a refusal that names the one thing the user has to do
- * ("review the text again") without a round trip.
- *
- * ## What it never does
- *
- * Write to a terminal. A `draft-command` result is text. And: hold an API key. There
- * is no `readKey` in the dependencies any more — the caller cannot supply one, which
- * is a stronger guarantee than a comment saying not to.
+ * Pre-flight refusals are courtesies, not the security boundary: Rust re-reads the
+ * profile and repeats every check. It never writes to a terminal and never holds a key.
  */
 
 import {
@@ -29,20 +18,17 @@ import {
   contextDestinationMatches,
   contextMatchesSession,
   contextStillApproved,
-  type ApprovedContext,
 } from './context-review'
-import {
-  checkEndpoint,
-  profileProblem,
-  type ModelProfilePublic,
-} from './model-profile'
+import { checkEndpoint, profileProblem } from './model-profile'
 import { RunIdIssuer } from './run-id-issuer'
 import { contextForIpc, type AiBackendEvent } from './ai-ipc'
 import { generateWithToolTurn, hostBindingFor } from './ai-runner-tool'
 import { planSessionChange } from './ai-runner-session'
-import type { AiAction, AiRuntimeDeps } from './ai-runtime-deps'
+import type { AiRuntimeDeps } from './ai-runtime-deps'
+import type { StartInput } from './ai-start-input'
 
 export type { AiRuntimeDeps } from './ai-runtime-deps'
+export type { StartInput } from './ai-start-input'
 
 export type { StartRefusal } from './ai-runner-refusal'
 export { failureForRefusal } from './ai-runner-refusal'
@@ -51,13 +37,7 @@ export type StartResult =
   | { ok: true; runId: string }
   | { ok: false; refusal: StartRefusal; message: string }
 
-/**
- * The orchestrator.
- *
- * Holds no state of its own beyond the current run: the reducer owns it, and this
- * class exists to sequence the checks and translate backend events into reducer
- * events.
- */
+/** Sequences pre-flight checks and translates backend events into reducer events. */
 export class AiRunner {
   private state: AiRun = idleRun()
   private currentRunId: string | null = null
@@ -94,11 +74,8 @@ export class AiRunner {
    * not. The backend re-checks the same rules against the stored profile, so a
    * refusal here is a courtesy, never the guarantee.
    */
-  async start(input: {
-    action: AiAction
-    profile: ModelProfilePublic
-    context: ApprovedContext
-  }): Promise<StartResult> {
+  async start(input: StartInput): Promise<StartResult> {
+    if (input.signal?.aborted) return this.refuse('cancelled')
     if (!canStartRun(this.state)) {
       return this.refuse('run-in-progress')
     }
@@ -114,6 +91,7 @@ export class AiRunner {
     if (!(await contextStillApproved(input.context))) {
       return this.refuse('context-changed')
     }
+    if (input.signal?.aborted) return this.refuse('cancelled')
     if (
       !contextMatchesSession(
         input.context,
@@ -130,6 +108,7 @@ export class AiRunner {
     }
 
     const runId = this.runIds.next(this.deps.nextRunId())
+    if (input.signal?.aborted) return this.refuse('cancelled')
     this.currentRunId = runId
     const controller = new AbortController()
     this.abortController = controller
@@ -160,10 +139,7 @@ export class AiRunner {
 
   /** Cancel the current run. Idempotent, and a no-op when nothing is running. */
   cancel(): void {
-    if (!this.state.runId) return
-    this.abortController?.abort()
-    void this.deps.cancel(this.state.runId).catch(() => undefined)
-    this.transition({ type: 'cancel', runId: this.state.runId })
+    this.cancelRun(this.state.runId)
   }
 
   /** A reconnect keeps the tab but replaces the backend session; compare both. */
@@ -171,11 +147,13 @@ export class AiRunner {
     visibleSessionId: string | null,
     visibleBackendSessionId: string | null = null,
   ): void {
-    const plan = planSessionChange(this.state, visibleSessionId, visibleBackendSessionId)
+    const plan = planSessionChange(
+      this.state,
+      visibleSessionId,
+      visibleBackendSessionId,
+    )
     if (plan.cancel) {
-      this.abortController?.abort()
-      void this.deps.cancel(this.state.runId).catch(() => undefined)
-      this.transition({ type: 'cancel', runId: this.state.runId })
+      this.cancelRun(this.state.runId)
     }
     this.transition(plan.event)
   }
@@ -211,20 +189,7 @@ export class AiRunner {
         },
         signal,
       )
-      if (
-        !outcome.sent &&
-        outcome.failure !== undefined &&
-        this.state.runId === runId
-      ) {
-        const status = this.state.status
-        if (
-          status === 'running' ||
-          status === 'streaming' ||
-          status === 'cancelling'
-        ) {
-          this.transition({ type: 'fail', runId, failure: outcome.failure })
-        }
-      }
+      this.failRefusedOutcome(runId, outcome)
     } catch (error) {
       if (this.state.runId === runId) {
         this.transition({
@@ -261,7 +226,10 @@ export class AiRunner {
       // Routed by `generateWithToolTurn`; never a reducer event.
       return
     }
-    const failure: AiFailure = event.failure
+    this.applyFailure(runId, event.failure)
+  }
+
+  private applyFailure(runId: string, failure: AiFailure): void {
     if (failure.kind === 'cancelled') {
       // The reducer only accepts the acknowledgement from `cancelling` — a rule that
       // exists so "cancelled" is never shown while chunks may still arrive. The
@@ -293,5 +261,28 @@ export class AiRunner {
 
   private refuse(refusal: StartRefusal, message?: string): StartResult {
     return { ok: false, refusal, message: message ?? REFUSAL_MESSAGES[refusal] }
+  }
+
+  private cancelRun(runId: string): void {
+    if (!runId) return
+    this.abortController?.abort()
+    void this.deps.cancel(runId).catch(() => undefined)
+    this.transition({ type: 'cancel', runId })
+  }
+
+  private failRefusedOutcome(
+    runId: string,
+    outcome: { sent: boolean; failure?: AiFailure },
+  ): void {
+    if (
+      !outcome.sent &&
+      outcome.failure !== undefined &&
+      this.state.runId === runId &&
+      (this.state.status === 'running' ||
+        this.state.status === 'streaming' ||
+        this.state.status === 'cancelling')
+    ) {
+      this.transition({ type: 'fail', runId, failure: outcome.failure })
+    }
   }
 }

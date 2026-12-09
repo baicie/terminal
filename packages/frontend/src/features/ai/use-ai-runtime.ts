@@ -71,12 +71,28 @@ function getRunner(): AiRunner {
     /*
      * The model chose the tool; the host decides what it reads.
      *
-     * The tool reads the **active** SSH tab at execution time, not the tab that was
-     * active when the request started, and refuses when there is no session. A
-     * switch while the model was thinking therefore cannot make the answer describe
-     * the wrong machine.
+     * The probe uses the host/tab/backend session bound into the approved request,
+     * not whichever tab happens to be active when the model's call arrives. The
+     * active-tab read used to make an in-flight request follow a switch; binding it
+     * here makes that switch a refusal instead.
      */
-    runResourceTool: input => inspectActiveServerForTool(input),
+    runResourceTool: input => {
+      const binding = input.hostBinding
+      if (!binding?.backendSessionId) {
+        return Promise.resolve({
+          ok: false,
+          reason: 'The approved SSH session is no longer available.',
+          code: 'disconnected',
+        })
+      }
+      return inspectActiveServerForTool({
+        ...input,
+        hostBinding: {
+          ...binding,
+          backendSessionId: binding.backendSessionId,
+        },
+      })
+    },
     onState: () => undefined,
     nextRunId: () => `ai-run-${++runCounter}`,
   })

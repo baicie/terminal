@@ -394,6 +394,7 @@ fn request(endpoint: String, overrides: impl FnOnce(&mut RunRequest)) -> RunRequ
         api_key: Some(zeroize::Zeroizing::new("sk-test-key".to_string())),
         action: AiAction::ExplainSelection,
         text: "kubectl get pods".to_string(),
+        question: "kubectl get pods".to_string(),
         tools: false,
         tool_result: None,
     };
