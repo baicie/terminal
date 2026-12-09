@@ -12,6 +12,18 @@
 | --- | --- | --- |
 | ✅ 已修复 | 远端日志在 300px AI Dock 中只是换行，仍是一堵不可读的文本墙；macOS `Df` 调试行中的 `error: 0` 还会被误判为 error | 按 `level/process/subsystem/message` 合并重复行并显示 `×N`，错误优先排序；日志改为 11px 等宽、severity 色条和 22rem 内部滚动窗；macOS 级别改取 `E/Df/A` token。e2e-14 `PASS`（runId `gui-1796734893897-56402`，200 条 → 28 组，`E 67 / D 133`），证据 [`docs/acceptance/genui-log-digest-2026-12-08.md`](acceptance/genui-log-digest-2026-12-08.md) |
 
+## GenUI 生命周期与 Inspector 输出边界（2026-12-09）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已修复 P1 | 同一 tab 重连后，解释轮返回的旧答案仍显示为当前结果 | `AiRun` 记录 `backendSessionId`；`useAiRuntime` 订阅 terminal session id，同 tab 后端变化会 abort、取消并把结果标 `stale`。`ai-runner` 的迟到解释用例覆盖 s1→s2 重连后旧 chunk 不入新结果。真实原生重连时序仍为 `NOT_RUN` |
+| ✅ 已修复 P1 | 单行 2 KiB / 总 32 KiB 限制发生在 SSH 输出完整缓冲之后 | 新增 `session_exec_limited`，在 SSH `channel.wait()` 读取循环里用 `append_bounded` 按 32 KiB 封顶，并返回 `ExecResult.truncated`；UTF-8 截断尾部安全。Inspector 仍做二次边界校验 |
+| ✅ 已修复 P2 | 在终端选中文字会让已经显示的资源卡 remount / 消失 | `RightPanel` 的 `readActiveSshTarget` 改为稳定 `useCallback`；`ServerResourcePanel` / `LiveResourcePanel` 用 ref 固定读取函数。新增不重挂回归 |
+| ✅ 已修复 P2 | 等待模型首轮响应时取消，运行器仍停在 `cancelling`，占住下一次请求 | 首轮 `generate` 也走 `raceAbort`；取消后立即进入 `cancelled`，下一次 `start` 不被拒绝。新增回归 |
+| ✅ 已修复 P2 | 原生取消、超时、session 消失都显示为通用失败 | `classifyTransportError` 读取结构化 `kind`（`exec_cancelled` / `exec_timeout` / `session_not_found` / `channel_error`），并给用户明确文案；新增单测 |
+
+详细证据：[`docs/acceptance/genui-lifecycle-owner-fix-2026-12-09.md`](acceptance/genui-lifecycle-owner-fix-2026-12-09.md)
+
 ## Phase VII 上批次复审（2026-12-04）
 
 详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。

@@ -140,6 +140,7 @@ export async function generateWithToolTurn(
   const acceptedToolCalls: Array<{ id: string; name: string }> = []
   const correlationId = `live:${request.requestId}`
   const applySecondPass = (event: AiBackendEvent): void => {
+    if (signal?.aborted) return
     if (event.type === 'toolCall') {
       handlers.fail({
         kind: 'bad-response',
@@ -149,7 +150,15 @@ export async function generateWithToolTurn(
     }
     handlers.apply(event)
   }
-  const outcome = await generate(request, event => {
+  if (signal?.aborted) {
+    return {
+      delegated,
+      outcome: { sent: false },
+    }
+  }
+  const first = await raceAbort(
+    generate(request, event => {
+      if (signal?.aborted) return
     if (event.type !== 'toolCall') {
       handlers.apply(event)
       return
@@ -190,7 +199,16 @@ export async function generateWithToolTurn(
     })
     delegated = true
     acceptedToolCalls.push(event)
-  })
+    }),
+    signal,
+  )
+  if (first === undefined || signal?.aborted) {
+    return {
+      delegated,
+      outcome: { sent: false },
+    }
+  }
+  const outcome = first
   if (outcome.failure && !signal?.aborted) {
     handlers.fail(outcome.failure)
     return { delegated, outcome }

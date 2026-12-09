@@ -200,14 +200,25 @@ pub async fn inspector_exec(
 ) -> Result<InspectorExecResult, SessionError> {
     validate_request_id(&request_id)?;
     let command = probe_command(probe_kind);
-    let result: ExecResult = crate::commands::session_exec(
-        session_id,
-        command.to_string(),
-        timeout_ms,
-        Some(internal_exec_id(&request_id)),
-    )
-    .await?;
-    let (stdout, truncated) = if is_diagnostic(probe_kind) {
+    let result: ExecResult = if is_diagnostic(probe_kind) {
+        crate::commands::session_exec_limited(
+            session_id,
+            command.to_string(),
+            timeout_ms,
+            Some(internal_exec_id(&request_id)),
+            MAX_DIAGNOSTIC_STDOUT_BYTES,
+        )
+        .await?
+    } else {
+        crate::commands::session_exec(
+            session_id,
+            command.to_string(),
+            timeout_ms,
+            Some(internal_exec_id(&request_id)),
+        )
+        .await?
+    };
+    let (stdout, inspector_truncated) = if is_diagnostic(probe_kind) {
         truncate_utf8_prefix(&result.stdout, MAX_DIAGNOSTIC_STDOUT_BYTES)
     } else {
         (result.stdout, false)
@@ -217,7 +228,7 @@ pub async fn inspector_exec(
         stderr: result.stderr,
         exit_code: result.exit_code,
         command: command.to_string(),
-        truncated,
+        truncated: result.truncated || inspector_truncated,
     })
 }
 

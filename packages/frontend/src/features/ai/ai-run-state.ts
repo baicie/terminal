@@ -92,6 +92,8 @@ export interface AiRun {
   action: AiAction
   /** The session the user started the run for. Results are bound to it. */
   sessionId: string | null
+  /** The backend session behind the tab; reconnect changes this, not `sessionId`. */
+  backendSessionId: string | null
   hostId: string | null
   status: AiRunStatus
   /** Accumulated output. Appended only for the current runId. */
@@ -110,6 +112,7 @@ export type AiEvent =
       action: AiAction
       sessionId: string | null
       hostId: string | null
+      backendSessionId?: string | null
     }
   | { type: 'await-context'; runId: string }
   | { type: 'start'; runId: string }
@@ -118,7 +121,11 @@ export type AiEvent =
   | { type: 'cancel'; runId: string }
   | { type: 'cancelled'; runId: string }
   | { type: 'fail'; runId: string; failure: AiFailure }
-  | { type: 'session-changed'; visibleSessionId: string | null }
+  | {
+      type: 'session-changed'
+      visibleSessionId: string | null
+      visibleBackendSessionId?: string | null
+    }
   | { type: 'reset' }
 
 export function idleRun(): AiRun {
@@ -126,6 +133,7 @@ export function idleRun(): AiRun {
     runId: '',
     action: 'explain-selection',
     sessionId: null,
+    backendSessionId: null,
     hostId: null,
     status: 'idle',
     text: '',
@@ -178,7 +186,9 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
     // want to read it — but is marked stale so the UI can say which host produced it
     // instead of presenting it as the current one's.
     if (state.status === 'idle' || state.sessionId === null) return state
-    const stale = state.sessionId !== event.visibleSessionId
+    const stale =
+      state.sessionId !== event.visibleSessionId ||
+      state.backendSessionId !== (event.visibleBackendSessionId ?? null)
     return stale === state.stale ? state : { ...state, stale }
   }
 
@@ -189,6 +199,7 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
       runId: event.runId,
       action: event.action,
       sessionId: event.sessionId,
+      backendSessionId: event.backendSessionId ?? null,
       hostId: event.hostId,
       status: 'preparing',
       text: '',

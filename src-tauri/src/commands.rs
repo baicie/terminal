@@ -505,6 +505,35 @@ pub async fn session_exec(
     timeout_ms: Option<u64>,
     exec_id: Option<String>,
 ) -> Result<ExecResult, SessionError> {
+    session_exec_inner(session_id, command, timeout_ms, exec_id, None).await
+}
+
+/// The Inspector's bounded variant. The ceiling is applied inside the SSH read
+/// loop, so a chatty probe cannot grow the process heap before truncation.
+pub(crate) async fn session_exec_limited(
+    session_id: String,
+    command: String,
+    timeout_ms: Option<u64>,
+    exec_id: Option<String>,
+    max_output_bytes: usize,
+) -> Result<ExecResult, SessionError> {
+    session_exec_inner(
+        session_id,
+        command,
+        timeout_ms,
+        exec_id,
+        Some(max_output_bytes),
+    )
+    .await
+}
+
+async fn session_exec_inner(
+    session_id: String,
+    command: String,
+    timeout_ms: Option<u64>,
+    exec_id: Option<String>,
+    max_output_bytes: Option<usize>,
+) -> Result<ExecResult, SessionError> {
     let manager = get_session_manager();
     let Some(session) = manager.get_session(&session_id).await else {
         return Err(SessionError::SessionNotFound);
@@ -523,7 +552,13 @@ pub async fn session_exec(
         crate::session::SessionState::Local(_) => {
             exec_local(&command, timeout, cancel.clone()).await
         }
-        crate::session::SessionState::Ssh(ssh) => ssh.exec(&command, timeout, cancel.clone()).await,
+        crate::session::SessionState::Ssh(ssh) => match max_output_bytes {
+            Some(limit) => {
+                ssh.exec_limited(&command, timeout, cancel.clone(), limit)
+                    .await
+            }
+            None => ssh.exec(&command, timeout, cancel.clone()).await,
+        },
     };
 
     if let Some(id) = exec_id.as_deref() {
@@ -591,6 +626,7 @@ async fn exec_local(
         stdout,
         stderr,
         exit_code,
+        truncated: false,
     })
 }
 

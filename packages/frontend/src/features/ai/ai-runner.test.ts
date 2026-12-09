@@ -866,7 +866,9 @@ describe('cancellation', () => {
      */
     expect(backend.cancels).toEqual([runId])
     expect(runId).toContain('run-1')
-    expect(runner.current().status).toBe('cancelling')
+    // The first response is raced against the signal now, so a cancel before it
+    // arrives reaches the terminal state without waiting for the provider.
+    expect(runner.current().status).toBe('cancelled')
   })
 
   it('reaches cancelled when the backend reports it', async () => {
@@ -892,6 +894,31 @@ describe('cancellation', () => {
     expect(runner.current().status).toBe('cancelled')
   })
 
+  it('releases the runner when cancelled before the first response arrives', async () => {
+    const { runner } = setup({}, { hang: true })
+    const first = await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
+    expect(first.ok).toBe(true)
+    await settle()
+    expect(runner.current().status).toBe('running')
+
+    runner.cancel()
+    await settle()
+    expect(runner.current().status).toBe('cancelled')
+
+    const second = await runner.start({
+      action: 'explain-selection',
+      profile: profile(),
+      context: approvedContext(),
+    })
+    expect(second.ok, 'the first hung request must not hold the next one').toBe(true)
+    runner.cancel()
+    await settle()
+  })
+
   it('a cancel with nothing running is a no-op', async () => {
     const { runner, backend } = setup()
     runner.cancel()
@@ -913,6 +940,67 @@ describe('session changes', () => {
     expect(runner.current().stale).toBe(true)
     // The text is kept so the user can still read it.
     expect(runner.current().text).toBe('It lists pods.')
+  })
+
+  it('cancels an explanation pass when the same tab reconnects', async () => {
+    const states: AiRun[] = []
+    let pass = 0
+    let visibleBackend = 'backend-a'
+    let secondStarted!: () => void
+    const startedSecond = new Promise<void>(resolve => {
+      secondStarted = resolve
+    })
+    let releaseSecond!: () => void
+    const secondGate = new Promise<void>(resolve => {
+      releaseSecond = resolve
+    })
+    const deps: AiRuntimeDeps = {
+      generate: async (_input, onEvent) => {
+        pass += 1
+        if (pass === 1) {
+          onEvent({
+            type: 'toolCall',
+            id: 'call-reconnect',
+            name: 'inspect_server_resource',
+          })
+          return { sent: true }
+        }
+        secondStarted()
+        await secondGate
+        onEvent({ type: 'chunk', text: 'stale explanation' })
+        onEvent({ type: 'done' })
+        return { sent: true }
+      },
+      runResourceTool: async () => ({ ok: true, text: 'host: A' }),
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      visibleBackendSessionId: () => visibleBackend,
+      onState: state => states.push(state),
+      nextRunId: () => 'run-reconnect',
+    }
+    const runner = new AiRunner(deps)
+    await runner.start({
+      action: 'inspect-server-resource',
+      profile: profile(),
+      context: approvedContext({
+        action: 'inspect-server-resource',
+        backendSessionId: 'backend-a',
+      }),
+    })
+    await startedSecond
+    expect(runner.current().status).toBe('running')
+
+    visibleBackend = 'backend-b'
+    runner.sessionChanged('tab-1', 'backend-b')
+    await settle()
+    expect(runner.current().status).toBe('cancelled')
+    expect(runner.current().stale).toBe(true)
+    expect(runner.current().text).toBe('')
+
+    releaseSecond()
+    await settle()
+    expect(runner.current().text, 'a late explanation must not leak into the new session').toBe('')
+    expect(states.at(-1)?.status).toBe('cancelled')
   })
 })
 

@@ -2415,6 +2415,28 @@ impl SshSession {
         timeout: std::time::Duration,
         cancel: ExecCancellation,
     ) -> Pin<Box<dyn Future<Output = Result<ExecResult, SessionError>> + Send>> {
+        self.exec_inner(command, timeout, cancel, None)
+    }
+
+    /// Execute with a byte ceiling applied while the channel is read, before the
+    /// output can grow the process heap.
+    pub(crate) fn exec_limited(
+        &self,
+        command: &str,
+        timeout: std::time::Duration,
+        cancel: ExecCancellation,
+        max_output_bytes: usize,
+    ) -> Pin<Box<dyn Future<Output = Result<ExecResult, SessionError>> + Send>> {
+        self.exec_inner(command, timeout, cancel, Some(max_output_bytes))
+    }
+
+    fn exec_inner(
+        &self,
+        command: &str,
+        timeout: std::time::Duration,
+        cancel: ExecCancellation,
+        max_output_bytes: Option<usize>,
+    ) -> Pin<Box<dyn Future<Output = Result<ExecResult, SessionError>> + Send>> {
         let command = command.to_string();
         let state = self.state.clone();
         Box::pin(async move {
@@ -2444,18 +2466,23 @@ impl SshSession {
             let mut stdout = Vec::new();
             let mut stderr = Vec::new();
             let mut exit_code: Option<u32> = None;
+            let mut stdout_truncated = false;
+            let mut stderr_truncated = false;
 
             enforce_exec_deadline_with(deadline, &cancel, async {
                 loop {
                     match channel.wait().await {
                         Some(ChannelMsg::Data { data }) => {
-                            stdout.extend_from_slice(&data);
+                            stdout_truncated |=
+                                append_bounded(&mut stdout, &data, max_output_bytes);
                         }
                         Some(ChannelMsg::ExtendedData { data, ext }) => {
                             if ext == 1 {
-                                stderr.extend_from_slice(&data);
+                                stderr_truncated |=
+                                    append_bounded(&mut stderr, &data, max_output_bytes);
                             } else {
-                                stdout.extend_from_slice(&data);
+                                stdout_truncated |=
+                                    append_bounded(&mut stdout, &data, max_output_bytes);
                             }
                         }
                         Some(ChannelMsg::ExitStatus { exit_status }) => {
@@ -2470,14 +2497,15 @@ impl SshSession {
             })
             .await?;
 
-            let stdout_str = String::from_utf8_lossy(&stdout).to_string();
-            let stderr_str = String::from_utf8_lossy(&stderr).to_string();
+            let stdout_str = bounded_utf8(&stdout);
+            let stderr_str = bounded_utf8(&stderr);
             let code = exit_code.unwrap_or(1) as i32;
 
             Ok(ExecResult {
                 stdout: stdout_str,
                 stderr: stderr_str,
                 exit_code: code,
+                truncated: stdout_truncated || stderr_truncated,
             })
         })
     }
@@ -2862,6 +2890,36 @@ impl ExecCancellation {
                 return;
             }
         }
+    }
+}
+
+/// Append at most `limit` bytes and report whether anything was discarded.
+fn append_bounded(target: &mut Vec<u8>, data: &[u8], limit: Option<usize>) -> bool {
+    let Some(limit) = limit else {
+        target.extend_from_slice(data);
+        return false;
+    };
+    if target.len() >= limit {
+        return true;
+    }
+    let remaining = limit - target.len();
+    if data.len() > remaining {
+        target.extend_from_slice(&data[..remaining]);
+        true
+    } else {
+        target.extend_from_slice(data);
+        false
+    }
+}
+
+/// Decode a byte ceiling that may have cut a multi-byte UTF-8 character.
+fn bounded_utf8(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(error) if error.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned()
+        }
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -4157,6 +4215,27 @@ mod tests {
             *events.lock().await,
             vec![("jump", "target handshake timed out")]
         );
+    }
+
+    #[test]
+    fn bounded_exec_output_stops_at_the_ceiling() {
+        let mut output = Vec::new();
+        assert!(!append_bounded(&mut output, b"abc", Some(5)));
+        assert!(append_bounded(&mut output, b"def", Some(5)));
+        assert_eq!(output, b"abcde");
+        assert!(append_bounded(&mut output, b"ignored", Some(5)));
+        assert_eq!(output, b"abcde");
+
+        let mut unlimited = Vec::new();
+        assert!(!append_bounded(&mut unlimited, b"abcdef", None));
+        assert_eq!(unlimited, b"abcdef");
+    }
+
+    #[test]
+    fn bounded_utf8_drops_an_incomplete_tail() {
+        let bytes = "ab中".as_bytes();
+        assert_eq!(bounded_utf8(&bytes[..4]), "ab");
+        assert_eq!(bounded_utf8(bytes), "ab中");
     }
 }
 

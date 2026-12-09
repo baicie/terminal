@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { mountResourceCard } from './resource-card-controller'
 import { labelsFor } from './resource-labels'
@@ -36,6 +36,13 @@ export function LiveResourcePanel({
   const [record, setRecord] = useState(() => getLiveResourceState())
   const [createError, setCreateError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const readActiveRef = useRef(readActive)
+  readActiveRef.current = readActive
+  const hasReadActive = readActive !== undefined
+  const readActiveStable = useCallback(
+    () => readActiveRef.current?.() ?? null,
+    [],
+  )
   const labels = useMemo(() => labelsFor(t), [t])
   const target = useMemo<ResourceTarget | null>(
     () =>
@@ -66,7 +73,7 @@ export function LiveResourcePanel({
       surfaceId,
       autoRefresh: false,
       createError: () => setCreateError(t('genui.resource.createFailed')),
-      ...(readActive ? { readActive } : {}),
+      ...(hasReadActive ? { readActive: readActiveStable } : {}),
     })
     if (!mount) return
     const unregister = registerLiveSurface(surfaceId, owner, {
@@ -93,7 +100,15 @@ export function LiveResourcePanel({
       unregister()
       mount.close()
     }
-  }, [attempt, labels, readActive, surfaceId, t, target])
+  }, [
+    attempt,
+    hasReadActive,
+    labels,
+    readActiveStable,
+    surfaceId,
+    t,
+    target,
+  ])
 
   if (!target || !surfaceId) return null
   return (

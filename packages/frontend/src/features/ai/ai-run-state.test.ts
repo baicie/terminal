@@ -232,6 +232,31 @@ describe('session changes', () => {
     expect(state.stale).toBe(false)
   })
 
+  it('marks a result stale when the same tab reconnects to another backend session', () => {
+    let state = reduceRun(idleRun(), {
+      type: 'prepare',
+      runId: 'r1',
+      action: 'explain-selection',
+      sessionId: 'tab-1',
+      backendSessionId: 'ssh-1',
+      hostId: 'h-1',
+    })
+    state = reduceRun(state, { type: 'start', runId: 'r1' })
+    state = reduceRun(state, { type: 'chunk', runId: 'r1', text: 'answer' })
+    state = reduceRun(state, {
+      type: 'session-changed',
+      visibleSessionId: 'tab-1',
+      visibleBackendSessionId: 'ssh-2',
+    })
+    expect(state.stale).toBe(true)
+    state = reduceRun(state, {
+      type: 'session-changed',
+      visibleSessionId: 'tab-1',
+      visibleBackendSessionId: 'ssh-1',
+    })
+    expect(state.stale).toBe(false)
+  })
+
   it('does nothing to an idle run', () => {
     expect(
       reduceRun(idleRun(), {

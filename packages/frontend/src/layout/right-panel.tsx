@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 import { useRightPanelStore } from '@/store/right-panel-store'
@@ -87,6 +87,19 @@ export function RightPanel({
     rightPanel === 'ai',
     activeTab?.id ?? null,
   )
+  /*
+   * Stable for the lifetime of the dock. The resource panels remount when this
+   * callback changes, so a select-text re-render (which creates a new inline
+   * function) used to dispose and re-probe an already visible card.
+   */
+  const readActiveSshTarget = useCallback(() => {
+    const state = useAppStore.getState()
+    const tab = state.tabs.find(item => item.id === state.activeTabId)
+    const backendSessionId = tab ? sessionIdForTab(tab.id) : null
+    return tab?.hostId && backendSessionId
+      ? { hostId: tab.hostId, sessionId: backendSessionId }
+      : null
+  }, [])
   if (rightPanel === 'none') return null
   // A mode the union names but this build does not render — `snippets`, `inspector`
   // and `ai` are declared for the contract, not shipped. Rendering the dock empty
@@ -143,14 +156,7 @@ export function RightPanel({
           hostId={activeTab?.hostId ?? null}
           sshSessionId={aiSessionId}
           hostLabel={activeTab?.label ?? null}
-          readActiveSshTarget={() => {
-            const state = useAppStore.getState()
-            const tab = state.tabs.find(item => item.id === state.activeTabId)
-            const backendSessionId = tab ? sessionIdForTab(tab.id) : null
-            return tab?.hostId && backendSessionId
-              ? { hostId: tab.hostId, sessionId: backendSessionId }
-              : null
-          }}
+          readActiveSshTarget={readActiveSshTarget}
           onClose={() => setRightPanel('none')}
         />
       ) : rightPanel === 'snippets' ? (

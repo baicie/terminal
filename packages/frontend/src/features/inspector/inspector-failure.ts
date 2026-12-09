@@ -40,9 +40,19 @@ export function errorText(error: unknown): string {
   return String(error)
 }
 
+function errorKind(error: unknown): string {
+  if (!error || typeof error !== 'object') return ''
+  const kind = (error as { kind?: unknown }).kind
+  return typeof kind === 'string' ? kind.toLowerCase() : ''
+}
+
 /** Cancellation is a terminal state, not a timeout or a dead session. */
 export function isCancelledError(error: unknown): boolean {
-  return /exec_cancelled|cancel/i.test(errorText(error))
+  const kind = errorKind(error)
+  return (
+    kind.includes('cancel') ||
+    /exec_cancelled|exec cancelled|cancel/i.test(errorText(error))
+  )
 }
 
 /** Classify an IPC/transport rejection without guessing from the probe output. */
@@ -50,18 +60,44 @@ export function classifyTransportError(
   error: unknown,
   platform?: string,
 ): ProbeFailure {
+  const kind = errorKind(error)
   if (isCancelledError(error)) {
     return {
       ok: false,
       reason: 'cancelled',
-      message: errorText(error),
+      message: 'The probe was cancelled.',
       ...(platform ? { platform } : {}),
     }
   }
   const text = errorText(error).toLowerCase()
+  if (kind.includes('timeout') || kind.includes('deadline')) {
+    return {
+      ok: false,
+      reason: 'timeout',
+      message: 'The probe timed out before the host answered.',
+      ...(platform ? { platform } : {}),
+    }
+  }
+  if (
+    kind.includes('session_not_found') ||
+    kind.includes('channel') ||
+    kind.includes('connection_') ||
+    kind.includes('disconnect')
+  ) {
+    return {
+      ok: false,
+      reason: 'disconnected',
+      message: 'The SSH session is no longer available.',
+      ...(platform ? { platform } : {}),
+    }
+  }
   const disconnected =
     text.includes('disconnect') ||
     text.includes('not connected') ||
+    text.includes('session not found') ||
+    text.includes('sessionnotfound') ||
+    text.includes('no such session') ||
+    text.includes('session is closed') ||
     text.includes('session closed') ||
     text.includes('connection closed') ||
     text.includes('connection reset') ||
@@ -103,9 +139,20 @@ export function classifyFailure(
     }
   }
   if (
+    text.includes('session not found') ||
+    text.includes('session is closed') ||
+    text.includes('connection closed')
+  ) {
+    return {
+      ok: false,
+      reason: 'disconnected',
+      message: 'The SSH session is no longer available.',
+    }
+  }
+  if (
     exitCode === 127 ||
     text.includes('command not found') ||
-    text.includes('not found')
+    (text.includes('not found') && !text.includes('session not found'))
   ) {
     // Some tools are genuinely absent (`free` on a minimal image); that is a gap
     // in the data, not a failed probe, and the parser already reports it as nulls.
@@ -114,6 +161,13 @@ export function classifyFailure(
       ok: false,
       reason: 'failed',
       message: 'The probe commands are not available on this server.',
+    }
+  }
+  if (text.includes('timeout') || text.includes('timed out')) {
+    return {
+      ok: false,
+      reason: 'timeout',
+      message: 'The probe timed out before it returned output.',
     }
   }
   return {
