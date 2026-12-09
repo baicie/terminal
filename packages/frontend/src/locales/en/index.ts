@@ -25,8 +25,12 @@ import terminalDiagnostic from './terminalDiagnostic'
 import vaults from './vaults'
 import workspace from './workspace'
 import backup from './backup'
+import { chatEn } from '../chat-messages'
 
 export default {
+  ...Object.fromEntries(
+    Object.entries(chatEn).map(([key, value]) => [`ai.chat.${key}`, value]),
+  ),
   ...ai,
   ...app,
   ...inspector,

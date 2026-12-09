@@ -199,62 +199,37 @@ async function openAiDock() {
   return { opened: dock }
 }
 
-async function selectResourceAction() {
-  const selected = await browser
-    .waitUntil(
-      async () =>
-        browser.execute(() => {
-          const button = Array.from(
-            document.querySelectorAll('[data-testid="ai-dock"] button'),
-          ).find(candidate =>
-            /Inspect server resources|Inspecter les ressources|查看服务器资源/i.test(
-              candidate.textContent ?? '',
-            ),
-          )
-          if (!(button instanceof HTMLElement)) return false
-          button.click()
-          return true
-        }),
-      { timeout: 15_000, interval: 200 },
-    )
-    .catch(() => false)
-  if (!selected) return false
-  return browser
-    .waitUntil(
-      async () =>
-        browser.execute(
-          () =>
-            document.querySelector('[data-testid="ai-resource-prompt"]') !==
-            null,
-        ),
-      { timeout: 10_000, interval: 200 },
-    )
-    .catch(() => false)
-}
-
-async function sendPrompt(prompt) {
-  await fillInput(browser, '[data-testid="ai-resource-prompt"]', prompt)
+async function startInspection() {
   const ready = await browser
     .waitUntil(
       async () =>
         browser.execute(() => {
-          const button = document.querySelector('[data-testid="ai-send"]')
+          const button = document.querySelector(
+            '[data-conversation-action="inspect"]',
+          )
           return button instanceof HTMLButtonElement && !button.disabled
         }),
-      { timeout: 20_000, interval: 200 },
+      { timeout: 30_000, interval: 250 },
     )
     .catch(() => false)
-  if (!ready) return { sent: false, reason: 'send never became ready' }
-  await browser.execute(() => {
-    const button = document.querySelector('[data-testid="ai-send"]')
-    if (button instanceof HTMLElement) button.click()
+  if (!ready) return false
+  const clicked = await browser.execute(() => {
+    const button = document.querySelector('[data-conversation-action="inspect"]')
+    if (!(button instanceof HTMLElement)) return false
+    button.click()
+    return true
   })
-  return { sent: true }
+  return clicked
 }
 
 async function readLiveCard() {
   return browser.execute(() => {
-    const root = document.querySelector('[data-testid="genui-live-resource"]')
+    const roots = Array.from(
+      document.querySelectorAll(
+        '[data-testid="genui-live-resource"], [data-testid="conversation-report-card"]',
+      ),
+    )
+    const root = roots.at(-1)
     if (!(root instanceof HTMLElement)) return null
     const style = getComputedStyle(root)
     if (style.display === 'none' || root.classList.contains('hidden'))
@@ -301,6 +276,9 @@ async function waitForAnswer() {
       async () =>
         browser.execute(
           () =>
+            document.querySelector(
+              '[data-conversation-turn][data-phase="done"]',
+            ) !== null &&
             (
               document.querySelector('[data-testid="ai-answer"]')
                 ?.textContent ?? ''
@@ -313,13 +291,12 @@ async function waitForAnswer() {
 
 async function refreshLiveCard(previousObserved) {
   const clicked = await browser.execute(() => {
-    const root = document.querySelector('[data-testid="genui-live-resource"]')
-    const button = root?.querySelector('[data-zw-genui-id="refresh"]')
+    const button = document.querySelector('[data-conversation-action="inspect"]')
     if (!(button instanceof HTMLElement)) return false
     button.click()
     return true
   })
-  if (!clicked) return { refreshed: false, reason: 'no refresh control' }
+  if (!clicked) return { refreshed: false, reason: 'no inspect control' }
   let last = null
   const refreshed = await browser
     .waitUntil(
@@ -343,9 +320,11 @@ async function refreshLiveCard(previousObserved) {
 async function closeDock() {
   const clicked = await browser.execute(() => {
     const dock = document.querySelector('[data-testid="ai-dock"]')
-    const close = Array.from(dock?.querySelectorAll('button') ?? []).find(
-      candidate => /close|fermer|关闭/i.test(candidate.textContent ?? ''),
-    )
+    const close =
+      dock?.querySelector('[data-conversation-action="close"]') ??
+      Array.from(dock?.querySelectorAll('button') ?? []).find(candidate =>
+        /close|fermer|关闭/i.test(candidate.getAttribute('aria-label') ?? ''),
+      )
     if (!(close instanceof HTMLElement)) return false
     close.click()
     return true
@@ -355,6 +334,9 @@ async function closeDock() {
   return browser.execute(() => ({
     closed: document.querySelector('[data-testid="ai-dock"]') === null,
     canvas: document.querySelector('.xterm canvas') !== null,
+    focusTerminal:
+      document.activeElement?.classList.contains('xterm-helper-textarea') ??
+      false,
     remoteTabs: Array.from(document.querySelectorAll('[role="tab"]')).filter(
       tab => tab.getAttribute('data-tab-type') === 'remote',
     ).length,
@@ -433,14 +415,42 @@ describe('a real model drives one native GenUI resource surface', () => {
     const dock = await openAiDock()
     notes.push(`dock: ${JSON.stringify(dock)}`)
     check(dock.opened, 'the AI dock did not open')
+    const wideLayout = await browser.execute(() => {
+      const panel = document.querySelector('[data-testid="right-panel"]')
+      if (!(panel instanceof HTMLElement)) return null
+      return {
+        width: getComputedStyle(panel).width,
+        presentation: panel.getAttribute('data-presentation'),
+      }
+    })
+    notes.push(`wide layout: ${JSON.stringify(wideLayout)}`)
+    check(wideLayout?.width === '300px', 'the AI dock is not 300 px wide')
+    check(
+      wideLayout?.presentation === 'column',
+      'the wide AI dock is not a column',
+    )
+    await browser.setWindowSize(800, 800)
+    await browser.pause(500)
+    const narrowLayout = await browser.execute(() => {
+      const panel = document.querySelector('[data-testid="right-panel"]')
+      if (!(panel instanceof HTMLElement)) return null
+      return {
+        width: getComputedStyle(panel).width,
+        presentation: panel.getAttribute('data-presentation'),
+      }
+    })
+    notes.push(`narrow layout: ${JSON.stringify(narrowLayout)}`)
+    check(narrowLayout?.width === '300px', 'the narrow AI dock is not 300 px wide')
+    check(
+      narrowLayout?.presentation === 'overlay',
+      'the narrow AI dock did not switch to overlay',
+    )
+    await browser.setWindowSize(1200, 800)
+    await browser.pause(500)
 
-    const selected = await selectResourceAction()
+    const selected = await startInspection()
     notes.push(`resource action: ${selected}`)
-    check(selected, 'the resource action did not open its prompt editor')
-
-    const sent = await sendPrompt('查看当前服务器资源。')
-    notes.push(`send: ${JSON.stringify(sent)}`)
-    check(sent.sent, `the prompt was not sent: ${JSON.stringify(sent)}`)
+    check(selected, 'the resource action did not start an inspection')
 
     const live = await waitForLiveCard()
     notes.push(`live card: ${JSON.stringify(live.card)}`)
@@ -472,6 +482,10 @@ describe('a real model drives one native GenUI resource surface', () => {
       `the commit digest does not match the DOM: ${JSON.stringify(commit)}`,
     )
 
+    const answered = await waitForAnswer()
+    notes.push(`answer: ${answered}`)
+    check(answered, 'the explanation pass produced no answer')
+
     // The UI prints observation time at second precision; leave the previous second
     // before clicking so a successful refresh is visible in the DOM as well as trace.
     await browser.pause(1_200)
@@ -483,19 +497,26 @@ describe('a real model drives one native GenUI resource surface', () => {
     )
     const afterRefresh = await readTrace()
     const refreshTrace = afterRefresh.filter(
-      event => event.correlationId === live.card.correlationId,
+      event => event.correlationId === refreshed.card?.correlationId,
     )
     check(
-      refreshTrace.some(event => event.type === 'action.refresh'),
-      'the refresh action was not traced',
+      refreshTrace.some(event => event.type === 'provider.tool_call'),
+      'the new inspection did not request the tool',
     )
     const latestCommit = refreshTrace
       .filter(event => event.type === 'surface.commit')
       .at(-1)
     check(
-      latestCommit?.revision > commit.revision,
-      `the refresh did not advance revision: ${JSON.stringify(latestCommit)}`,
+      latestCommit?.snapshotDigest === refreshed.card?.digest,
+      `the resample commit does not match the new card: ${JSON.stringify(latestCommit)}`,
     )
+    const reportCount = await browser.execute(
+      () =>
+        document.querySelectorAll('[data-testid="conversation-report-card"]')
+          .length,
+    )
+    notes.push(`reports after resample: ${reportCount}`)
+    check(reportCount >= 2, 'the earlier report was not preserved')
     const screenshotDir = path.resolve(
       process.cwd(),
       'artifacts/e2e-13/screens',
@@ -505,20 +526,22 @@ describe('a real model drives one native GenUI resource surface', () => {
       screenshotDir,
       `e2e-13-live-model-${Date.now()}.png`,
     )
-    const liveElement = await browser.$('[data-testid="genui-live-resource"]')
-    await liveElement.scrollIntoView()
+    const reportCards = await browser.$$(
+      '[data-testid="conversation-report-card"]',
+    )
+    await reportCards.at(-1)?.scrollIntoView()
     await browser.pause(300)
     await browser.saveScreenshot(screenshot)
     notes.push(`live screenshot: ${screenshot}`)
-
-    const answered = await waitForAnswer()
-    notes.push(`answer: ${answered}`)
-    check(answered, 'the explanation pass produced no answer')
 
     const closed = await closeDock()
     notes.push(`after close: ${JSON.stringify(closed)}`)
     check(closed.closed, 'the AI dock did not close')
     check(closed.canvas, 'closing the AI dock removed the terminal canvas')
+    check(
+      closed.focusTerminal,
+      'closing the AI dock did not return focus to the terminal',
+    )
     check(closed.remoteTabs >= 1, 'closing the AI dock closed the SSH tab')
   })
 })

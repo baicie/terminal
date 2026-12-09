@@ -24,6 +24,18 @@
 
 详细证据：[`docs/acceptance/genui-lifecycle-owner-fix-2026-12-09.md`](acceptance/genui-lifecycle-owner-fix-2026-12-09.md)
 
+## Terminal 对话式 AI 侧栏（2026-12-09）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已实现 | AI 槽位改为对话壳：消息列表、常驻输入、工具调用详情、报告卡、Markdown/纯文本复制、追问引用 | `chat` 动作走既有审批与 Rust 端点校验；真实 macOS `e2e-13` PASS，runId `gui-1796816672622-48911`，两次采集各建 turn、旧报告保留 |
+| ✅ 已修复 | macOS Inspector 内存始终显示 N/A | 固定探针改为 `vm_stat` + `hw.memsize` 计算 used/total；真实读数 `5.8 GiB / 8.0 GiB (73%)` |
+| ✅ 已保持 | 本地进程/日志入口 | 「更多操作 → 现有工具」回到原 `AiDock`；`e2e-14` PASS，runId `gui-1796815538075-44135` |
+| 📋 后续任务 | 终端输入行内预测 | 仅设计评审，见 `zeus/docs/internal/design/terminal-ai-conversation/terminal-input-prediction.md`；未实现 |
+| NOT_RUN | Windows WebView2 / Linux WebKitGTK 对话壳与 live-model | 需对应原生环境复跑 |
+
+验收记录：[`docs/acceptance/terminal-ai-conversation-2026-12-09.md`](acceptance/terminal-ai-conversation-2026-12-09.md)
+
 ## Phase VII 上批次复审（2026-12-04）
 
 详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。

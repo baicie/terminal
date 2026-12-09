@@ -70,13 +70,17 @@ describe('darwin output', () => {
     expect(metrics.uptimeSeconds).toBeLessThanOrEqual(3602)
   })
 
-  it('does not invent memory from vm_stat', () => {
-    // The first three vm_stat lines are not a used/total pair. Reporting a number
-    // derived from them would be a guess dressed as a measurement.
+  it('parses the verified vm_stat used/total pair', () => {
+    const { metrics } = parseProbeOutput('os=Darwin\nmem=6210650112 8589934592\n', 'darwin')
+    expect(metrics.memoryUsedBytes).toBe(6210650112)
+    expect(metrics.memoryTotalBytes).toBe(8589934592)
+  })
+
+  it('reports malformed macOS memory instead of guessing', () => {
     const { metrics, notes } = parseProbeOutput('os=Darwin\nmem=Pages free: 12345.\n', 'darwin')
     expect(metrics.memoryUsedBytes).toBeNull()
     expect(metrics.memoryTotalBytes).toBeNull()
-    expect(notes.join(' ')).toMatch(/not read on macOS/i)
+    expect(notes.join(' ')).toMatch(/no readable used\/total/i)
   })
 
   it('rejects a boot timestamp that is not a number', () => {

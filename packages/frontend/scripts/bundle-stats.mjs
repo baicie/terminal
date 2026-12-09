@@ -471,7 +471,13 @@ const budgets = {
   // runtime for the first time, so the closure grows with it. Measured
   // 793.95 KB; the cap carries the same 2–4 KB CI/local delta plus one
   // revision of headroom. The initial path remains unchanged.
-  totalGzip: 800 * 1024,
+  //
+  // 816 KB (was 800 KB). The conversation AI dock adds the lazy
+  // `ConversationPanel` chunk (turn projection, multi-turn composer, report
+  // card and three-locale copy). The panel only loads when the user opens the
+  // AI dock; initial remains 133.50 KB here. Measured 807.14 KB; 816 leaves
+  // the same CI/local delta and one revision of headroom.
+  totalGzip: 816 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

@@ -5,6 +5,7 @@ export default {
   'ai.noProfileHint': 'Add a model profile in Settings to use the assistant.',
   'ai.openSettings': 'Open Settings',
   'ai.action': 'Action',
+  'ai.action.chat': 'Chat',
   'ai.action.explain-selection': 'Explain selection',
   'ai.action.explain-error': 'Explain error',
   'ai.action.summarize-output': 'Summarize output',

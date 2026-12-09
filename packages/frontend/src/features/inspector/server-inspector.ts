@@ -122,7 +122,7 @@ export const METRIC_SOURCES: Record<
     os: 'uname -s',
     uptime: 'kern.boottime',
     load: 'vm.loadavg',
-    memory: 'vm_stat (unsupported)',
+    memory: 'vm_stat + hw.memsize',
     disk: 'df -k /',
   },
   windows: {
@@ -171,18 +171,19 @@ export function parseProbeLine(line: string, platform: ProbePlatform): Partial<I
     }
 
     case 'mem': {
-      if (platform === 'darwin') {
-        // vm_stat's first three lines are not a used/total pair; report unavailable
-        // rather than inventing a number from page counts this parser cannot verify.
+      const pair = value.split(/\s+/).map(Number)
+      const [total, used] =
+        platform === 'darwin'
+          ? [pair[1], pair[0]]
+          : [pair[0], pair[1]]
+      if (!Number.isFinite(total) || !Number.isFinite(used) || total <= 0) {
         return {
           memoryUsedBytes: null,
           memoryTotalBytes: null,
-          notes: ['memory is not read on macOS without a verified parser'],
+          ...(platform === 'darwin'
+            ? { notes: ['macOS memory probe produced no readable used/total pair'] }
+            : {}),
         }
-      }
-      const [total, used] = value.split(/\s+/).map(Number)
-      if (!Number.isFinite(total) || !Number.isFinite(used) || total <= 0) {
-        return { memoryUsedBytes: null, memoryTotalBytes: null }
       }
       return { memoryUsedBytes: used, memoryTotalBytes: total }
     }

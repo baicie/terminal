@@ -111,6 +111,50 @@ async function openDock() {
   })
 }
 
+async function openExistingTools() {
+  const alreadyOpen = await browser.execute(
+    () => document.querySelector('[data-testid="genui-diagnostics-entry"]') !== null,
+  )
+  if (alreadyOpen) return true
+  const ready = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(
+          () =>
+            document.querySelector(
+              '[data-testid="ai-dock"] [data-conversation-action="more"]',
+            ) !== null,
+        ),
+      { timeout: 15_000, interval: 200 },
+    )
+    .catch(() => false)
+  if (!ready) return false
+  const openedMenu = await browser.execute(() => {
+    const button = document.querySelector(
+      '[data-testid="ai-dock"] [data-conversation-action="more"]',
+    )
+    if (!(button instanceof HTMLElement)) return false
+    button.click()
+    return true
+  })
+  if (!openedMenu) return false
+  const selected = await browser
+    .waitUntil(
+      async () =>
+        browser.execute(() => {
+          const item = document.querySelector(
+            '[data-conversation-action="tools"]',
+          )
+          if (!(item instanceof HTMLElement)) return false
+          item.click()
+          return true
+        }),
+      { timeout: 10_000, interval: 200 },
+    )
+    .catch(() => false)
+  return selected
+}
+
 async function clickDiagnostics(view) {
   return browser.execute(wanted => {
     const button = document.querySelector(
@@ -268,6 +312,9 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
       })
       return
     }
+    const tools = await openExistingTools()
+    notes.push(`existing tools: ${tools}`)
+    check(tools, 'the existing tools view did not open')
 
     const ready = await waitForDiagnosticsReady()
     notes.push(`diagnostics ready: ${ready}`)

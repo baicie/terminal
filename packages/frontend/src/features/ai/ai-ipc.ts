@@ -140,6 +140,11 @@ export interface GenerateInput {
   context: ApprovedContextForIpc
   toolResult?: string
   /**
+   * Set only when this turn may ask the host for a read-only resource read.
+   * The backend still decides from the action and the host-injected scope.
+   */
+  resourceScope?: 'current-connection-readonly'
+  /**
    * The host/tab/backend-session the user approved the run for.
    *
    * Frontend-only: `generate()` does not serialize this field. The tool turn
@@ -176,6 +181,7 @@ export async function generate(
         profileId: input.profileId,
         action: input.action,
         context: input.context,
+        resourceScope: input.resourceScope,
         toolResult: input.toolResult,
       },
       onEvent: channel,

@@ -21,35 +21,61 @@ use super::{approval_destination_matches, AiFailureKind, AiRuns, ApprovedDestina
 
 #[test]
 fn tools_are_only_enabled_for_the_first_resource_turn() {
-    assert!(super::tools_allowed(AiAction::InspectServerResource, None));
+    assert!(super::tools_allowed(
+        AiAction::InspectServerResource,
+        None,
+        None
+    ));
     assert!(!super::tools_allowed(
         AiAction::InspectServerResource,
         Some("{}"),
+        None,
     ));
-    assert!(!super::tools_allowed(AiAction::ExplainSelection, None));
-    assert!(!super::tools_allowed(AiAction::DraftCommand, None));
+    assert!(!super::tools_allowed(
+        AiAction::ExplainSelection,
+        None,
+        None
+    ));
+    assert!(!super::tools_allowed(AiAction::DraftCommand, None, None));
+    assert!(super::tools_allowed(
+        AiAction::Chat,
+        None,
+        Some(super::ResourceScope::CurrentConnectionReadonly),
+    ));
+    assert!(!super::tools_allowed(AiAction::Chat, None, None));
 }
 
 #[test]
 fn tool_results_are_bounded_and_only_valid_for_resource_inspection() {
-    assert!(super::validate_tool_result(AiAction::InspectServerResource, None).is_ok());
+    assert!(super::validate_tool_result(AiAction::InspectServerResource, None, None).is_ok());
     assert!(super::validate_tool_result(
         AiAction::InspectServerResource,
         Some(&"a".repeat(super::MAX_TOOL_RESULT_BYTES)),
+        None,
     )
     .is_ok());
     for result in [
         "a".repeat(super::MAX_TOOL_RESULT_BYTES + 1),
         "中文".repeat(super::MAX_TOOL_RESULT_BYTES / 3 + 1),
     ] {
-        let failure =
-            super::validate_tool_result(AiAction::InspectServerResource, Some(result.as_str()))
-                .expect_err("an oversized tool result must be refused");
+        let failure = super::validate_tool_result(
+            AiAction::InspectServerResource,
+            Some(result.as_str()),
+            None,
+        )
+        .expect_err("an oversized tool result must be refused");
         assert_eq!(failure.kind, AiFailureKind::BadResponse);
     }
-    let wrong_action = super::validate_tool_result(AiAction::ExplainSelection, Some("host: test"))
-        .expect_err("a tool result on another action must be refused");
+    let wrong_action =
+        super::validate_tool_result(AiAction::ExplainSelection, Some("host: test"), None)
+            .expect_err("a tool result on another action must be refused");
     assert_eq!(wrong_action.kind, AiFailureKind::BadResponse);
+    assert!(super::validate_tool_result(
+        AiAction::Chat,
+        Some("host: test"),
+        Some(super::ResourceScope::CurrentConnectionReadonly),
+    )
+    .is_ok());
 }
 
 #[test]

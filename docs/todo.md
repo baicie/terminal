@@ -1,5 +1,19 @@
 # Terminal 项目待办事项
 
+## Terminal AI 对话与输入预测（2026-12-09）
+
+- [x] 对话式 AI 侧栏接入现有 `RightPanel` 的 `ai` 槽位：消息列表、常驻输入框、工具调用详情、只读报告卡、Markdown/纯文本复制、追问引用、重新采集保留旧报告。
+- [x] 新增 `chat` 动作与有界多轮上下文（历史最多 4 轮、合计 8 KiB；选区 4 KiB），前端先算 SHA-256 再走既有 Rust 审批与端点校验。
+- [x] 资源工具只在用户显式「查看资源」且绑定当前连接只读范围时开放；解释轮恒关闭工具（Rust `tools_allowed` / `validate_tool_result` 同步收紧）。
+- [x] macOS 资源卡真实读取内存：`vm_stat` + `hw.memsize` 的 used/total 对，替换此前恒为 N/A 的占位解析。
+- [x] 保留本地进程/日志入口：对话侧栏「更多操作 → 现有工具」回到原 `AiDock`，`e2e-14` 仍通过。
+- [x] 真实 macOS 回放：`e2e-13` PASS（runId `gui-1796816672622-48911`，两次采集各自 correlation，报告 2 条保留，关闭后终端 canvas/SSH tab/焦点保留）。
+- [ ] 输入预测切片 1（仅设计评审）：macOS 本地 zsh 行内后缀，`→` 接受、可继续编辑/撤销，Enter 只执行原行；见 [终端输入预测设计](../../zeus/docs/internal/design/terminal-ai-conversation/terminal-input-prediction.md)。
+- [ ] 输入预测切片 2：多标签/分屏独立历史、关闭 AI 面板不影响本地续写、断网/无模型配置可用；fish/PowerShell/TUI/隐藏输入保持原行为。
+- [ ] 输入预测切片 3：用户主动请求的模型候选排序，冻结候选表、请求/会话/编辑版本票据校验、超时与晚到丢弃。
+- [ ] 输入预测切片 4：真实输入手感与 p95 延迟测量，再决定是否扩大 shell/远端适配。
+- [ ] Windows WebView2 / Linux WebKitGTK 的对话侧栏与 live-model 场景仍未运行（`NOT_RUN`）。
+
 ## Terminal Next 实施交接（2026-12-03）
 
 ### 2026-12-04 Phase VII 设计与上批次复审

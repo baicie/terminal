@@ -5,6 +5,7 @@ export default {
   'ai.noProfileHint': '请先在设置中添加一个模型配置。',
   'ai.openSettings': '打开设置',
   'ai.action': '操作',
+  'ai.action.chat': '对话',
   'ai.action.explain-selection': '解释选中内容',
   'ai.action.explain-error': '解释错误',
   'ai.action.summarize-output': '总结输出',

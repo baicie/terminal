@@ -35,7 +35,7 @@ export const AI_ACTIONS = [
   'inspect-server-resource',
 ] as const
 
-export type AiAction = (typeof AI_ACTIONS)[number]
+export type AiAction = (typeof AI_ACTIONS)[number] | 'chat'
 
 export type AiRunStatus =
   | 'idle'

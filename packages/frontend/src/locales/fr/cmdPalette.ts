@@ -85,7 +85,7 @@ export default {
   'cmdPalette.openInspector': 'Inspecter le serveur',
   'cmdPalette.openInspectorDesc': 'Informations d’hôte en lecture seule',
   'cmdPalette.openAiDock': 'Ouvrir l’assistant IA',
-  'cmdPalette.openAiDockDesc': 'Interroger le texte sélectionné',
+  'cmdPalette.openAiDockDesc': 'Discuter dans le terminal actuel',
   'cmdPalette.openSnippetDock': 'Ouvrir le panneau des extraits',
   'cmdPalette.openSnippetDockDesc': 'Extraits dans la colonne de droite',
 }

@@ -1,12 +1,7 @@
-import type { CreateSurfacePayload, JsonObject } from '@zeus-web/genui'
-import type { InspectorFailure, InspectorPhase } from './inspector-owner'
-import type { ProbeResult } from '@/features/inspector/server-inspector'
+import type { CreateSurfacePayload } from '@zeus-web/genui'
 import { BASIC_CATALOG_ID, ZEUS_CATALOG_ID } from '@zeus-web/genui'
-import {
-  formatBytes,
-  formatUptime,
-  ratioPercent,
-} from '@/features/inspector/server-inspector'
+
+export { projectPhase, projectProbeResult } from './resource-projection'
 
 export interface ResourceTarget {
   hostId: string
@@ -42,11 +37,18 @@ export interface ResourceCommitMeta {
   readonly sourceLabel?: string
 }
 
+export interface ResourceSurfaceOptions {
+  /** Reports show frozen readings and must not offer a refresh action. */
+  readonly readonly?: boolean
+}
+
 export function createServerResourceSurface(
   target: ResourceTarget,
   labels: ResourceLabels,
   surfaceId = 'terminal-resource-' + target.sessionId,
+  options: ResourceSurfaceOptions = {},
 ): CreateSurfacePayload {
+  const showRefresh = options.readonly !== true
   return {
     surfaceId,
     catalogId: BASIC_CATALOG_ID,
@@ -66,7 +68,7 @@ export function createServerResourceSurface(
           'observed',
           'status',
           'source',
-          'refresh',
+          ...(showRefresh ? ['refresh'] : []),
         ],
       },
       {
@@ -152,23 +154,27 @@ export function createServerResourceSurface(
         variant: 'caption',
         text: { '@path': '/status/source' },
       },
-      {
-        id: 'refresh',
-        component: 'Button',
-        variant: 'primary',
-        child: 'refresh-label',
-        action: {
-          event: {
-            name: 'refresh_inspector',
-            context: {},
-          },
-        },
-      },
-      {
-        id: 'refresh-label',
-        component: 'Text',
-        text: labels.refresh,
-      },
+      ...(showRefresh
+        ? [
+            {
+              id: 'refresh',
+              component: 'Button',
+              variant: 'primary',
+              child: 'refresh-label',
+              action: {
+                event: {
+                  name: 'refresh_inspector',
+                  context: {},
+                },
+              },
+            },
+            {
+              id: 'refresh-label',
+              component: 'Text',
+              text: labels.refresh,
+            },
+          ]
+        : []),
     ],
     dataModel: {
       host: {
@@ -193,108 +199,4 @@ export function createServerResourceSurface(
       },
     },
   }
-}
-
-export function projectProbeResult(
-  result: ProbeResult,
-  labels: ResourceLabels,
-  meta?: ResourceCommitMeta,
-): { readings: JsonObject; status: JsonObject } {
-  const memoryPercent = ratioPercent(
-    result.metrics.memoryUsedBytes,
-    result.metrics.memoryTotalBytes,
-  )
-  const diskPercent = ratioPercent(
-    result.metrics.diskUsedBytes,
-    result.metrics.diskTotalBytes,
-  )
-  return {
-    readings: {
-      memoryPercent,
-      memoryText:
-        labels.memoryDetail +
-        ': ' +
-        formatBytes(result.metrics.memoryUsedBytes) +
-        ' / ' +
-        formatBytes(result.metrics.memoryTotalBytes),
-      diskPercent,
-      diskText:
-        labels.diskDetail +
-        ': ' +
-        formatBytes(result.metrics.diskUsedBytes) +
-        ' / ' +
-        formatBytes(result.metrics.diskTotalBytes),
-      cpuPercent: result.metrics.cpuPercent,
-      load1: result.metrics.load1,
-      uptimeText:
-        labels.uptime + ': ' + formatUptime(result.metrics.uptimeSeconds),
-    },
-    status: {
-      phase: 'ready',
-      text: labels.ready,
-      observedAt:
-        labels.observedAt + ': ' + formatObservedAt(result.observedAt),
-      source:
-        meta?.sourceLabel ??
-        (result.source.length === 0
-          ? ''
-          : labels.source + ': ' + result.source.join(' · ')),
-      ...(meta?.correlationId
-        ? { correlationId: meta.correlationId }
-        : {}),
-      ...(meta?.snapshotDigest
-        ? { snapshotDigest: meta.snapshotDigest }
-        : {}),
-    },
-  }
-}
-
-export function projectPhase(
-  phase: InspectorPhase,
-  lastSuccess: ProbeResult | null,
-  labels: ResourceLabels,
-  failure?: InspectorFailure,
-): JsonObject {
-  if (phase === 'ready') {
-    return { phase, text: labels.ready }
-  }
-  if (phase === 'error') {
-    return {
-      phase,
-      text: failure ? failureText(failure, labels) : labels.failure,
-      observedAt:
-        labels.observedAt +
-        ': ' +
-        (lastSuccess
-          ? formatObservedAt(lastSuccess.observedAt)
-          : labels.notCollected),
-      source: lastSuccess
-        ? labels.source + ': ' + lastSuccess.source.join(' · ')
-        : '',
-    }
-  }
-  return {
-    phase,
-    text: phase === 'loading' ? labels.loading : labels.refreshing,
-    observedAt:
-      labels.observedAt +
-      ': ' +
-      (lastSuccess
-        ? formatObservedAt(lastSuccess.observedAt)
-        : labels.notCollected),
-    source: lastSuccess
-      ? labels.source + ': ' + lastSuccess.source.join(' · ')
-      : '',
-  }
-}
-
-function failureText(
-  failure: InspectorFailure,
-  labels: ResourceLabels,
-): string {
-  return labels.failure + ' · ' + failure
-}
-
-function formatObservedAt(observedAt: number): string {
-  return new Date(observedAt).toLocaleString()
 }
