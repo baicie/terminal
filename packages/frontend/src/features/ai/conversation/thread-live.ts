@@ -18,6 +18,7 @@ import type { ConversationTurn } from './types'
 interface LiveHandlers {
   store: ThreadStore
   owner(): string
+  ignoredRun(runId: string): boolean
   hostLabel(): string | null
   activeTurn(): ConversationTurn | null
   stop(): void
@@ -36,7 +37,8 @@ export function subscribeThreadLive(
   const unsubscribers: Array<() => void> = []
   unsubscribers.push(
     runner.subscribe(run => {
-      const turn = turnForRun(handlers.store, run.runId, run)
+      if (run.runId && handlers.ignoredRun(run.runId)) return
+      const turn = turnForRun(handlers, run)
       if (!turn) return
       if (!turn.runId && run.runId) {
         handlers.store.updateTurn(turn.id, { runId: run.runId })
@@ -123,13 +125,21 @@ function captureLive(handlers: LiveHandlers, id: number): void {
 }
 
 function turnForRun(
-  store: ThreadStore,
-  runId: string,
+  handlers: LiveHandlers,
   run: AiRun,
 ): ConversationTurn | null {
-  if (runId) {
-    const matched = store.snapshot().turns.find(turn => turn.runId === runId)
+  const store = handlers.store
+  if (run.runId) {
+    const matched = store
+      .snapshot()
+      .turns.find(turn => turn.runId === run.runId)
     if (matched) return matched
+  }
+  if (
+    conversationOwnerKey(run.sessionId, run.backendSessionId) !==
+    handlers.owner()
+  ) {
+    return null
   }
   const activeId = store.snapshot().activeId
   if (activeId === null) return null
@@ -137,5 +147,5 @@ function turnForRun(
     store.snapshot().turns.find(turn => turn.id === activeId) ?? null
   if (!active) return null
   if (active.runId && active.runId !== run.runId) return null
-  return active
+  return active.runId === '' && run.status === 'preparing' ? active : null
 }

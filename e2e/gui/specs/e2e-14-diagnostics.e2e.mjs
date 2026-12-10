@@ -361,15 +361,12 @@ describe('the AI dock exposes read-only process and log diagnostics', () => {
         'logs empty: the platform returned no readable entries; the host note is authoritative',
       )
     }
-    const logShot = path.join(screenshotDir, `e2e-14-logs-${Date.now()}.png`)
-    await browser.execute(() => {
-      document
-        .querySelector('[data-testid="genui-diagnostics-log-hint"]')
-        ?.scrollIntoView({ block: 'start' })
-    })
-    await browser.pause(300)
-    await browser.saveScreenshot(logShot)
-    notes.push(`log screenshot: ${logShot}`)
+    /*
+     * Do not save a log-view screenshot. The CI artifact is public and would
+     * archive the remote host's log bodies even when the JSON only records
+     * counts. The final screenshot is taken after the dock closes.
+     */
+    notes.push('log screenshot: omitted (remote host log bodies are not archived)')
 
     const closed = await browser.execute(() => {
       const dockRoot = document.querySelector('[data-testid="ai-dock"]')

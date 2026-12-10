@@ -51,6 +51,18 @@
 | ✅ 已修复 P2 | macOS `vm_stat` 空输出显示 `0%` used | macOS used 必须为正，Rust awk 要求读到页计数；新增解析回归 |
 | 📋 后续 | 真实模型普通追问、三平台 live-model、最终证据重采 | 代码与单测通过；真实 Provider、Windows/Linux 原生结果仍为 `NOT_RUN` |
 
+## 对话侧栏第二轮复审（2026-12-10）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已修复 P1 | 模型目的地自动回退或编辑时仍携带旧上下文 | 预览选择比较 `profileId + endpoint + modelId`；有效目的地变化会停止活动轮并清除历史/引用/选区 |
+| ✅ 已修复 P1 | 手动换模型后第二轮又自动引用旧报告 | 发送开始时不再重置 `omitRefs`；移除引用/历史的选择跨轮保持，除非用户显式重新附带 |
+| ✅ 已修复 P1 | 已展开预览落后于实际选区 | 预览与发送都接收同一个显式 `selectedText` 参数，不再依赖延迟一拍的 runtime 快照 |
+| ✅ 已修复 P2 | Rust 未校验独立 question 与获批正文一致 | Chat 请求要求 `text == question` 或 `text` 以 `question\n\n` 开头，不一致按 `context-changed` 拒绝 |
+| ✅ 已修复 P2 | 上一轮取消回执可能结束新消息 | 停止时记录本轮与 runner 当前 runId；thread-live 忽略这些迟到事件，并校验 session owner |
+| ✅ 已修复 P2 | CI 归档日志视图整窗截图 | e2e-14 截图前隐藏 LogViewer 正文，只截 AI Dock；证据 JSON 仍只记录状态与条数 |
+| 📋 待复验 | 强化后的真实追问与三平台 | 追问断言新增“回答非空且含磁盘读数”；Windows/Linux live-model 仍为 `NOT_RUN` |
+
 ## Phase VII 上批次复审（2026-12-04）
 
 详细设计见 [`docs/design/terminal-next/64-phase-vii-detailed-design.md`](design/terminal-next/64-phase-vii-detailed-design.md)，上批次审查见 [`65-previous-batch-implementation-review.md`](design/terminal-next/65-previous-batch-implementation-review.md)，实现 1 复审见 [`67-implementation-1-review.md`](design/terminal-next/67-implementation-1-review.md)。以下问题在候选冻结前处理。

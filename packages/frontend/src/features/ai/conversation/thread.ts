@@ -4,6 +4,7 @@ import { buildChatText, conversationOwnerKey, selectReferences } from './model'
 import { subscribeThreadLive } from './thread-live'
 import { sendTurn } from './thread-send'
 import { ThreadStore } from './thread-state'
+import { IgnoredRuns, ownsLiveRun } from './run-guard'
 import type {
   ConversationAction,
   ConversationState,
@@ -35,6 +36,7 @@ export class ConversationThread {
   private key = ''
   private sequence = 0
   private cancelled = new Set<number>()
+  private ignoredRuns = new IgnoredRuns()
   private abort: AbortController | null = null
   private runtime: ConversationRuntime | null = null
   private subscribedRunner: AiRunner | null = null
@@ -99,6 +101,8 @@ export class ConversationThread {
     const id = this.state.snapshot().activeId
     if (id === null) return
     this.cancelled.add(id)
+    this.ignoredRuns.add(this.state.turn(id)?.runId)
+    this.ignoredRuns.add(this.runtime?.runner.current().runId)
     this.abort?.abort()
     this.abort = null
     this.runtime?.runner.cancel()
@@ -115,7 +119,9 @@ export class ConversationThread {
      * activeId here let the next send race the still-cancelling run and fail
      * with `run-in-progress`.
      */
-    if (!this.ownsLiveRun(current)) this.state.patch({ activeId: null })
+    if (!ownsLiveRun(current, this.runtime?.runner.current() ?? null)) {
+      this.state.patch({ activeId: null })
+    }
   }
 
   clear(): void {
@@ -128,19 +134,28 @@ export class ConversationThread {
     })
   }
 
-  send(question: string, action: ConversationAction): Promise<void> {
-    return sendTurn(question, action, {
-      store: this.state,
-      owner: () => this.key,
-      runtime: () => this.runtime,
-      nextId: () => ++this.sequence,
-      isCurrent: id => this.isCurrent(id),
-      fail: (id, message) => this.fail(id, message),
-      settleCancelled: id => this.settleCancelled(id),
-      setAbort: controller => {
-        this.abort = controller
+  send(
+    question: string,
+    action: ConversationAction,
+    selectedText?: string | null,
+  ): Promise<void> {
+    return sendTurn(
+      question,
+      action,
+      {
+        store: this.state,
+        owner: () => this.key,
+        runtime: () => this.runtime,
+        nextId: () => ++this.sequence,
+        isCurrent: id => this.isCurrent(id),
+        fail: (id, message) => this.fail(id, message),
+        settleCancelled: id => this.settleCancelled(id),
+        setAbort: controller => {
+          this.abort = controller
+        },
       },
-    })
+      selectedText,
+    )
   }
 
   references(question: string): ResourceReading[] {
@@ -154,7 +169,7 @@ export class ConversationThread {
   }
 
   /** The exact approved text the next send would carry, for the disclosure UI. */
-  preview(question: string): string {
+  preview(question: string, selectedText?: string | null): string {
     const state = this.state.snapshot()
     const runtime = this.runtime
     const text = question.trim()
@@ -165,7 +180,7 @@ export class ConversationThread {
         ? []
         : state.turns.filter(turn => turn.owner === this.key),
       this.references(text),
-      runtime.selectedText,
+      selectedText === undefined ? runtime.selectedText : selectedText,
     )
     return prompt.context
       ? `${prompt.question}\n\n${prompt.context}`
@@ -189,6 +204,7 @@ export class ConversationThread {
       store: this.state,
       owner: () => this.key,
       hostLabel: () => this.runtime?.hostLabel ?? null,
+      ignoredRun: runId => this.ignoredRuns.has(runId),
       activeTurn: () => this.activeTurn(),
       stop: () => this.stop(),
     })
@@ -227,21 +243,6 @@ export class ConversationThread {
     return this.state.snapshot().activeId === id && !this.cancelled.has(id)
   }
 
-  private ownsLiveRun(turn: ConversationTurn | undefined): boolean {
-    const run = this.runtime?.runner.current()
-    if (!run?.runId || !turn) return false
-    if (
-      run.status !== 'preparing' &&
-      run.status !== 'awaiting-context' &&
-      run.status !== 'running' &&
-      run.status !== 'streaming' &&
-      run.status !== 'cancelling'
-    ) {
-      return false
-    }
-    return turn.runId === '' || turn.runId === run.runId
-  }
-
   private settleCancelled(id: number): void {
     this.cancelled.delete(id)
     const turn = this.state.turn(id)
@@ -272,6 +273,8 @@ export class ConversationThread {
     const target = id ?? runTurn?.id ?? null
     if (target !== null) {
       this.cancelled.add(target)
+      this.ignoredRuns.add(this.state.turn(target)?.runId)
+      this.ignoredRuns.add(this.runtime?.runner.current().runId)
       this.abort?.abort()
       this.abort = null
       this.state.updateTurn(target, {

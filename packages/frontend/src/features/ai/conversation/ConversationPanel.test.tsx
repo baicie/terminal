@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '@/locales'
 import { AiRunner, type AiRuntimeDeps } from '../ai-runner'
+import type { GenerateInput } from '../ai-ipc'
 import type { ModelProfilePublic } from '../model-profile'
 import { __resetConversationThreadsForTests, threadForTab } from './store'
 import { ConversationPanel } from './ConversationPanel'
@@ -84,5 +85,79 @@ describe('ConversationPanel', () => {
       expect(screen.getByText('hello from the model')).toBeTruthy()
     })
     expect(screen.getByText('What is this?')).toBeTruthy()
+  })
+
+  it('clears carried context when the effective model changes automatically', async () => {
+    const calls: GenerateInput[] = []
+    const deps: AiRuntimeDeps = {
+      generate: async (input, onEvent) => {
+        calls.push(input)
+        onEvent({ type: 'chunk', text: 'hello from the model' })
+        onEvent({ type: 'done' })
+        return { sent: true }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      visibleBackendSessionId: () => 'ssh-1',
+      onState: () => undefined,
+      nextRunId: () => `run-${calls.length}`,
+    }
+    const runner = new AiRunner(deps)
+    const second = {
+      ...profile,
+      id: 'p-2',
+      name: 'Second',
+      modelId: 'llama3-second',
+    }
+    const view = render(
+      <ConversationPanel
+        runner={runner}
+        profiles={[profile, second]}
+        available
+        selectedText={null}
+        sessionId="tab-1"
+        backendSessionId="ssh-1"
+        hostId="host-1"
+        sshSessionId="ssh-1"
+        hostLabel="Host"
+        onClose={() => undefined}
+        original={<div data-testid="original-tools" />}
+      />,
+    )
+    const input = screen.getByLabelText(/message or ask/i)
+    fireEvent.change(input, { target: { value: 'first question' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await waitFor(() =>
+      expect(screen.getByText('hello from the model')).toBeTruthy(),
+    )
+
+    // The selected row disappears; the hook falls back to the first profile.
+    view.rerender(
+      <ConversationPanel
+        runner={runner}
+        profiles={[second]}
+        available
+        selectedText={null}
+        sessionId="tab-1"
+        backendSessionId="ssh-1"
+        hostId="host-1"
+        sshSessionId="ssh-1"
+        hostLabel="Host"
+        onClose={() => undefined}
+        original={<div data-testid="original-tools" />}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText(/llama3-second/)).toBeTruthy())
+
+    fireEvent.change(screen.getByLabelText(/message or ask/i), {
+      target: { value: 'second question' },
+    })
+    fireEvent.keyDown(screen.getByLabelText(/message or ask/i), {
+      key: 'Enter',
+    })
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]?.context.text).not.toContain('hello from the model')
+    expect(calls[1]?.context.text).not.toContain('first question')
   })
 })

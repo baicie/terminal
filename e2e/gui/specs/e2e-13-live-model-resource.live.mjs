@@ -346,6 +346,14 @@ async function waitForConversationIdle() {
     .catch(() => false)
 }
 
+async function readAnswers() {
+  return browser.execute(() =>
+    Array.from(document.querySelectorAll('[data-testid="ai-answer"]')).map(
+      node => (node.textContent ?? '').trim(),
+    ),
+  )
+}
+
 async function refreshLiveCard(previousObserved) {
   const clicked = await browser.execute(() => {
     const button = document.querySelector('[data-conversation-action="inspect"]')
@@ -605,6 +613,14 @@ describe('a real model drives one native GenUI resource surface', () => {
           report.text === afterFollowUp.reports[index]?.text,
       ),
       'a normal follow-up changed an existing report',
+    )
+    const answers = await readAnswers()
+    const followUpAnswer = answers.at(-1) ?? ''
+    notes.push(`follow-up answer: ${JSON.stringify(followUpAnswer)}`)
+    check(followUpAnswer.length > 0, 'the follow-up returned an empty answer')
+    check(
+      /(10\.5|217\.8|218|228\.3|228|5%)/i.test(followUpAnswer),
+      'the follow-up answer did not contain the measured disk value',
     )
 
     // The UI prints observation time at second precision; leave the previous second
