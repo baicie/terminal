@@ -61,7 +61,7 @@
 | ✅ 已修复 P2 | Rust 未校验独立 question 与获批正文一致 | Chat 请求要求 `text == question` 或 `text` 以 `question\n\n` 开头，不一致按 `context-changed` 拒绝 |
 | ✅ 已修复 P2 | 上一轮取消回执可能结束新消息 | 停止时记录本轮与 runner 当前 runId；thread-live 忽略这些迟到事件，并校验 session owner |
 | ✅ 已修复 P2 | CI 归档日志视图整窗截图 | e2e-14 截图前隐藏 LogViewer 正文，只截 AI Dock；证据 JSON 仍只记录状态与条数 |
-| 📋 待复验 | 强化后的真实追问与三平台 | 追问断言新增“回答非空且含磁盘读数”；Windows/Linux live-model 仍为 `NOT_RUN` |
+| ✅ 已复验 | 强化后的真实追问与三平台 | macOS `e2e-13` runId `gui-1796874512429-11839`：回答含 `217.8 GiB free / 10.5 GiB used / 228.3 GiB total (5%)`；Windows/Linux live-model 仍为 `NOT_RUN` |
 
 ## Phase VII 上批次复审（2026-12-04）
 
