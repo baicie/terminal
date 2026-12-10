@@ -108,7 +108,7 @@ export interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   config: {},
   theme: DEFAULT_APP_THEME,
-  language: 'en',
+  language: 'cn',
   tabs: [],
   splitGroups: [],
   activeTabId: null,
