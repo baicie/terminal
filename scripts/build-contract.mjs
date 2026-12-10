@@ -23,6 +23,7 @@
 // the drift violated: smoke and GUI-E2E builds carry their feature, production carries
 // neither, and `--features` always comes after `--`.
 
+import path from 'node:path'
 import process from 'node:process'
 
 /**
@@ -147,6 +148,29 @@ export function buildRustFeatures({ mode, extraRustFeatures = [] }) {
       'custom-protocol',
     ]),
   ]
+}
+
+/**
+ * Where cargo places the product binary for this build.
+ *
+ * `tauri build --target <triple>` passes the target through to cargo, which writes below
+ * `target/<triple>/<profile>`. Reading only `target/<profile>` therefore measured nothing
+ * for every cross-compiled build and recorded a null binary hash in the manifest.
+ */
+export function buildBinaryPath({
+  root,
+  profile = 'release',
+  target = null,
+  platform = process.platform,
+}) {
+  return path.join(
+    root,
+    'src-tauri',
+    'target',
+    ...(target === null ? [] : [target]),
+    profile,
+    platform === 'win32' ? 'terminal.exe' : 'terminal',
+  )
 }
 
 /** The environment a build of this mode must run with. */
