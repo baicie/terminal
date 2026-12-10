@@ -5,6 +5,7 @@ const EDITABLE_SAFE_ACTIONS = new Set([
   'new-tab',
   'new-local',
   'new-ssh',
+  'open-ai-dock',
 ])
 
 const KEY_NAMES: Record<string, string> = {

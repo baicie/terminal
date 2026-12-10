@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   Tooltip,
   TooltipContent,
@@ -8,6 +8,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getVisibleNavItems, type NavItemConfig } from '@/router/nav-config.tsx'
 import { navTierOf } from '@/router/nav-tier'
+import { isTerminalPath } from '@/router/terminal-route'
 import { useAppStore } from '@/store/app'
 import { useRightPanelStore } from '@/store/right-panel-store'
 
@@ -44,17 +45,12 @@ function railItems(): NavItemConfig[] {
 export function ActivityRail({ className }: { className?: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
   const leftPanel = useAppStore(state => state.leftPanel)
   const setLeftPanel = useAppStore(state => state.setLeftPanel)
   const rightPanel = useRightPanelStore(state => state.rightPanel)
-  const toggleRightPanel = useRightPanelStore(state => state.toggleRightPanel)
+  const setRightPanel = useRightPanelStore(state => state.setRightPanel)
   const items = railItems()
-  const dockLabel =
-    rightPanel === 'none'
-      ? t('nav.sftp')
-      : rightPanel === 'ai'
-        ? `${t('common.close')} ${t('ai.title')}`
-        : t('common.close')
 
   const openConnections = () => {
     const next = leftPanel === 'explorer' ? 'none' : 'explorer'
@@ -122,21 +118,53 @@ export function ActivityRail({ className }: { className?: string }) {
           <button
             type="button"
             onClick={() => {
-              toggleRightPanel()
-              if (rightPanel === 'none') navigate('/terminal')
+              if (rightPanel === 'sftp') {
+                setRightPanel('none')
+                return
+              }
+              setRightPanel('sftp')
+              if (!isTerminalPath(location.pathname)) navigate('/terminal')
             }}
-            aria-pressed={rightPanel !== 'none'}
-            aria-label={dockLabel}
+            aria-pressed={rightPanel === 'sftp'}
+            aria-label={t('nav.sftp')}
             data-testid="rail-sftp"
             className={cn(
               railItemClass(),
-              rightPanel !== 'none' && 'bg-secondary text-foreground',
+              rightPanel === 'sftp' && 'bg-secondary text-foreground',
             )}
           >
             <FilesGlyph />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="right">{dockLabel}</TooltipContent>
+        <TooltipContent side="right">{t('nav.sftp')}</TooltipContent>
+      </Tooltip>
+
+      {/* AI is a dock, not a page: the button opens the conversation panel beside
+          the terminal and keeps the session running underneath. */}
+      <Tooltip delayDuration={300}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={() => {
+              if (rightPanel === 'ai') {
+                setRightPanel('none')
+                return
+              }
+              setRightPanel('ai')
+              if (!isTerminalPath(location.pathname)) navigate('/terminal')
+            }}
+            aria-pressed={rightPanel === 'ai'}
+            aria-label={t('toolbar.aiAssistant')}
+            data-testid="rail-ai"
+            className={cn(
+              railItemClass(),
+              rightPanel === 'ai' && 'bg-secondary text-foreground',
+            )}
+          >
+            <AiGlyph />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">{t('toolbar.aiAssistant')}</TooltipContent>
       </Tooltip>
 
       <div className="my-1 h-px w-5 bg-border/60" aria-hidden="true" />
@@ -220,6 +248,25 @@ function FilesGlyph() {
       className="size-4"
     >
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  )
+}
+
+/** Sparkles: the assistant panel, beside the terminal it reads from. */
+function AiGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+    >
+      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" />
+      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" />
     </svg>
   )
 }

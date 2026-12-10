@@ -30,6 +30,7 @@ export default {
   'toolbar.more': 'More',
   'toolbar.serial': 'Serial',
   'toolbar.commandPalette': 'Command palette',
+  'toolbar.aiAssistant': 'AI assistant',
   'toolbar.commandPlaceholder': 'Search or run a command...',
   'toolbar.split': 'Split',
   'toolbar.settings': 'Settings',

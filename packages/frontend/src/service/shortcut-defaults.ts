@@ -18,6 +18,11 @@ export const builtInActions: ShortcutAction[] = [
     description: 'Open the command palette',
   },
   {
+    id: 'open-ai-dock',
+    name: 'AI Assistant',
+    description: 'Open the AI assistant panel',
+  },
+  {
     id: 'toggle-sidebar',
     name: 'Toggle Sidebar',
     description: 'Show or hide the sidebar',
@@ -141,6 +146,14 @@ export const defaultShortcuts: Shortcut[] = [
     action: 'command-palette',
     enabled: true,
     description: 'Open the command palette',
+  },
+  {
+    id: 'ctrl-shift-a',
+    name: 'AI Assistant',
+    keys: ['Ctrl', 'Shift', 'A'],
+    action: 'open-ai-dock',
+    enabled: true,
+    description: 'Open the AI assistant panel',
   },
   {
     id: 'ctrl-f',
