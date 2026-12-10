@@ -26,7 +26,7 @@
 //!
 //! ## The commands, and the one that is deliberately absent
 //!
-//! - `ai_available` — is this build capable, and is a provider configured?
+//! - `ai_available` — is this build capable of sending?
 //! - `ai_profiles_list` — public fields only, never a reference or a key
 //! - `ai_generate` — one run, streamed over a channel; refuses before sending
 //! - `ai_cancel` — by `request_id`
@@ -359,11 +359,15 @@ impl AiRuns {
     }
 }
 
-/// Is this build capable of sending, and is at least one profile configured?
+/// Is this build capable of sending?
+///
+/// The command itself is only registered when the `ai` feature is compiled, so
+/// reaching it is the capability check. Profile presence is a separate question
+/// answered by `ai_profiles_list`; conflating the two turned "nothing configured
+/// yet" into "this build has no AI" and hid the setup UI.
 #[tauri::command]
-pub async fn ai_available<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
-    let pool = application_pool(&app).await?;
-    Ok(!profile::list(&pool).await?.is_empty())
+pub async fn ai_available<R: Runtime>(_app: AppHandle<R>) -> Result<bool, String> {
+    Ok(true)
 }
 
 /// Every configured profile, public fields only.

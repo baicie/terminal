@@ -153,6 +153,29 @@ fn every_ai_command_is_registered_in_the_production_invoke_handler() {
     }
 }
 
+#[test]
+fn ai_available_describes_the_build_not_the_profile_table() {
+    let source = ai_source();
+    let start = source
+        .find("pub async fn ai_available")
+        .expect("ai_available must exist");
+    let end = source[start..]
+        .find("/// Every configured profile")
+        .map(|offset| start + offset)
+        .expect("ai_profiles_list must follow ai_available");
+    let body = &source[start..end];
+
+    assert!(
+        body.contains("Ok(true)"),
+        "ai_available must report that the compiled command exists"
+    );
+    assert!(
+        !body.contains("profile::list"),
+        "ai_available must not treat an empty profile table as a build without AI; \
+         that hides the setup UI"
+    );
+}
+
 // ## 2. State
 
 #[test]
