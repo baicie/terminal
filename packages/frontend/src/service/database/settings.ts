@@ -10,7 +10,7 @@ const LEGACY_TERMINAL_THEME_LIGHT = 'solarized-light'
 
 export const defaultSettings: AppSettings = {
   theme: DEFAULT_APP_THEME,
-  language: 'en',
+  language: 'cn',
   fontSize: 14,
   fontFamily: 'Menlo, Monaco, "Courier New", monospace',
   cursorStyle: 'block',
