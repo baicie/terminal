@@ -31,6 +31,7 @@ export function useConversationPanel(props: AiDockProps) {
   const [manualCopy, setManualCopy] = useState('')
   const following = useRef(true)
   const scroll = useRef<HTMLDivElement>(null)
+  const destination = useRef<string | null>(null)
   const labels = useMemo(() => labelsFor(product), [product])
   const profile = useMemo(
     () =>
@@ -52,10 +53,26 @@ export function useConversationPanel(props: AiDockProps) {
   const profileMissing =
     props.profiles.length > 0 &&
     !props.profiles.some(item => item.id === profileId)
+  const destinationKey = profile
+    ? `${profile.id}|${profile.endpoint}|${profile.modelId}`
+    : null
 
   useEffect(() => {
     if (profileMissing) setProfileId(props.profiles[0].id)
   }, [profileMissing, props.profiles])
+  useEffect(() => {
+    const previous = destination.current
+    destination.current = destinationKey
+    if (previous === null || previous === destinationKey) return
+    /*
+     * A profile can change without the user reopening the picker: the selected
+     * row may disappear, or an edit can change its endpoint/model. The effective
+     * destination is what matters; never carry the old context to it.
+     */
+    thread.stop()
+    thread.forgetAttachments()
+    setAttach(false)
+  }, [destinationKey, thread])
   useEffect(() => setAttach(Boolean(props.selectedText)), [props.selectedText])
   useConversationFocus(tabId, tools, thread)
   useLayoutEffect(() => {
@@ -113,7 +130,12 @@ export function useConversationPanel(props: AiDockProps) {
       copyConversationText(text, chat('copied'), setManualCopy),
     submit: () => {
       if (busy) thread.stop()
-      else void thread.send(state.draft, 'chat')
+      else
+        void thread.send(
+          state.draft,
+          'chat',
+          attach ? props.selectedText : null,
+        )
     },
     inspect: () =>
       void thread.send(chat('inspectPrompt'), 'inspect-server-resource'),
@@ -122,6 +144,10 @@ export function useConversationPanel(props: AiDockProps) {
       thread.quote(id, chat('followPrompt'))
     },
     retry: (turn: ConversationTurn) =>
-      void thread.send(turn.question, turn.action),
+      void thread.send(
+        turn.question,
+        turn.action,
+        turn.action === 'chat' && attach ? props.selectedText : null,
+      ),
   }
 }

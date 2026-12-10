@@ -46,6 +46,35 @@ fn tools_are_only_enabled_for_the_first_resource_turn() {
 }
 
 #[test]
+fn a_chat_question_must_match_the_approved_text() {
+    assert!(super::chat_question_matches(
+        AiAction::Chat,
+        "How much disk is free?",
+        "How much disk is free?"
+    ));
+    assert!(super::chat_question_matches(
+        AiAction::Chat,
+        "How much disk is free?\n\nReferenced measurements: disk 5%",
+        "How much disk is free?"
+    ));
+    assert!(!super::chat_question_matches(
+        AiAction::Chat,
+        "A different approved body",
+        "How much disk is free?"
+    ));
+    assert!(!super::chat_question_matches(
+        AiAction::Chat,
+        "How much disk is free?",
+        ""
+    ));
+    assert!(super::chat_question_matches(
+        AiAction::ExplainSelection,
+        "kubectl get pods",
+        ""
+    ));
+}
+
+#[test]
 fn tool_results_are_bounded_and_only_valid_for_resource_inspection() {
     assert!(super::validate_tool_result(AiAction::InspectServerResource, None, None).is_ok());
     assert!(super::validate_tool_result(

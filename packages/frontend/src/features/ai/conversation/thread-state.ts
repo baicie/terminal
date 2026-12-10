@@ -33,7 +33,6 @@ export class ThreadStore {
       activeId: turn.id,
       draft: '',
       quoted: null,
-      omitRefs: false,
     })
   }
 

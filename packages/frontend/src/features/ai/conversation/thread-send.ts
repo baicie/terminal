@@ -43,6 +43,7 @@ export async function sendTurn(
   question: string,
   action: ConversationAction,
   hooks: SendHooks,
+  selectedText?: string | null,
 ): Promise<void> {
   const state = hooks.store.snapshot()
   if (state.activeId !== null) return
@@ -77,7 +78,7 @@ export async function sendTurn(
             ? []
             : state.turns.filter(item => item.owner === hooks.owner()),
           refs,
-          runtime.selectedText,
+          selectedText === undefined ? runtime.selectedText : selectedText,
         )
       : { question: text, context: null }
   const approvalText = prompt.context

@@ -165,6 +165,38 @@ describe('conversation thread', () => {
     expect(thread.snapshot().turns[1]?.status).toBe('stopped')
   })
 
+  it('uses the same selected text in the preview and the send', async () => {
+    const calls: GenerateInput[] = []
+    const deps: AiRuntimeDeps = {
+      generate: async (input, onEvent) => {
+        calls.push(input)
+        onEvent({ type: 'chunk', text: 'answer' })
+        onEvent({ type: 'done' })
+        return { sent: true }
+      },
+      cancel: async () => true,
+      visibleSessionId: () => 'tab-1',
+      visibleBackendSessionId: () => 'session-a',
+      onState: () => undefined,
+      nextRunId: () => `run-${calls.length}`,
+    }
+    const thread = new ConversationThread()
+    thread.bind({
+      runner: new AiRunner(deps),
+      profile,
+      hostId: 'host-a',
+      tabId: 'tab-1',
+      backendSessionId: 'session-a',
+      hostLabel: 'Host A',
+      selectedText: null,
+    })
+    const preview = thread.preview('question', 'fresh selection')
+    expect(preview).toContain('fresh selection')
+    await thread.send('question', 'chat', 'fresh selection')
+    await settle()
+    expect(calls[0]?.context.text).toContain('fresh selection')
+  })
+
   it('drops attachments and history after the destination changes', async () => {
     const calls: GenerateInput[] = []
     const deps: AiRuntimeDeps = {

@@ -1,13 +1,13 @@
 {
   "case": "e2e-14",
   "verdict": "PASS",
-  "recordedAt": "2026-12-09T17:47:42.252Z",
-  "runId": "gui-1796838443889-61476",
-  "invocationId": "gui-1796838443889-61476/e2e-14",
+  "recordedAt": "2026-12-10T03:49:45.903Z",
+  "runId": "gui-1796874566875-12348",
+  "invocationId": "gui-1796874566875-12348/e2e-14",
   "provenance": {
-    "sourceFingerprint": "06bfb121a14e48bd482dce2f6f5ab4fce574bb6fc081e37b5cbffeeaee45cffc",
-    "binarySha256": "260e97da3fc910a32b9c4c49040404cdd6b92ce2aaee5396c0d0081fd8e13458",
-    "buildManifestSha256": "6c6970311db359ae32f6569f41431d9977782841565a9c67f52a292595d01928",
+    "sourceFingerprint": "e9ac9d50ae2b7bf8b79ab5b0cbe1b9a66ae53f60c7b429b2dfb8290ffc9a6131",
+    "binarySha256": "1d2ed41a90603efa35295ef5ab81f072bc3c8afd4938c45550d7e4a71fef9109",
+    "buildManifestSha256": "37cc60d0929aa33fbeb39156859d5f3e59cfdb5cf4e4abc3c5cc572600526a6a",
     "runtimePreflightResult": "PASS",
     "workflowRunId": null,
     "jobId": null
@@ -20,19 +20,19 @@
     "osVersion": "Darwin Kernel Version 24.6.0: Tue Apr 21 20:18:14 PDT 2026; root:xnu-11417.140.69.710.16~1/RELEASE_ARM64_T8103"
   },
   "source": {
-    "sha": "759902c8098da71d72964c8b62b55c13c3bcdb28",
-    "branch": "codex/terminal-ai-conversation-fixes",
+    "sha": "37d69b31954c121b7119028af806a6df74ddc39c",
+    "branch": "codex/terminal-ai-conversation-fixes-2",
     "dirty": false
   },
   "binary": {
     "path": "src-tauri/target/release/terminal",
-    "sha256": "260e97da3fc910a32b9c4c49040404cdd6b92ce2aaee5396c0d0081fd8e13458",
-    "bytes": 37831264
+    "sha256": "1d2ed41a90603efa35295ef5ab81f072bc3c8afd4938c45550d7e4a71fef9109",
+    "bytes": 37831744
   },
   "window": null,
   "terminal": null,
   "command": null,
-  "screenshot": "e2e/gui/artifacts/e2e-14/screens/e2e-14-1796838462179.png",
+  "screenshot": "e2e/gui/artifacts/e2e-14/screens/e2e-14-1796874585795.png",
   "extra": {
     "notes": [
       "connect: {\"connected\":true,\"label\":\"E2E Local\",\"remote\":1}",
@@ -40,11 +40,11 @@
       "existing tools: true",
       "diagnostics ready: true",
       "processes click: {\"clicked\":true}",
-      "processes: {\"host\":\"E2E Local\",\"logEntries\":0,\"logs\":false,\"observed\":\"Observed: 2026/12/10 01:47:36\",\"rows\":100,\"status\":\"Collected\",\"summary\":\"Processes: 100\",\"table\":true}",
-      "process screenshot: /Users/[user]/.codex/worktrees/terminal-ai-review-fixes/terminal/e2e/gui/artifacts/e2e-14/screens/e2e-14-processes-1796838457225.png",
+      "processes: {\"host\":\"E2E Local\",\"logEntries\":0,\"logs\":false,\"observed\":\"Observed: 2026/12/10 11:49:40\",\"rows\":100,\"status\":\"Collected\",\"summary\":\"Processes: 100\",\"table\":true}",
+      "process screenshot: /Users/[user]/.codex/worktrees/terminal-ai-review-fixes/terminal/e2e/gui/artifacts/e2e-14/screens/e2e-14-processes-1796874580356.png",
       "logs click: {\"clicked\":true}",
-      "logs: {\"host\":\"E2E Local\",\"logEntries\":61,\"logs\":true,\"observed\":\"Observed: 2026/12/10 01:47:41\",\"rows\":0,\"status\":\"Collected\",\"summary\":\"Logs: 184 · 61 unique · E 18 · W 0 · I 0 · D 166 · Truncated · Host output was truncated at the 32 KiB inspector boundary\",\"table\":false}",
-      "log screenshot: /Users/[user]/.codex/worktrees/terminal-ai-review-fixes/terminal/e2e/gui/artifacts/e2e-14/screens/e2e-14-logs-1796838461258.png",
+      "logs: {\"host\":\"E2E Local\",\"logEntries\":100,\"logs\":true,\"observed\":\"Observed: 2026/12/10 11:49:45\",\"rows\":0,\"status\":\"Collected\",\"summary\":\"Logs: 189 · 100 unique · E 18 · W 0 · I 10 · D 161 · Truncated · Host output was truncated at the 32 KiB inspector boundary\",\"table\":false}",
+      "log screenshot: omitted (remote host log bodies are not archived)",
       "after close: {\"canvas\":true,\"diagnostics\":false,\"remoteTabs\":1}"
     ],
     "failures": []

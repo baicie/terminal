@@ -76,6 +76,26 @@ pub const MAX_CONTEXT_BYTES: usize = 64 * 1024;
 /// The same bound the frontend applies to the bounded resource result.
 pub const MAX_TOOL_RESULT_BYTES: usize = 4 * 1024;
 
+/**
+ * The separate question must be the prefix the approval digest covered.
+ *
+ * For chat the frontend approves `question` or `question\n\n<data>`. Accepting a
+ * different question field would let the renderer change what the model is asked
+ * while the digest still validates the text.
+ */
+fn chat_question_matches(action: prompt::AiAction, text: &str, question: &str) -> bool {
+    if action != prompt::AiAction::Chat {
+        return true;
+    }
+    if question.trim().is_empty() {
+        return false;
+    }
+    text == question
+        || text
+            .strip_prefix(question)
+            .is_some_and(|rest| rest.starts_with("\n\n"))
+}
+
 fn tools_allowed(
     action: prompt::AiAction,
     tool_result: Option<&str>,
@@ -416,6 +436,19 @@ pub async fn ai_generate<R: Runtime>(
     // digest the caller supplied would make this check decorative.
     if digest::digest(&request.context.text) != request.context.content_sha256 {
         return Ok(refused(AiFailureKind::ContextChanged));
+    }
+    if !chat_question_matches(
+        request.action,
+        &request.context.text,
+        &request.context.question,
+    ) {
+        return Ok(GenerateOutcome {
+            sent: false,
+            failure: Some(AiFailure::with_message(
+                AiFailureKind::ContextChanged,
+                "The question does not match the approved text. Review it and send again.",
+            )),
+        });
     }
     if request.context.text.is_empty() {
         // Not `context-too-large`: an empty selection is a different mistake with a

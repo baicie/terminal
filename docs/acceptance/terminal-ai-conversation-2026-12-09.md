@@ -80,11 +80,11 @@
 | 项 | 值 |
 | --- | --- |
 | 结果 | `PASS` |
-| runId | `gui-1796838297638-60549`（source `759902c8`，clean） |
+| runId | `gui-1796874512429-11839`（source `37d69b31`，clean） |
 | 布局 | 1200px `column` / 300px；800px `overlay` / 300px |
-| 第一次采集 | correlation `live:mxgf4rd4-918ea2a3:ai-run-1`，observed `2026/12/10 01:45:13`，内存 `73%`（5.8 / 8.0 GiB），磁盘 `/` `5%`（10.5 / 228.3 GiB），负载 `4.74` |
-| 普通追问 | `PASS`：未新增 `provider.tool_call`，旧报告 correlation/digest/正文保持不变 |
-| 第二次采集 | correlation `live:mxgf4rd4-918ea2a3:ai-run-3`，observed `2026/12/10 01:45:23`，内存 `73%`（5.8 / 8.0 GiB） |
+| 第一次采集 | correlation `live:mxh0p00l-c0ab1435:ai-run-1`，observed `2026/12/10 11:48:46`，内存 `70%`（5.6 / 8.0 GiB），磁盘 `/` `5%`（10.5 / 228.3 GiB），负载 `4.09` |
+| 普通追问 | `PASS`：未新增 `provider.tool_call`，旧报告 correlation/digest/正文保持不变；回答为 `217.8 GiB free / 10.5 GiB used / 228.3 GiB total (5%)` |
+| 第二次采集 | correlation `live:mxh0p00l-c0ab1435:ai-run-3`，observed `2026/12/10 11:48:54`，内存 `70%`（5.6 / 8.0 GiB），负载 `3.76` |
 | 报告保留 | 2 条报告 |
 | 关闭后 | canvas=true、closed=true、focusTerminal=true、remoteTabs=1 |
 
@@ -93,15 +93,15 @@
 | 项 | 值 |
 | --- | --- |
 | 结果 | `PASS` |
-| runId | `gui-1796838443889-61476`（source `759902c8`，clean） |
-| 进程 / 日志 | `100` 行 / 184 条日志（61 组），`Collected` |
+| runId | `gui-1796874566875-12348`（source `37d69b31`，clean） |
+| 进程 / 日志 | `100` 行 / 189 条日志（100 组），`Collected`，observed `2026/12/10 11:49:45` |
+| 日志截图 | 不再归档日志视图；CI 只记录条数与状态，避免公开远端日志正文 |
 | 关闭后 | canvas=true、diagnostics=false、remoteTabs=1 |
 
 截图与 JSON：
 
 - `docs/acceptance/assets/conversation-live-macos-2026-12-10.png`（仅 AI 侧栏，真实模型报告卡）
 - `docs/acceptance/assets/conversation-live-macos-2026-12-10.json`
-- `docs/acceptance/assets/conversation-diagnostics-summary-macos-2026-12-10.png`（仅日志摘要，不包含远端日志正文）
 - `docs/acceptance/assets/conversation-diagnostics-macos-2026-12-10.json`
 
 旧的 `conversation-diagnostics-macos-2026-12-09.png` 因包含远端主机日志正文已从公开

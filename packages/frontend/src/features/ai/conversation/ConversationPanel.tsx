@@ -109,7 +109,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
             turn => turn.status === 'done' && turn.answer.length > 0,
           )
         }
-        preview={thread.preview(state.draft)}
+        preview={thread.preview(
+          state.draft,
+          attach ? props.selectedText : null,
+        )}
         disabled={!profile}
         onDraft={value => thread.draft(value)}
         onSend={submit}
