@@ -18,6 +18,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 
 import {
@@ -25,6 +26,7 @@ import {
   MODE_CAPABILITIES,
   assertBuildMode,
   buildArguments,
+  buildBinaryPath,
   buildEnvironment,
   mayEnterReleasePipeline,
 } from './build-contract.mjs'
@@ -234,5 +236,72 @@ describe('RC TASK 02.3 — the build entry point pins its working directory', ()
     assert.ok(printed.argv.includes('--no-sign'))
     assert.ok(printed.argv.includes('--ci'))
     assert.ok(printed.argv.indexOf('--features') > printed.argv.indexOf('--'))
+  })
+})
+
+describe('RC TASK 02.3 — the manifest measures the binary cargo actually wrote', () => {
+  it('includes the target triple when one is requested', () => {
+    /*
+     * Measured: `--target aarch64-apple-darwin` writes the binary below
+     * `target/aarch64-apple-darwin/release`. The wrapper looked in `target/release`,
+     * recorded `binarySha256: null`, and failed its own contract check even though the
+     * app and DMG had been produced.
+     */
+    assert.equal(
+      buildBinaryPath({
+        root: '/repo',
+        profile: 'release',
+        target: 'aarch64-apple-darwin',
+        platform: 'darwin',
+      }),
+      path.join(
+        '/repo',
+        'src-tauri',
+        'target',
+        'aarch64-apple-darwin',
+        'release',
+        'terminal',
+      ),
+    )
+  })
+
+  it('keeps the host layout when no target is requested', () => {
+    assert.equal(
+      buildBinaryPath({
+        root: '/repo',
+        profile: 'debug',
+        target: null,
+        platform: 'linux',
+      }),
+      path.join('/repo', 'src-tauri', 'target', 'debug', 'terminal'),
+    )
+  })
+
+  it('keeps the Windows executable suffix', () => {
+    assert.equal(
+      buildBinaryPath({
+        root: '/repo',
+        profile: 'release',
+        target: 'x86_64-pc-windows-msvc',
+        platform: 'win32',
+      }),
+      path.join(
+        '/repo',
+        'src-tauri',
+        'target',
+        'x86_64-pc-windows-msvc',
+        'release',
+        'terminal.exe',
+      ),
+    )
+  })
+
+  it('uses that resolution from the build entry point', () => {
+    const entry = readFileSync(new URL('./build-tauri.mjs', import.meta.url), 'utf8')
+    assert.match(
+      entry,
+      /buildBinaryPath\(\{/,
+      'build-tauri.mjs must measure the target-specific binary path',
+    )
   })
 })

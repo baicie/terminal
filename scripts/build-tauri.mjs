@@ -21,6 +21,7 @@ import {
   BUILD_MODES,
   MODE_CAPABILITIES,
   buildArguments,
+  buildBinaryPath,
   buildEnvironment,
   buildRustFeatures,
   mayEnterReleasePipeline,
@@ -195,13 +196,11 @@ async function main() {
      * platform-blind `terminal` path would record `binarySha256: null` and the runtime
      * preflight would then refuse the artifact before a single GUI case ran.
      */
-    const binaryFile = path.join(
+    const binaryFile = buildBinaryPath({
       root,
-      'src-tauri',
-      'target',
       profile,
-      process.platform === 'win32' ? 'terminal.exe' : 'terminal',
-    )
+      target: typeof flags.target === 'string' ? flags.target : null,
+    })
     const fingerprintAfter = await computeSourceFingerprint()
     const fingerprintStable = fingerprintBefore === fingerprintAfter
     if (!fingerprintStable) {
