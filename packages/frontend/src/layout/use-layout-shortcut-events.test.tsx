@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { SHORTCUT_EVENT_PREFIX } from '@/hooks/use-global-shortcuts'
 import { useAppStore } from '@/store/app'
+import { useRightPanelStore } from '@/store/right-panel-store'
 import { useLayoutShortcutEvents } from './use-layout-shortcut-events'
 
 const handlers = {
@@ -28,6 +29,7 @@ function dispatchShortcut(action: string) {
 describe('useLayoutShortcutEvents terminal route guard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useRightPanelStore.setState({ rightPanel: 'none' })
     useAppStore.setState({
       tabs: [
         { id: 'one', label: 'One', type: 'local' },
@@ -79,5 +81,15 @@ describe('useLayoutShortcutEvents terminal route guard', () => {
     dispatchShortcut('close-tab')
 
     expect(useAppStore.getState().tabs.map(tab => tab.id)).toEqual(['two'])
+  })
+
+  it('opens the AI dock from any route', () => {
+    renderHook(() => useLayoutShortcutEvents(handlers), {
+      wrapper: wrapperAt('/hosts'),
+    })
+
+    dispatchShortcut('open-ai-dock')
+
+    expect(useRightPanelStore.getState().rightPanel).toBe('ai')
   })
 })

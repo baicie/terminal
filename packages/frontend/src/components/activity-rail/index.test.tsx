@@ -105,6 +105,20 @@ describe('activity rail', () => {
     expect(useRightPanelStore.getState().rightPanel).toBe('none')
   })
 
+  it('opens the AI dock from the rail and closes it again', () => {
+    renderRail()
+    const ai = screen.getByTestId('rail-ai')
+    expect(ai.tagName).toBe('BUTTON')
+    expect(ai.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(ai)
+    expect(useRightPanelStore.getState().rightPanel).toBe('ai')
+    expect(ai.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(ai)
+    expect(useRightPanelStore.getState().rightPanel).toBe('none')
+  })
+
   it('does not reach the advanced surfaces', () => {
     // Teams, logs, known hosts and vaults live in the navigation panel and the
     // command palette. A permanent rail slot costs terminal width every second.

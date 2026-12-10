@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { SHORTCUT_EVENT_PREFIX } from '@/hooks/use-global-shortcuts'
 import { useAppStore } from '@/store/app'
+import { useRightPanelStore } from '@/store/right-panel-store'
 import { isTerminalPath } from '@/router/terminal-route'
 
 interface LayoutShortcutHandlers {
@@ -51,6 +52,8 @@ export function useLayoutShortcutEvents({
   onOpenHelp,
 }: LayoutShortcutHandlers) {
   const isTerminalRoute = isTerminalPath(useLocation().pathname)
+  const navigate = useNavigate()
+  const setRightPanel = useRightPanelStore(state => state.setRightPanel)
 
   useEffect(() => {
     const onTerminalRoute = (action: () => void) => () => {
@@ -63,6 +66,10 @@ export function useLayoutShortcutEvents({
     )
     const onSplitVertical = onTerminalRoute(() => splitActiveTab('vertical'))
     const onCloseTab = onTerminalRoute(closeActiveTab)
+    const onOpenAiDock = () => {
+      setRightPanel('ai')
+      if (!isTerminalRoute) navigate('/terminal')
+    }
 
     window.addEventListener(
       `${SHORTCUT_EVENT_PREFIX}new-tab`,
@@ -87,6 +94,10 @@ export function useLayoutShortcutEvents({
       onSplitVertical,
     )
     window.addEventListener(`${SHORTCUT_EVENT_PREFIX}close-tab`, onCloseTab)
+    window.addEventListener(
+      `${SHORTCUT_EVENT_PREFIX}open-ai-dock`,
+      onOpenAiDock,
+    )
 
     return () => {
       window.removeEventListener(
@@ -118,8 +129,18 @@ export function useLayoutShortcutEvents({
         `${SHORTCUT_EVENT_PREFIX}close-tab`,
         onCloseTab,
       )
+      window.removeEventListener(
+        `${SHORTCUT_EVENT_PREFIX}open-ai-dock`,
+        onOpenAiDock,
+      )
     }
-  }, [isTerminalRoute, onNewLocalTerminal, onToggleSidebar])
+  }, [
+    isTerminalRoute,
+    navigate,
+    onNewLocalTerminal,
+    onToggleSidebar,
+    setRightPanel,
+  ])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

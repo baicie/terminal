@@ -29,6 +29,7 @@ export default {
   'toolbar.more': '更多',
   'toolbar.serial': '串口',
   'toolbar.commandPalette': '命令面板',
+  'toolbar.aiAssistant': 'AI 助手',
   'toolbar.commandPlaceholder': '搜索或运行命令...',
   'toolbar.split': '分屏',
   'toolbar.settings': '设置',

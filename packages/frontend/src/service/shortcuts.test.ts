@@ -76,6 +76,12 @@ describe('shortcutsService.matchShortcut', () => {
     expect(m?.action).toBe('command-palette')
   })
 
+  it('matches Ctrl+Shift+A → open-ai-dock', () => {
+    const evt = makeKeyEvent('a', { ctrlKey: true, shiftKey: true })
+    const m = shortcutsService.matchShortcut(evt)
+    expect(m?.action).toBe('open-ai-dock')
+  })
+
   it('does not match Ctrl+Shift+K (different modifiers)', () => {
     const evt = makeKeyEvent('k', { ctrlKey: true, shiftKey: true })
     expect(shortcutsService.matchShortcut(evt)).toBeUndefined()
