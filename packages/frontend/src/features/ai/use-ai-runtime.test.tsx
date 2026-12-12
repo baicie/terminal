@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   isAvailable: vi.fn(async () => true),
 }))
 
-vi.mock('@/service/database/ai-profiles', () => ({
-  listModelProfiles: mocks.listProfiles,
+vi.mock('@/service/database/provider-core', () => ({
+  listRuntimeProfiles: mocks.listProfiles,
 }))
 
 vi.mock('./ai-ipc', () => ({

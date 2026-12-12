@@ -19,6 +19,7 @@ import {
   requireMigrationSnapshot,
   type MigrationSnapshot,
 } from './migration-snapshot'
+import { backfillProviderCore } from './provider-core-migration'
 import { traceStage } from './startup-trace'
 
 export interface SqliteConnection {
@@ -54,6 +55,9 @@ const schemaStatements = [
   // `secret_ref` and no column a key could be written into — the design's rule
   // enforced by the schema rather than by a comment.
   `CREATE TABLE IF NOT EXISTS ai_model_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, endpoint TEXT NOT NULL, model_id TEXT NOT NULL, temperature REAL, max_output_tokens INTEGER NOT NULL, timeout_ms INTEGER NOT NULL, streaming INTEGER NOT NULL, secret_ref TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ai_provider_instances (id TEXT PRIMARY KEY, preset_id TEXT NOT NULL, name TEXT NOT NULL, protocol TEXT NOT NULL, base_url TEXT NOT NULL, auth_method TEXT NOT NULL, credential_ref TEXT, enabled INTEGER NOT NULL DEFAULT 1, allow_plaintext_loopback INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'unconfigured', status_detail TEXT, last_tested_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS ai_model_catalog (provider_instance_id TEXT NOT NULL, model_id TEXT NOT NULL, display_name TEXT, source TEXT NOT NULL, context_window INTEGER, max_output_tokens INTEGER, capabilities_json TEXT NOT NULL, reasoning_efforts_json TEXT NOT NULL, deprecated_at INTEGER, observed_at INTEGER NOT NULL, PRIMARY KEY (provider_instance_id, model_id), FOREIGN KEY (provider_instance_id) REFERENCES ai_provider_instances(id) ON DELETE CASCADE)`,
+  `CREATE TABLE IF NOT EXISTS ai_model_profiles_v2 (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider_instance_id TEXT NOT NULL, model_id TEXT NOT NULL, reasoning_effort TEXT, temperature REAL, max_output_tokens INTEGER NOT NULL, timeout_ms INTEGER NOT NULL, streaming INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, FOREIGN KEY (provider_instance_id) REFERENCES ai_provider_instances(id) ON DELETE RESTRICT)`,
 ]
 
 export { columnMigrations } from './connection-schema-migrations'
@@ -229,6 +233,7 @@ export async function initializeCoreSchema(
   }
   for (const statement of schemaStatements.slice(15))
     await database.execute(statement)
+  await backfillProviderCore(database)
   if (pending.length > 0) await clearMigrationMarker(snapshot?.transactionId)
   traceStage('core-schema-finished', schemaStatements.length + ' statement(s) applied')
 }

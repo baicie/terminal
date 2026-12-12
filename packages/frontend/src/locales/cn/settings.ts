@@ -274,4 +274,5 @@ export default {
   'settings.ai.streaming': '流式返回',
   'settings.ai.plaintextRefused':
     '拒绝明文 HTTP 的远程地址：请求会以未加密方式携带终端文本。请改用 HTTPS，或本机上的本地服务。',
+
 }

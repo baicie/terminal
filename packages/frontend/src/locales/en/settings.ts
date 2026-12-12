@@ -291,4 +291,5 @@ export default {
   'settings.ai.streaming': 'Stream the response',
   'settings.ai.plaintextRefused':
     'Plain HTTP to a remote host is refused: the request would carry your terminal text unencrypted. Use HTTPS, or a local server on this machine.',
+
 }

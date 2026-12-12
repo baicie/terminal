@@ -477,7 +477,13 @@ const budgets = {
   // card and three-locale copy). The panel only loads when the user opens the
   // AI dock; initial remains 133.50 KB here. Measured 807.14 KB; 816 leaves
   // the same CI/local delta and one revision of headroom.
-  totalGzip: 816 * 1024,
+  //
+  // 828 KB (was 816 KB). Provider Core's three-level settings UI (provider
+  // instances, model catalog, model profiles) lands in the lazy settings
+  // closure with its forms, status mapping and three-locale copy. Initial
+  // remains 133.49 KB; measured total 821.29 KB, so 828 keeps the same
+  // CI/local delta and one revision of headroom.
+  totalGzip: 828 * 1024,
   maxJavaScriptRaw: 500 * 1024,
 }
 

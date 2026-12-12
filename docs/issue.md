@@ -6,6 +6,16 @@
 
 ---
 
+## AI Provider Core P0 实现（2026-12-11）
+
+| 状态 | 项 | 证据 / 边界 |
+| --- | --- | --- |
+| ✅ 已实现 P0 | ProviderPreset / ProviderInstance / ModelCatalog / ModelProfile v2 分层与旧 profile additive backfill | 新表与幂等 `INSERT OR IGNORE` 迁移；旧 profile id 复用为 instance id，`model:<profileId>:…` Vault key 继续可用 |
+| ✅ 已实现 P0 | Rust Provider Registry、CredentialResolver、公开 DTO | 新增 `preset.rs`、`catalog.rs`、`credential.rs`、`provider.rs`；公开 DTO 不含 secret/credential_ref |
+| ✅ 已实现 P0 | Test Connection 与 profile v2 运行时读取 | `ai_provider_test` 只发最小非终端上下文请求并持久化公开状态；`profile` 优先 v2、回退旧表 |
+| ✅ 已实现 P0 | Provider / Model Catalog / Model Profile 设置页 | 三层 shadcn UI；API Key 写入 Vault 后清空输入，只显示 Configured/Missing |
+| NOT_RUN / P1 | 动态发现、reasoning 请求参数、Anthropic、OpenAI Responses、OAuth、多账号、对外 Gateway | 按 69 的变更规则另立 ADR 与平台证据 |
+
 ## GenUI 远端日志可读性（2026-12-08）
 
 | 状态 | 项 | 证据 / 边界 |
