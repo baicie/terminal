@@ -22,6 +22,7 @@
 use serde::Serialize;
 use sqlx::{Pool, Sqlite};
 
+use super::preset::{get as get_preset, ApiProtocol};
 use crate::credential_ref::{
     parse as parse_credential_ref, CredentialRefParse, CredentialResourceType,
 };
@@ -203,7 +204,7 @@ impl From<ProfileRow> for Profile {
 /// look like a legacy row with a different endpoint.
 const V2_PROFILE_COLUMNS: &str = "p.id, p.name, p.model_id, p.temperature, \
      p.max_output_tokens, p.timeout_ms, p.streaming, p.enabled, \
-     p.provider_instance_id, i.preset_id, i.base_url, i.credential_ref, \
+     p.provider_instance_id, i.preset_id, i.protocol, i.base_url, i.credential_ref, \
      i.enabled AS instance_enabled";
 
 #[derive(sqlx::FromRow)]
@@ -217,6 +218,7 @@ struct V2ProfileRow {
     enabled: bool,
     provider_instance_id: String,
     preset_id: String,
+    protocol: String,
     base_url: String,
     credential_ref: Option<String>,
     instance_enabled: bool,
@@ -226,6 +228,9 @@ struct V2ProfileRow {
 
 impl From<V2ProfileRow> for Profile {
     fn from(row: V2ProfileRow) -> Self {
+        let protocol_supported = ApiProtocol::parse(&row.protocol).is_some_and(|protocol| {
+            get_preset(&row.preset_id).is_some_and(|preset| preset.protocol == protocol)
+        });
         let provider = if row.preset_id.starts_with("anthropic") {
             "anthropic"
         } else if row.preset_id.starts_with("local") {
@@ -244,7 +249,7 @@ impl From<V2ProfileRow> for Profile {
             max_output_tokens: row.max_output_tokens,
             timeout_ms: row.timeout_ms,
             streaming: row.streaming,
-            enabled: row.enabled && row.instance_enabled,
+            enabled: row.enabled && row.instance_enabled && protocol_supported,
         }
     }
 }
@@ -497,6 +502,49 @@ mod tests {
             profile.secret_key().as_deref(),
             Some("model:instance-1:3:password")
         );
+    }
+
+    #[test]
+    fn a_v2_profile_with_an_unsupported_preset_is_disabled() {
+        let unsupported = V2ProfileRow {
+            id: "p-1".into(),
+            name: "Legacy Anthropic".into(),
+            model_id: "claude".into(),
+            temperature: None,
+            max_output_tokens: 64,
+            timeout_ms: 1000,
+            streaming: true,
+            enabled: true,
+            provider_instance_id: "p-1".into(),
+            preset_id: "anthropic-messages".into(),
+            protocol: "openai-chat-completions".into(),
+            base_url: "https://api.anthropic.com/v1".into(),
+            credential_ref: None,
+            instance_enabled: true,
+        };
+        assert!(!Profile::from(unsupported).enabled);
+
+        let supported = V2ProfileRow {
+            preset_id: "custom-openai-compatible".into(),
+            base_url: "https://api.example.com/v1".into(),
+            ..V2ProfileRow {
+                id: "p-2".into(),
+                name: "Custom".into(),
+                model_id: "gpt".into(),
+                temperature: None,
+                max_output_tokens: 64,
+                timeout_ms: 1000,
+                streaming: true,
+                enabled: true,
+                provider_instance_id: "instance-2".into(),
+                preset_id: String::new(),
+                protocol: "openai-chat-completions".into(),
+                base_url: String::new(),
+                credential_ref: None,
+                instance_enabled: true,
+            }
+        };
+        assert!(Profile::from(supported).enabled);
     }
 
     #[test]
