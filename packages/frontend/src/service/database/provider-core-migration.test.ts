@@ -33,7 +33,10 @@ describe('provider core additive backfill', () => {
 
     expect(instances.sql).toContain('secret_ref, 1, 0')
     expect(instances.sql).toContain("THEN 'api-key' ELSE 'none' END")
-    expect(instances.sql).toContain("THEN 'ready' ELSE 'unconfigured' END")
+    expect(instances.sql).toContain(
+      "WHEN provider = 'anthropic' THEN 'unsupported-protocol'",
+    )
+    expect(instances.sql).toContain("THEN 'ready'")
     expect(instances.sql).toContain('created_at, updated_at')
     expect(instances.sql).not.toMatch(/SELECT[^;]*password/i)
   })

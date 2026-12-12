@@ -45,8 +45,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
 
 export function presetFor(presetId: string): ProviderPreset {
   return (
-    PROVIDER_PRESETS.find(preset => preset.id === presetId) ??
-    PROVIDER_PRESETS[0]
+    PROVIDER_PRESETS.find(preset => preset.id === presetId) ?? {
+      id: presetId,
+      displayName: presetId,
+      defaultBaseUrl: '',
+      authMethods: ['api-key'],
+      protocol: 'openai-chat-completions',
+    }
   )
 }
 

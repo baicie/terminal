@@ -42,8 +42,12 @@ const INSTANCE_BACKFILL = `INSERT OR IGNORE INTO ai_provider_instances
     CASE WHEN secret_ref IS NOT NULL AND trim(secret_ref) <> ''
       THEN 'api-key' ELSE 'none' END,
     secret_ref, 1, 0,
-    CASE WHEN secret_ref IS NOT NULL AND trim(secret_ref) <> ''
-      THEN 'ready' ELSE 'unconfigured' END,
+    CASE
+      WHEN provider = 'anthropic' THEN 'unsupported-protocol'
+      WHEN secret_ref IS NOT NULL AND trim(secret_ref) <> ''
+        THEN 'ready'
+      ELSE 'unconfigured'
+    END,
     NULL, NULL, created_at, updated_at
   FROM ai_model_profiles`
 
