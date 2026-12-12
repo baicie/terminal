@@ -14,6 +14,7 @@ import logs from './logs'
 import portForward from './portForward'
 import serial from './serial'
 import settings from './settings'
+import providerSettings from './providerSettings'
 import settingsSections from './settingsSections'
 import sftp from './sftp'
 import snippets from './snippets'
@@ -47,6 +48,7 @@ export default {
   ...portForward,
   ...serial,
   ...settings,
+  ...providerSettings,
   ...settingsSections,
   ...sftp,
   ...snippets,

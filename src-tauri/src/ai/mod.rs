@@ -34,10 +34,14 @@
 //! There is no `ai_read_secret(profile_id)`: a command that answered with a key would
 //! rebuild exactly the exposure this module exists to remove.
 
+mod catalog;
+mod credential;
 mod digest;
 mod endpoint;
+mod preset;
 mod profile;
 mod prompt;
+mod provider;
 mod transport;
 
 #[cfg(all(test, feature = "ai"))]
@@ -48,7 +52,7 @@ mod real_model_tests;
 mod tests;
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -58,6 +62,7 @@ use zeroize::Zeroizing;
 pub use endpoint::{check_endpoint, EndpointVerdict};
 pub use profile::ProfilePublic;
 pub use prompt::AiAction;
+pub use provider::ProviderInstancePublic;
 pub use transport::{AiEvent, CancelFlag};
 
 #[cfg(any(target_os = "macos", windows))]
@@ -377,10 +382,226 @@ pub async fn ai_profiles_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Profi
     profile::list(&pool).await
 }
 
+/// Provider instances, public fields only. The credential reference is not exposed.
+#[tauri::command]
+pub async fn ai_providers_list<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<ProviderInstancePublic>, String> {
+    let pool = application_pool(&app).await?;
+    provider::list(&pool).await
+}
+
 /// Cancel one run by id. A run id that is not in flight is not an error.
 #[tauri::command]
 pub fn ai_cancel(runs: State<'_, AiRuns>, request_id: String) -> bool {
     runs.cancel(&request_id)
+}
+
+/// A Test Connection request. It never carries Terminal context.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTestRequest {
+    pub provider_instance_id: String,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    pub request_id: String,
+}
+
+/// The public result of one connection test. No response body or header is returned.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderTestOutcome {
+    pub status: String,
+    pub message: String,
+    pub latency_ms: u64,
+    pub tested_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn test_status_from_failure(kind: AiFailureKind) -> &'static str {
+    match kind {
+        AiFailureKind::Unauthorized => "unauthorized",
+        AiFailureKind::Forbidden => "forbidden",
+        AiFailureKind::RateLimited => "rate-limited",
+        AiFailureKind::Timeout | AiFailureKind::Offline => "offline",
+        AiFailureKind::BadResponse | AiFailureKind::Incomplete => "unsupported-protocol",
+        AiFailureKind::KeyUnreadable => "missing-credential",
+        AiFailureKind::NoProfile | AiFailureKind::ProfileUnusable => "unconfigured",
+        AiFailureKind::Cancelled => "ready",
+        _ => "offline",
+    }
+}
+
+fn configuration_status(error: &str, damaged: bool) -> &'static str {
+    if error.contains("disabled") {
+        "disabled"
+    } else if error.contains("credential") {
+        if damaged {
+            "damaged-credential-ref"
+        } else {
+            "missing-credential"
+        }
+    } else if error.contains("endpoint") {
+        "endpoint-refused"
+    } else if error.contains("protocol")
+        || error.contains("preset")
+        || error.contains("authentication")
+    {
+        "unsupported-protocol"
+    } else {
+        "unconfigured"
+    }
+}
+
+/// Resolve the public model id for a test: explicit id first, then the first catalog row.
+async fn provider_test_model(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    instance_id: &str,
+    requested: Option<&str>,
+) -> Result<String, String> {
+    if let Some(model) = requested.map(str::trim).filter(|model| !model.is_empty()) {
+        return Ok(model.to_string());
+    }
+    let row = sqlx::query_as::<_, (String,)>(
+        "SELECT model_id FROM ai_model_catalog WHERE provider_instance_id = ? \
+         ORDER BY model_id ASC LIMIT 1",
+    )
+    .bind(instance_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("could not read the model catalog: {error}"))?;
+    row.map(|(model,)| model)
+        .ok_or_else(|| "add a model to this provider before testing".to_string())
+}
+
+async fn persist_provider_test(
+    pool: &sqlx::Pool<sqlx::Sqlite>,
+    instance_id: &str,
+    status: &str,
+    message: &str,
+    tested_at: i64,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE ai_provider_instances SET status = ?, status_detail = ?, \
+         last_tested_at = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(status)
+    .bind(message)
+    .bind(tested_at)
+    .bind(tested_at)
+    .bind(instance_id)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("could not persist the connection test: {error}"))?;
+    Ok(())
+}
+
+/// Test one provider instance with a minimal, non-terminal-context request.
+///
+/// This is a user-triggered action. It persists only the public status summary and
+/// never returns a provider response body.
+#[tauri::command]
+pub async fn ai_provider_test<R: Runtime>(
+    app: AppHandle<R>,
+    runs: State<'_, AiRuns>,
+    request: ProviderTestRequest,
+) -> Result<ProviderTestOutcome, String> {
+    if request.request_id.trim().is_empty() {
+        return Err("a test needs a request id".to_string());
+    }
+    let started = Instant::now();
+    let tested_at = now_ms();
+    let pool = application_pool(&app).await?;
+    let Some(instance) = provider::load(&pool, &request.provider_instance_id).await? else {
+        return Err("That provider instance does not exist.".to_string());
+    };
+    let model_id = provider_test_model(&pool, &instance.id, request.model_id.as_deref()).await?;
+
+    let config_problem = instance.validate_for_use().err();
+    if let Some(problem) = config_problem {
+        let status = configuration_status(
+            &problem,
+            matches!(
+                instance.credential_state(),
+                credential::CredentialState::Damaged
+            ),
+        );
+        persist_provider_test(&pool, &instance.id, status, &problem, tested_at).await?;
+        return Ok(ProviderTestOutcome {
+            status: status.to_string(),
+            message: problem,
+            latency_ms: started.elapsed().as_millis() as u64,
+            tested_at,
+            model_id: Some(model_id),
+        });
+    }
+
+    let api_key = match read_provider_api_key(&app, &instance).await {
+        Ok(key) => key,
+        Err(reason) => {
+            log::warn!("provider test could not read its key: {reason}");
+            let status = "missing-credential";
+            persist_provider_test(&pool, &instance.id, status, status, tested_at).await?;
+            return Ok(ProviderTestOutcome {
+                status: status.to_string(),
+                message: status.to_string(),
+                latency_ms: started.elapsed().as_millis() as u64,
+                tested_at,
+                model_id: Some(model_id),
+            });
+        }
+    };
+
+    let Some(cancel) = runs.register(&request.request_id) else {
+        return Err("Another AI request is already running.".to_string());
+    };
+    let outcome = transport::run(
+        transport::RunRequest {
+            endpoint: instance.base_url.clone(),
+            model_id: model_id.clone(),
+            temperature: None,
+            max_output_tokens: 16,
+            streaming: false,
+            timeout: Duration::from_secs(15),
+            api_key,
+            action: AiAction::Chat,
+            text: "Reply with the single word OK.".to_string(),
+            question: String::new(),
+            tools: false,
+            tool_result: None,
+        },
+        cancel,
+        |_event| {},
+    )
+    .await;
+    runs.finish(&request.request_id);
+
+    let (status, message) = match outcome {
+        Ok(()) => (
+            "reachable".to_string(),
+            "The provider answered.".to_string(),
+        ),
+        Err(failure) => (
+            test_status_from_failure(failure.kind).to_string(),
+            failure.message,
+        ),
+    };
+    persist_provider_test(&pool, &instance.id, &status, &message, tested_at).await?;
+    Ok(ProviderTestOutcome {
+        status,
+        message,
+        latency_ms: started.elapsed().as_millis() as u64,
+        tested_at,
+        model_id: Some(model_id),
+    })
 }
 
 /// Run one generation, streaming events over `on_event`.
@@ -637,6 +858,39 @@ async fn read_profile_api_key<R: Runtime>(
     }
     let secret = read_system_secret(provider, &local_profile, &profile.id, version).await?;
     Ok(secret)
+}
+
+/// Resolve a provider instance's key for Test Connection without crossing IPC.
+async fn read_provider_api_key<R: Runtime>(
+    app: &AppHandle<R>,
+    instance: &provider::ProviderInstance,
+) -> Result<Option<Zeroizing<String>>, String> {
+    let binding = instance.credential_binding();
+    if let Some(key) = binding.vault_key(&instance.id) {
+        return match vault_read_secret(&key) {
+            Ok(value) => Ok(Some(Zeroizing::new(value))),
+            Err(VaultReadError::NotFound) => {
+                Err("the vault does not hold the referenced key".into())
+            }
+            Err(error) => Err(format!("the vault read failed: {}", error.kind())),
+        };
+    }
+    let Some(system) = binding.system_binding() else {
+        return Ok(None);
+    };
+    let local_profile = crate::credential_keychain::local_profile_id(app)?;
+    if let Some(bound) = system.profile_id {
+        if bound != local_profile {
+            return Err("the key is bound to a different local profile".into());
+        }
+    }
+    read_system_secret(
+        system.provider,
+        &local_profile,
+        &instance.id,
+        system.version,
+    )
+    .await
 }
 
 #[cfg(target_os = "macos")]

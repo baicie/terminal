@@ -15,8 +15,8 @@ import {
   publishTerminalSessionId,
 } from '@/features/terminal/services/terminal-session-ids'
 
-vi.mock('@/service/database/ai-profiles', () => ({
-  listModelProfiles: vi.fn(async () => []),
+vi.mock('@/service/database/provider-core', () => ({
+  listRuntimeProfiles: vi.fn(async () => []),
 }))
 
 import { __resetAiRunnerForTests, useAiRuntime } from './use-ai-runtime'

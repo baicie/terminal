@@ -237,7 +237,6 @@ const SettingsView: React.FC<SettingsViewProps> = ({
           onTabChange={selectTab}
           updateSetting={updateSetting}
           onReconnectChange={updateReconnect}
-          aiProfiles={ai.profiles}
           onAiChanged={() => ai.reload()}
         />
 

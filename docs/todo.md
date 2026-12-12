@@ -1,5 +1,13 @@
 # Terminal 项目待办事项
 
+## AI Provider Core（2026-12-11）
+
+- [x] P0-A：ProviderPreset、ProviderInstance、ModelCatalog、ModelProfile v2 与旧 `ai_model_profiles` additive backfill。
+- [x] P0-B：Rust Provider Registry、CredentialResolver、能力/凭据校验、`ai_provider_test`、stream/cancel 复用与公开错误边界。
+- [x] P0-C：Provider Settings、Model Catalog、Model Profile 设置页，API Key 只写 Vault，runtime 消费 v2 profile。
+- [ ] P0 真实验收：使用真实 Provider 记录 Test Connection、生成、取消与迁移回放证据；无 key/网络时标记 `NOT_RUN`。
+- [ ] P1/P2：动态模型发现、reasoning 请求参数、Anthropic、OpenAI Responses、OAuth、多账号与路由，需独立 ADR。
+
 ## Terminal AI 对话与输入预测（2026-12-09）
 
 - [x] 对话式 AI 侧栏接入现有 `RightPanel` 的 `ai` 槽位：消息列表、常驻输入框、工具调用详情、只读报告卡、Markdown/纯文本复制、追问引用、重新采集保留旧报告。

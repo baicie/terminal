@@ -42,6 +42,8 @@ const LEGACY_VERSION: u64 = 0;
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub id: String,
+    /// Set when the row came from `ai_model_profiles_v2`; `None` is a legacy row.
+    pub provider_instance_id: Option<String>,
     pub provider: String,
     pub endpoint: String,
     pub model_id: String,
@@ -71,6 +73,17 @@ enum SecretRef {
 }
 
 impl Profile {
+    /// The id whose Vault namespace owns this profile's secret.
+    ///
+    /// Legacy rows used the profile id. Migrated Provider Core instances reuse the
+    /// legacy profile id, so the key continues to resolve; new instances use their
+    /// own id.
+    fn credential_owner_id(&self) -> &str {
+        self.provider_instance_id
+            .as_deref()
+            .unwrap_or(self.id.as_str())
+    }
+
     /// The vault key a stored API key lives under, or `None` when there is none.
     ///
     /// The shape is the credential boundary's `model:<id>:<version>:password`;
@@ -80,11 +93,14 @@ impl Profile {
             SecretRef::Key {
                 provider, version, ..
             } if provider == "vault" && *version == LEGACY_VERSION => {
-                Some(format!("model:{}:password", self.id))
+                Some(format!("model:{}:password", self.credential_owner_id()))
             }
             SecretRef::Key {
                 provider, version, ..
-            } if provider == "vault" => Some(format!("model:{}:{version}:password", self.id)),
+            } if provider == "vault" => Some(format!(
+                "model:{}:{version}:password",
+                self.credential_owner_id()
+            )),
             SecretRef::Key { .. } | SecretRef::None | SecretRef::Damaged(_) => None,
         }
     }
@@ -113,6 +129,7 @@ impl Profile {
     pub fn public(&self) -> ProfilePublic {
         ProfilePublic {
             id: self.id.clone(),
+            provider_instance_id: self.provider_instance_id.clone(),
             provider: self.provider.clone(),
             endpoint: self.endpoint.clone(),
             model_id: self.model_id.clone(),
@@ -132,6 +149,8 @@ impl Profile {
 #[serde(rename_all = "camelCase")]
 pub struct ProfilePublic {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<String>,
     pub provider: String,
     pub endpoint: String,
     pub model_id: String,
@@ -165,6 +184,7 @@ impl From<ProfileRow> for Profile {
         Self {
             secret: parse_secret_ref(row.secret_ref.as_deref()),
             id: row.id,
+            provider_instance_id: None,
             provider: row.provider,
             endpoint: row.endpoint,
             model_id: row.model_id,
@@ -173,6 +193,58 @@ impl From<ProfileRow> for Profile {
             timeout_ms: row.timeout_ms,
             streaming: row.streaming,
             enabled: row.enabled,
+        }
+    }
+}
+
+/// The v2 row plus the Provider Core fields the runtime needs.
+///
+/// The join is deliberately explicit: a missing instance must not make a profile
+/// look like a legacy row with a different endpoint.
+const V2_PROFILE_COLUMNS: &str = "p.id, p.name, p.model_id, p.temperature, \
+     p.max_output_tokens, p.timeout_ms, p.streaming, p.enabled, \
+     p.provider_instance_id, i.preset_id, i.base_url, i.credential_ref, \
+     i.enabled AS instance_enabled";
+
+#[derive(sqlx::FromRow)]
+struct V2ProfileRow {
+    id: String,
+    model_id: String,
+    temperature: Option<f64>,
+    max_output_tokens: i64,
+    timeout_ms: i64,
+    streaming: bool,
+    enabled: bool,
+    provider_instance_id: String,
+    preset_id: String,
+    base_url: String,
+    credential_ref: Option<String>,
+    instance_enabled: bool,
+    #[allow(dead_code)]
+    name: String,
+}
+
+impl From<V2ProfileRow> for Profile {
+    fn from(row: V2ProfileRow) -> Self {
+        let provider = if row.preset_id.starts_with("anthropic") {
+            "anthropic"
+        } else if row.preset_id.starts_with("local") {
+            "local"
+        } else {
+            "openai-compatible"
+        };
+        Self {
+            secret: parse_secret_ref(row.credential_ref.as_deref()),
+            id: row.id,
+            provider_instance_id: Some(row.provider_instance_id),
+            provider: provider.to_string(),
+            endpoint: row.base_url,
+            model_id: row.model_id,
+            temperature: row.temperature,
+            max_output_tokens: row.max_output_tokens,
+            timeout_ms: row.timeout_ms,
+            streaming: row.streaming,
+            enabled: row.enabled && row.instance_enabled,
         }
     }
 }
@@ -223,8 +295,39 @@ fn parse_secret_ref(raw: Option<&str>) -> SecretRef {
     }
 }
 
-/// Read one profile, or `None` when the id is unknown.
-pub async fn load(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Option<Profile>, String> {
+fn missing_v2_table(error: &str) -> bool {
+    error.contains("no such table: ai_model_profiles_v2")
+        || error.contains("no such table: ai_provider_instances")
+}
+
+async fn load_v2(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Option<Profile>, String> {
+    let sql = format!(
+        "SELECT {V2_PROFILE_COLUMNS} FROM ai_model_profiles_v2 p \
+         JOIN ai_provider_instances i ON i.id = p.provider_instance_id \
+         WHERE p.id = ?"
+    );
+    let row = sqlx::query_as::<_, V2ProfileRow>(&sql)
+        .bind(profile_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| format!("could not read the provider profile: {error}"))?;
+    Ok(row.map(Profile::from))
+}
+
+async fn list_v2(pool: &Pool<Sqlite>) -> Result<Vec<Profile>, String> {
+    let sql = format!(
+        "SELECT {V2_PROFILE_COLUMNS} FROM ai_model_profiles_v2 p \
+         JOIN ai_provider_instances i ON i.id = p.provider_instance_id \
+         ORDER BY p.created_at ASC"
+    );
+    let rows = sqlx::query_as::<_, V2ProfileRow>(&sql)
+        .fetch_all(pool)
+        .await
+        .map_err(|error| format!("could not read the provider profiles: {error}"))?;
+    Ok(rows.into_iter().map(Profile::from).collect())
+}
+
+async fn load_legacy(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Option<Profile>, String> {
     let sql = format!("SELECT {PROFILE_COLUMNS} FROM ai_model_profiles WHERE id = ?");
     let row = sqlx::query_as::<_, ProfileRow>(&sql)
         .bind(profile_id)
@@ -234,16 +337,48 @@ pub async fn load(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Option<Profil
     Ok(row.map(Profile::from))
 }
 
-/// Every profile, public half only.
-pub async fn list(pool: &Pool<Sqlite>) -> Result<Vec<ProfilePublic>, String> {
+async fn list_legacy(pool: &Pool<Sqlite>) -> Result<Vec<Profile>, String> {
     let sql = format!("SELECT {PROFILE_COLUMNS} FROM ai_model_profiles ORDER BY created_at ASC");
     let rows = sqlx::query_as::<_, ProfileRow>(&sql)
         .fetch_all(pool)
         .await
         .map_err(|error| format!("could not read the model profiles: {error}"))?;
-    Ok(rows
+    Ok(rows.into_iter().map(Profile::from).collect())
+}
+
+/// Read one profile, preferring Provider Core v2 and falling back to the legacy row.
+pub async fn load(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Option<Profile>, String> {
+    match load_v2(pool, profile_id).await {
+        Ok(Some(profile)) => Ok(Some(profile)),
+        Ok(None) => load_legacy(pool, profile_id).await,
+        Err(error) if missing_v2_table(&error) => load_legacy(pool, profile_id).await,
+        Err(error) => Err(error),
+    }
+}
+
+/// Every profile, public half only.
+///
+/// A partial migration must not hide a profile. The union keeps every v2 row and
+/// appends any legacy row whose id has not been migrated yet.
+pub async fn list(pool: &Pool<Sqlite>) -> Result<Vec<ProfilePublic>, String> {
+    let v2 = match list_v2(pool).await {
+        Ok(rows) => rows,
+        Err(error) if missing_v2_table(&error) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let legacy = list_legacy(pool).await?;
+    let mut seen: std::collections::HashSet<String> =
+        v2.iter().map(|profile| profile.id.clone()).collect();
+    let mut profiles = v2;
+    for profile in legacy {
+        if seen.insert(profile.id.clone()) {
+            profiles.push(profile);
+        }
+    }
+    profiles.sort_by_key(|profile| profile.id.clone());
+    Ok(profiles
         .into_iter()
-        .map(|row| Profile::from(row).public())
+        .map(|profile| profile.public())
         .collect())
 }
 
@@ -288,6 +423,7 @@ mod tests {
         );
         let profile = Profile {
             id: "p-1".into(),
+            provider_instance_id: None,
             provider: "local".into(),
             endpoint: "http://127.0.0.1:11434/v1".into(),
             model_id: "llama3".into(),
@@ -317,6 +453,7 @@ mod tests {
         );
         let profile = Profile {
             id: "p-1".into(),
+            provider_instance_id: None,
             provider: "local".into(),
             endpoint: "http://127.0.0.1:11434/v1".into(),
             model_id: "llama3".into(),
@@ -335,6 +472,30 @@ mod tests {
                 3,
                 Some("b3a1a4c2-2f83-4f6e-9d5c-1e6c2a7b9f10")
             ))
+        );
+    }
+
+    #[test]
+    fn a_provider_profile_reads_the_key_under_its_instance_namespace() {
+        let parsed = parse_secret_ref(Some(
+            r#"{"kinds":["password"],"provider":"vault","version":3}"#,
+        ));
+        let profile = Profile {
+            id: "profile-1".into(),
+            provider_instance_id: Some("instance-1".into()),
+            provider: "openai-compatible".into(),
+            endpoint: "https://api.example.com/v1".into(),
+            model_id: "gpt".into(),
+            temperature: None,
+            max_output_tokens: 64,
+            timeout_ms: 1000,
+            streaming: true,
+            enabled: true,
+            secret: parsed,
+        };
+        assert_eq!(
+            profile.secret_key().as_deref(),
+            Some("model:instance-1:3:password")
         );
     }
 
@@ -365,6 +526,7 @@ mod tests {
             );
             let profile = Profile {
                 id: "p-1".into(),
+                provider_instance_id: None,
                 provider: "local".into(),
                 endpoint: "http://127.0.0.1:11434/v1".into(),
                 model_id: "llama3".into(),
@@ -390,6 +552,7 @@ mod tests {
     fn the_public_half_has_no_reference_and_no_key() {
         let profile = Profile {
             id: "p-1".into(),
+            provider_instance_id: None,
             provider: "openai-compatible".into(),
             endpoint: "https://api.example.com/v1".into(),
             model_id: "gpt".into(),

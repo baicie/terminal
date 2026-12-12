@@ -511,9 +511,13 @@ pub fn run() {
             #[cfg(feature = "ai")]
             ai::ai_profiles_list,
             #[cfg(feature = "ai")]
+            ai::ai_providers_list,
+            #[cfg(feature = "ai")]
             ai::ai_generate,
             #[cfg(feature = "ai")]
             ai::ai_cancel,
+            #[cfg(feature = "ai")]
+            ai::ai_provider_test,
             // Serial commands
             serial_list,
             serial_baud_rates,

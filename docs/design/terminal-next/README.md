@@ -1,6 +1,6 @@
 ---
 status: canonical-index
-updated: 2026-12-05
+updated: 2026-12-11
 fact_baseline: "main@f0bdfb04020b60abc29968f900c01c5268c319b1"
 scope: "Terminal Next product, architecture, UX, security, acceptance and document governance entry"
 ---
@@ -10,6 +10,8 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 本目录是 Terminal Next 的唯一设计入口。产品与交互目标保存在 00～12。2026-12-03 的实施交接基于 `main@f0bdfb04`，覆盖 Core、系统凭据、内置扩展、可选智能与发布。11 月规格中的“当前实现”均对应其文档头的历史 SHA。
 
 **实现者从 [64 · Phase VII 详细落地设计](64-phase-vii-detailed-design.md) 开始，先阅读 [65 · 上批次实现审查](65-previous-batch-implementation-review.md)、[66 · Phase VII 实施进度](66-phase-vii-implementation-progress.md) 和 [67 · 实现 1 对应实现审查](67-implementation-1-review.md)，再回到 [62 · 实施任务与交付验收](62-delivery-plan.md) 领取切片。** 58～61 给出与生产入口相接的交互、数据和失败处理。候选资格见 [57 · Phase VI](57-phase-vi-release-delivery.md)；旧设计在 [archive](archive/legacy-drafts/)。
+
+Provider Core 的实现状态见 [68 · AI Provider Core 详细设计](68-ai-provider-core-detailed-design.md) 与 [69 · AI Provider Core ADR](69-adr-ai-provider-core.md)。P0 已落地 ProviderPreset/Instance/Catalog/Profile v2、additive backfill、Test Connection 与设置页；P1/P2 仍未实现。
 
 ## 先读什么
 
@@ -49,6 +51,13 @@ scope: "Terminal Next product, architecture, UX, security, acceptance and docume
 | [65 · 上批次实现审查](65-previous-batch-implementation-review.md) | 上批次生产入口、构建契约、迁移结果和 evidence provenance 的问题清单 |
 | [66 · Phase VII 实施进度](66-phase-vii-implementation-progress.md) | P1/P2 修复结果、同指纹 D1/W4/GUI/D2 证据、门禁与未运行边界 |
 | [67 · 实现 1 对应实现审查](67-implementation-1-review.md) | 命令层幂等、workflow 当前 step 环境、GUI 候选身份一致性和 PARTIAL/BLOCKED 失败闭环 |
+
+## Provider Core 文档
+
+| 文件 | 内容 |
+| --- | --- |
+| [68 · AI Provider Core 详细设计](68-ai-provider-core-detailed-design.md) | Provider 分层、模型能力、认证、迁移、Runtime、UI、测试和 P0/P1/P2 交付门禁 |
+| [69 · AI Provider Core ADR](69-adr-ai-provider-core.md) | DSH/Magpie 组合、最小 ModelDriver、CredentialRef、协议范围、feature isolation、迁移、OAuth、重试和 Gateway 决策 |
 
 ## 事实等级
 

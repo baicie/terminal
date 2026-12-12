@@ -1,5 +1,4 @@
 import type { AppSettings } from '@/service/database'
-import type { ModelProfilePublic } from '@/features/ai/model-profile'
 import { useTranslation } from 'react-i18next'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { SettingsTab } from '@/features/settings/settings-catalog'
@@ -11,7 +10,7 @@ import { CredentialStorageStatus } from './credential-storage-status'
 import { DataSettings } from './data-settings'
 import { ExtensionSettings } from './extension-settings'
 import { GeneralSettings } from './general-settings'
-import { ModelProfileEditor } from './ai-profile-editor'
+import { ProviderSettings } from './provider-settings'
 import { StorageSettings } from './storage-settings'
 import { TeamSettings } from './team-settings'
 import { TerminalSettings } from './terminal-settings'
@@ -29,7 +28,6 @@ interface SettingsTabsProps {
     patch: Partial<AppSettings>,
     cleared?: readonly string[],
   ) => void
-  aiProfiles: ModelProfilePublic[]
   onAiChanged: () => Promise<void> | void
 }
 
@@ -39,7 +37,6 @@ export function SettingsTabs({
   onTabChange,
   updateSetting,
   onReconnectChange,
-  aiProfiles,
   onAiChanged,
 }: SettingsTabsProps) {
   const { t } = useTranslation()
@@ -120,7 +117,7 @@ export function SettingsTabs({
       </TabsContent>
 
       <TabsContent value="ai">
-        <ModelProfileEditor profiles={aiProfiles} onChanged={onAiChanged} />
+        <ProviderSettings onChanged={onAiChanged} />
       </TabsContent>
 
       <TabsContent value="about">

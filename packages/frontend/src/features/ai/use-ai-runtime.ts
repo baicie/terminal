@@ -28,7 +28,7 @@ import { useAppStore } from '@/store/app'
 import { AiRunner } from '@/features/ai/ai-runner'
 import { cancelRun, generate, isAvailable } from '@/features/ai/ai-ipc'
 import type { ModelProfilePublic } from '@/features/ai/model-profile'
-import { listModelProfiles } from '@/service/database/ai-profiles'
+import { listRuntimeProfiles } from '@/service/database/provider-core'
 import {
   sessionIdForTab,
   subscribeTerminalSessionIds,
@@ -126,7 +126,7 @@ export function useAiRuntime(): AiRuntime {
   const reload = useCallback(async () => {
     try {
       const [nextProfiles, nextAvailable] = await Promise.all([
-        listModelProfiles(),
+        listRuntimeProfiles(),
         isAvailable().catch(() => null),
       ])
       setProfiles(nextProfiles)

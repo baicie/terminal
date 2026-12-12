@@ -112,8 +112,10 @@ fn every_ai_command_is_registered_in_the_production_invoke_handler() {
     for command in [
         "ai_available",
         "ai_profiles_list",
+        "ai_providers_list",
         "ai_generate",
         "ai_cancel",
+        "ai_provider_test",
     ] {
         assert!(
             handler.contains(&format!("ai::{command}")),
@@ -136,7 +138,7 @@ fn every_ai_command_is_registered_in_the_production_invoke_handler() {
         .filter(|(_, line)| line.contains("ai::ai_"))
         .map(|(index, _)| index)
         .collect();
-    assert_eq!(ai_positions.len(), 4, "unexpected AI command registrations");
+    assert_eq!(ai_positions.len(), 6, "unexpected AI command registrations");
     for position in ai_positions {
         assert!(
             !handler_lines[position].contains("#[cfg"),
@@ -325,7 +327,7 @@ fn no_command_in_the_crate_returns_a_model_key() {
 }
 
 #[test]
-fn the_ai_module_exposes_exactly_the_four_commands() {
+fn the_ai_module_exposes_exactly_the_six_commands() {
     // A new command is a new capability. Counting them makes an addition a deliberate
     // edit rather than something that rides along with a refactor.
     let source = ai_source();
@@ -335,9 +337,9 @@ fn the_ai_module_exposes_exactly_the_four_commands() {
         .collect();
     assert_eq!(
         commands.len(),
-        4,
-        "the AI module should expose exactly four commands (available, list, generate, \
-         cancel); found {}",
+        6,
+        "the AI module should expose exactly six commands (available, profiles list, \
+         providers list, generate, cancel, provider test); found {}",
         commands.len()
     );
     // And none of them is named like a secret reader.

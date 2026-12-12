@@ -239,3 +239,83 @@ it('does not snapshot a database that has no tables yet', async () => {
       .filter(sql => sql.startsWith('CREATE TABLE')),
   ).not.toHaveLength(0)
 })
+
+const PROVIDER_CORE_COLUMNS: Record<string, string[]> = {
+  ai_provider_instances: [
+    'id',
+    'preset_id',
+    'name',
+    'protocol',
+    'base_url',
+    'auth_method',
+    'credential_ref',
+    'enabled',
+    'allow_plaintext_loopback',
+    'status',
+    'status_detail',
+    'last_tested_at',
+    'created_at',
+    'updated_at',
+  ],
+  ai_model_catalog: [
+    'provider_instance_id',
+    'model_id',
+    'display_name',
+    'source',
+    'context_window',
+    'max_output_tokens',
+    'capabilities_json',
+    'reasoning_efforts_json',
+    'deprecated_at',
+    'observed_at',
+  ],
+  ai_model_profiles_v2: [
+    'id',
+    'name',
+    'provider_instance_id',
+    'model_id',
+    'reasoning_effort',
+    'temperature',
+    'max_output_tokens',
+    'timeout_ms',
+    'streaming',
+    'enabled',
+    'created_at',
+    'updated_at',
+  ],
+}
+
+it('creates the three Provider Core tables with the documented columns', async () => {
+  const execute = vi.fn().mockResolvedValue(undefined)
+
+  await initializeCoreSchema({ execute })
+
+  const statements = execute.mock.calls.map(([sql]) => String(sql))
+  for (const [table, columns] of Object.entries(PROVIDER_CORE_COLUMNS)) {
+    const create = statements.find(sql =>
+      sql.startsWith(`CREATE TABLE IF NOT EXISTS ${table} (`),
+    )
+    expect(create, `${table} was not created`).toBeDefined()
+    for (const column of columns) {
+      expect(create, `${table}.${column}`).toContain(column)
+    }
+  }
+})
+
+it('runs the additive Provider Core backfill after every table statement', async () => {
+  const execute = vi.fn().mockResolvedValue(undefined)
+
+  await initializeCoreSchema({ execute })
+
+  const statements = execute.mock.calls.map(([sql]) => String(sql))
+  const lastCreate = statements
+    .map(sql => sql.startsWith('CREATE TABLE'))
+    .lastIndexOf(true)
+  const backfill = statements.filter(sql => sql.startsWith('INSERT OR IGNORE INTO ai_'))
+
+  expect(backfill).toHaveLength(3)
+  expect(statements.indexOf(backfill[0])).toBeGreaterThan(lastCreate)
+  expect(backfill[0]).toContain('ai_provider_instances')
+  expect(backfill[1]).toContain('ai_model_catalog')
+  expect(backfill[2]).toContain('ai_model_profiles_v2')
+})
