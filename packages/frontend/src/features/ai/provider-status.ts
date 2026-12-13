@@ -1,6 +1,6 @@
 import type {
   ProviderStatus,
-  ReasoningEffort,
+  ReasoningLevel,
 } from '@/service/database/provider-core'
 
 export const PROVIDER_STATUS_KEYS: Record<ProviderStatus, string> = {
@@ -19,7 +19,8 @@ export const PROVIDER_STATUS_KEYS: Record<ProviderStatus, string> = {
   disabled: 'settings.provider.status.disabled',
 }
 
-export const REASONING_EFFORT_KEYS: Record<ReasoningEffort, string> = {
+export const REASONING_EFFORT_KEYS: Record<ReasoningLevel, string> = {
+  off: 'settings.provider.effort.off',
   minimal: 'settings.provider.effort.minimal',
   low: 'settings.provider.effort.low',
   medium: 'settings.provider.effort.medium',
@@ -34,6 +35,6 @@ export function providerStatusKey(status: string): string {
   )
 }
 
-export function reasoningEffortKey(effort: ReasoningEffort): string {
+export function reasoningEffortKey(effort: ReasoningLevel): string {
   return REASONING_EFFORT_KEYS[effort]
 }

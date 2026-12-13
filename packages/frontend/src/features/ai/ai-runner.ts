@@ -214,6 +214,10 @@ export class AiRunner {
 
   /** Translate one backend event into a reducer event. */
   private applyBackendEvent(runId: string, event: AiBackendEvent): void {
+    if (event.type === 'reasoning') {
+      this.transition({ type: 'reasoning', runId, reasoning: event.reasoning })
+      return
+    }
     if (event.type === 'chunk') {
       this.transition({ type: 'chunk', runId, text: event.text })
       return

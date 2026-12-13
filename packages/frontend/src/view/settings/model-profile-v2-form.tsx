@@ -11,6 +11,7 @@ import type {
   ProviderInstancePublic,
 } from '@/service/database/provider-core'
 import { ModelProfileModelPicker } from './model-profile-model-picker'
+import { modelProfileV2Problem } from './model-profile-v2-validation'
 import { ErrorNotice } from './provider-shared'
 
 export function ModelProfileV2Form({
@@ -41,52 +42,21 @@ export function ModelProfileV2Form({
     setProblem(null)
   }
   const save = () => {
-    const name = draft.name.trim()
-    if (!name || name.length > PROFILE_LIMITS.nameLength.max) {
-      setProblem(t('settings.provider.profile.nameRequired'))
-      return
-    }
-    if (!draft.providerInstanceId) {
-      setProblem(t('settings.provider.profile.instanceRequired'))
-      return
-    }
-    if (
-      !draft.modelId.trim() ||
-      draft.modelId.trim().length > PROFILE_LIMITS.modelIdLength.max
-    ) {
-      setProblem(t('settings.provider.profile.modelRequired'))
-      return
-    }
-    if (
-      !Number.isInteger(draft.maxOutputTokens) ||
-      draft.maxOutputTokens < PROFILE_LIMITS.maxOutputTokens.min ||
-      draft.maxOutputTokens > PROFILE_LIMITS.maxOutputTokens.max
-    ) {
-      setProblem(t('settings.provider.profile.maxOutputInvalid'))
-      return
-    }
-    if (
-      !Number.isInteger(draft.timeoutMs) ||
-      draft.timeoutMs < PROFILE_LIMITS.timeoutMs.min ||
-      draft.timeoutMs > PROFILE_LIMITS.timeoutMs.max
-    ) {
-      setProblem(t('settings.provider.profile.timeoutInvalid'))
-      return
-    }
-    if (
-      draft.temperature !== null &&
-      (!Number.isFinite(draft.temperature) ||
-        draft.temperature < PROFILE_LIMITS.temperature.min ||
-        draft.temperature > PROFILE_LIMITS.temperature.max)
-    ) {
-      setProblem(t('settings.provider.profile.temperatureInvalid'))
+    const issue = modelProfileV2Problem(draft, t)
+    if (issue) {
+      setProblem(issue)
       return
     }
     onSave({
       ...draft,
-      name,
+      name: draft.name.trim(),
       modelId: draft.modelId.trim(),
-      reasoningEffort: reasoningAllowed ? draft.reasoningEffort : null,
+      reasoningEffort:
+        draft.reasoningEffort === 'off'
+          ? 'off'
+          : reasoningAllowed
+            ? draft.reasoningEffort
+            : null,
       temperature: draft.temperature,
     })
   }

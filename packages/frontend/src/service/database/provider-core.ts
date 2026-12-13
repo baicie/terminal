@@ -13,6 +13,7 @@ export type AuthMethod = 'none' | 'api-key' | 'bearer-token' | 'oauth-device'
 export type ModelSource = 'preset' | 'discovery' | 'manual' | 'legacy'
 export const REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+export type ReasoningLevel = ReasoningEffort | 'off'
 export type ProviderStatus = 'unconfigured' | 'ready' | 'missing-credential' | 'damaged-credential-ref' | 'unsupported-protocol' | 'endpoint-refused' | 'testing' | 'reachable' | 'unauthorized' | 'forbidden' | 'rate-limited' | 'offline' | 'disabled'
 export type CredentialState = 'none' | 'configured' | 'damaged'
 
@@ -40,7 +41,7 @@ export interface ModelDefinitionPublic {
 
 export interface ModelProfileV2Public {
   id: string; name: string; providerInstanceId: string; modelId: string
-  reasoningEffort: ReasoningEffort | null; temperature: number | null
+  reasoningEffort: ReasoningLevel | null; temperature: number | null
   maxOutputTokens: number; timeoutMs: number
   streaming: boolean; enabled: boolean; createdAt: number; updatedAt: number
 }
@@ -129,7 +130,7 @@ function toDefinition(row: CatalogRow): ModelDefinitionPublic {
 function toProfileV2(row: ProfileV2Row): ModelProfileV2Public {
   return {
     id: row.id, name: row.name, providerInstanceId: row.provider_instance_id,
-    modelId: row.model_id, reasoningEffort: row.reasoning_effort as ReasoningEffort | null,
+    modelId: row.model_id, reasoningEffort: row.reasoning_effort as ReasoningLevel | null,
     temperature: row.temperature, maxOutputTokens: row.max_output_tokens,
     timeoutMs: row.timeout_ms, streaming: row.streaming === 1, enabled: row.enabled === 1,
     createdAt: row.created_at, updatedAt: row.updated_at,

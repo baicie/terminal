@@ -50,6 +50,7 @@ export function subscribeThreadLive(
         answer: run.text,
         status,
         ...(run.failure ? { failure: run.failure } : {}),
+        ...(run.reasoning ? { reasoning: run.reasoning } : {}),
       })
       if (current.action === 'inspect-server-resource') {
         captureLive(handlers, current.id)

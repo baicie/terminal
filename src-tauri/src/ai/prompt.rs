@@ -258,6 +258,8 @@ pub struct ChatCompletionBody {
     pub tools: Option<Vec<RuntimeTool>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_choice: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
 
 /// One tool the model may choose, described but **not parameterised** by it.
@@ -476,6 +478,7 @@ mod tests {
             temperature: None,
             tools: None,
             tool_choice: None,
+            reasoning_effort: None,
         };
         let json = serde_json::to_string(&body).unwrap();
         assert!(!json.contains("temperature"));
@@ -486,6 +489,13 @@ mod tests {
         };
         let json = serde_json::to_string(&body).unwrap();
         assert!(json.contains("\"temperature\":0.2"));
+
+        let body = ChatCompletionBody {
+            reasoning_effort: Some("high".into()),
+            ..body
+        };
+        let json = serde_json::to_string(&body).unwrap();
+        assert!(json.contains("\"reasoning_effort\":\"high\""));
     }
 }
 

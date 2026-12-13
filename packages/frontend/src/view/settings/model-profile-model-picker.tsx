@@ -10,14 +10,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { reasoningEffortKey } from '@/features/ai/provider-status'
+import { capabilitySnapshotFor } from '@/features/ai/model-capabilities'
 import {
-  REASONING_EFFORTS,
   type ModelProfileV2Public,
   type ProviderInstancePublic,
   type ModelDefinitionPublic,
-  type ReasoningEffort,
 } from '@/service/database/provider-core'
+import { ModelCapabilitySummary } from './model-capability-summary'
+import { ModelReasoningField } from './model-reasoning-field'
 type ModelMode = 'catalog' | 'manual'
 export function ModelProfileModelPicker({
   draft,
@@ -42,10 +42,11 @@ export function ModelProfileModelPicker({
     mode === 'catalog'
       ? catalog.find(model => model.modelId === draft.modelId)
       : undefined
-  const supportsReasoning = selectedModel?.capabilities.reasoning === true
-  const efforts = selectedModel?.reasoningEfforts.length
-    ? selectedModel.reasoningEfforts
-    : REASONING_EFFORTS
+  const instance =
+    instances.find(candidate => candidate.id === draft.providerInstanceId) ??
+    null
+  const snapshot = capabilitySnapshotFor(instance, selectedModel ?? null)
+  const efforts = snapshot.reasoningLevels
   const chooseInstance = (instanceId: string) => {
     const nextCatalog = catalogs[instanceId] ?? []
     setMode(nextCatalog.length > 0 ? 'catalog' : 'manual')
@@ -152,44 +153,14 @@ export function ModelProfileModelPicker({
           />
         )}
       </div>
-      <div className="space-y-1">
-        <Label htmlFor="profile-reasoning">
-          {t('settings.provider.profile.reasoningEffort')}
-        </Label>
-        <Select
-          value={draft.reasoningEffort ?? '__default__'}
-          onValueChange={value =>
-            onChange({
-              reasoningEffort:
-                value === '__default__' ? null : (value as ReasoningEffort),
-            })
-          }
-          disabled={!supportsReasoning}
-        >
-          <SelectTrigger id="profile-reasoning" className="w-full">
-            <SelectValue
-              placeholder={t('settings.provider.profile.reasoningDefault')}
-            />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__default__">
-              {t('settings.provider.profile.reasoningDefault')}
-            </SelectItem>
-            {efforts.map(effort => (
-              <SelectItem key={effort} value={effort}>
-                {t(reasoningEffortKey(effort))}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">
-          {mode === 'manual'
-            ? t('settings.provider.profile.reasoningUnknown')
-            : supportsReasoning
-              ? t('settings.provider.profile.reasoningAvailable')
-              : t('settings.provider.profile.reasoningUnsupported')}
-        </p>
-      </div>
+      <ModelReasoningField
+        value={draft.reasoningEffort}
+        efforts={efforts}
+        supportsReasoning={snapshot.capabilities.reasoning}
+        mode={mode}
+        onChange={reasoningEffort => onChange({ reasoningEffort })}
+      />
+      <ModelCapabilitySummary snapshot={snapshot} />
     </>
   )
 }

@@ -51,6 +51,29 @@ describe('a normal run', () => {
     expect(state.receivedChunk).toBe(false)
   })
 
+  it('records the host-resolved reasoning level for the current run', () => {
+    const reasoning = {
+      requested: 'high',
+      applied: 'medium',
+      adapterField: 'reasoning_effort',
+      budgetTokens: 4096,
+      fallback: 'lower',
+    }
+    const state = reduceRun(started(), {
+      type: 'reasoning',
+      runId: 'r1',
+      reasoning,
+    })
+    expect(state.reasoning).toEqual(reasoning)
+    expect(
+      reduceRun(state, {
+        type: 'reasoning',
+        runId: 'old-run',
+        reasoning: { ...reasoning, requested: 'low' },
+      }).reasoning,
+    ).toEqual(reasoning)
+  })
+
   it('allows a context-approval pause', () => {
     let state = reduceRun(idleRun(), {
       type: 'prepare',

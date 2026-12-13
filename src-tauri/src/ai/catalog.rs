@@ -23,6 +23,7 @@
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
+use sqlx::{Pool, Sqlite};
 
 /// Reasoning effort values understood by the P0 contract.
 ///
@@ -107,6 +108,157 @@ impl Default for ModelCapabilities {
             max_context_tokens: None,
         }
     }
+}
+
+/// The user-facing reasoning level. `off` is a real choice, distinct from
+/// `provider-default` (which is represented by no stored value).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReasoningLevel {
+    Off,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+}
+
+impl ReasoningLevel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ReasoningLevel::Off => "off",
+            ReasoningLevel::Minimal => "minimal",
+            ReasoningLevel::Low => "low",
+            ReasoningLevel::Medium => "medium",
+            ReasoningLevel::High => "high",
+            ReasoningLevel::Xhigh => "xhigh",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(ReasoningLevel::Off),
+            "minimal" => Some(ReasoningLevel::Minimal),
+            "low" => Some(ReasoningLevel::Low),
+            "medium" => Some(ReasoningLevel::Medium),
+            "high" => Some(ReasoningLevel::High),
+            "xhigh" | "x-high" | "extra-high" => Some(ReasoningLevel::Xhigh),
+            _ => None,
+        }
+    }
+
+    pub const fn budget_tokens(self) -> u32 {
+        match self {
+            ReasoningLevel::Off => 0,
+            ReasoningLevel::Minimal => 1_024,
+            ReasoningLevel::Low => 2_048,
+            ReasoningLevel::Medium => 4_096,
+            ReasoningLevel::High => 8_192,
+            ReasoningLevel::Xhigh => 16_384,
+        }
+    }
+}
+
+/// What was requested and what the OpenAI-compatible adapter can actually send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedReasoning {
+    pub requested: String,
+    pub applied: String,
+    pub adapter_field: Option<String>,
+    pub budget_tokens: Option<u32>,
+    pub fallback: String,
+}
+
+/// The catalog row the runtime needs for capability/reasoning checks.
+#[derive(Debug, Clone)]
+pub struct CatalogEntry {
+    pub capabilities: ModelCapabilities,
+    pub reasoning_efforts: Vec<ReasoningEffort>,
+    pub observed_at: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct CatalogRow {
+    capabilities_json: String,
+    reasoning_efforts_json: String,
+    observed_at: i64,
+}
+
+/// Read one catalog entry. A missing row is `None`; malformed JSON is a public
+/// catalog error and must not be interpreted as "all capabilities supported".
+pub async fn load_entry(
+    pool: &Pool<Sqlite>,
+    provider_instance_id: &str,
+    model_id: &str,
+) -> Result<Option<CatalogEntry>, String> {
+    let row = sqlx::query_as::<_, CatalogRow>(
+        "SELECT capabilities_json, reasoning_efforts_json, observed_at \
+         FROM ai_model_catalog WHERE provider_instance_id = ? AND model_id = ?",
+    )
+    .bind(provider_instance_id)
+    .bind(model_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| format!("could not read the model catalog: {error}"))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let capabilities = serde_json::from_str::<ModelCapabilities>(&row.capabilities_json)
+        .map_err(|_| "the model catalog capabilities are malformed".to_string())?;
+    let reasoning_efforts =
+        serde_json::from_str::<Vec<ReasoningEffort>>(&row.reasoning_efforts_json)
+            .map_err(|_| "the model catalog reasoning levels are malformed".to_string())?;
+    Ok(Some(CatalogEntry {
+        capabilities,
+        reasoning_efforts,
+        observed_at: row.observed_at,
+    }))
+}
+
+/// Resolve a stored reasoning level before the request is sent.
+///
+/// P0 refuses unsupported levels instead of silently mapping them to another
+/// provider field. `None` means "provider default"; `off` means no reasoning
+/// field at all. The caller records the returned pair on the model step.
+pub fn resolve_reasoning(
+    requested: Option<&str>,
+    catalog: Option<&CatalogEntry>,
+) -> Result<Option<AppliedReasoning>, String> {
+    let Some(raw) = requested.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let level =
+        ReasoningLevel::parse(raw).ok_or_else(|| format!("unknown reasoning level `{raw}`"))?;
+    if level == ReasoningLevel::Off {
+        return Ok(Some(AppliedReasoning {
+            requested: level.as_str().to_string(),
+            applied: level.as_str().to_string(),
+            adapter_field: None,
+            budget_tokens: Some(0),
+            fallback: "none".to_string(),
+        }));
+    }
+    let Some(catalog) = catalog else {
+        return Err("the selected model has no capability entry for reasoning".to_string());
+    };
+    if !catalog.capabilities.reasoning
+        || !catalog
+            .reasoning_efforts
+            .iter()
+            .any(|effort| effort.as_str() == level.as_str())
+    {
+        return Err(format!(
+            "model does not support reasoning level `{}`",
+            level.as_str()
+        ));
+    }
+    Ok(Some(AppliedReasoning {
+        requested: level.as_str().to_string(),
+        applied: level.as_str().to_string(),
+        adapter_field: Some("reasoning_effort".to_string()),
+        budget_tokens: Some(level.budget_tokens()),
+        fallback: "none".to_string(),
+    }))
 }
 
 /// The layer a capability value came from.
@@ -500,5 +652,39 @@ mod tests {
             Some(ReasoningEffort::XHigh)
         );
         assert_eq!(ReasoningEffort::parse("unknown"), None);
+    }
+
+    fn reasoning_entry() -> CatalogEntry {
+        CatalogEntry {
+            capabilities: with_reasoning(),
+            reasoning_efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+            observed_at: 1,
+        }
+    }
+
+    #[test]
+    fn off_is_a_real_level_and_never_sends_a_provider_field() {
+        let applied = resolve_reasoning(Some("off"), None).unwrap().unwrap();
+        assert_eq!(applied.requested, "off");
+        assert_eq!(applied.applied, "off");
+        assert_eq!(applied.adapter_field, None);
+        assert_eq!(applied.budget_tokens, Some(0));
+    }
+
+    #[test]
+    fn a_catalog_supported_level_maps_to_the_provider_field() {
+        let applied = resolve_reasoning(Some("high"), Some(&reasoning_entry()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(applied.requested, "high");
+        assert_eq!(applied.applied, "high");
+        assert_eq!(applied.adapter_field.as_deref(), Some("reasoning_effort"));
+        assert_eq!(applied.budget_tokens, Some(8_192));
+    }
+
+    #[test]
+    fn unsupported_or_unknown_levels_are_refused_before_sending() {
+        assert!(resolve_reasoning(Some("xhigh"), Some(&reasoning_entry())).is_err());
+        assert!(resolve_reasoning(Some("high"), None).is_err());
     }
 }

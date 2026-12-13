@@ -49,6 +49,7 @@ pub struct Profile {
     pub endpoint: String,
     pub model_id: String,
     pub temperature: Option<f64>,
+    pub reasoning_effort: Option<String>,
     pub max_output_tokens: i64,
     pub timeout_ms: i64,
     pub streaming: bool,
@@ -135,6 +136,7 @@ impl Profile {
             endpoint: self.endpoint.clone(),
             model_id: self.model_id.clone(),
             temperature: self.temperature,
+            reasoning_effort: self.reasoning_effort.clone(),
             max_output_tokens: self.max_output_tokens,
             timeout_ms: self.timeout_ms,
             streaming: self.streaming,
@@ -156,6 +158,8 @@ pub struct ProfilePublic {
     pub endpoint: String,
     pub model_id: String,
     pub temperature: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     pub max_output_tokens: i64,
     pub timeout_ms: i64,
     pub streaming: bool,
@@ -190,6 +194,7 @@ impl From<ProfileRow> for Profile {
             endpoint: row.endpoint,
             model_id: row.model_id,
             temperature: row.temperature,
+            reasoning_effort: None,
             max_output_tokens: row.max_output_tokens,
             timeout_ms: row.timeout_ms,
             streaming: row.streaming,
@@ -203,6 +208,7 @@ impl From<ProfileRow> for Profile {
 /// The join is deliberately explicit: a missing instance must not make a profile
 /// look like a legacy row with a different endpoint.
 const V2_PROFILE_COLUMNS: &str = "p.id, p.name, p.model_id, p.temperature, \
+     p.reasoning_effort, \
      p.max_output_tokens, p.timeout_ms, p.streaming, p.enabled, \
      p.provider_instance_id, i.preset_id, i.protocol, i.base_url, i.credential_ref, \
      i.enabled AS instance_enabled";
@@ -212,6 +218,7 @@ struct V2ProfileRow {
     id: String,
     model_id: String,
     temperature: Option<f64>,
+    reasoning_effort: Option<String>,
     max_output_tokens: i64,
     timeout_ms: i64,
     streaming: bool,
@@ -246,6 +253,7 @@ impl From<V2ProfileRow> for Profile {
             endpoint: row.base_url,
             model_id: row.model_id,
             temperature: row.temperature,
+            reasoning_effort: row.reasoning_effort,
             max_output_tokens: row.max_output_tokens,
             timeout_ms: row.timeout_ms,
             streaming: row.streaming,
@@ -433,6 +441,7 @@ mod tests {
             endpoint: "http://127.0.0.1:11434/v1".into(),
             model_id: "llama3".into(),
             temperature: None,
+            reasoning_effort: None,
             max_output_tokens: 64,
             timeout_ms: 1000,
             streaming: false,
@@ -463,6 +472,7 @@ mod tests {
             endpoint: "http://127.0.0.1:11434/v1".into(),
             model_id: "llama3".into(),
             temperature: None,
+            reasoning_effort: None,
             max_output_tokens: 64,
             timeout_ms: 1000,
             streaming: false,
@@ -492,6 +502,7 @@ mod tests {
             endpoint: "https://api.example.com/v1".into(),
             model_id: "gpt".into(),
             temperature: None,
+            reasoning_effort: Some("high".into()),
             max_output_tokens: 64,
             timeout_ms: 1000,
             streaming: true,
@@ -511,6 +522,7 @@ mod tests {
             name: "Legacy Anthropic".into(),
             model_id: "claude".into(),
             temperature: None,
+            reasoning_effort: None,
             max_output_tokens: 64,
             timeout_ms: 1000,
             streaming: true,
@@ -532,6 +544,7 @@ mod tests {
                 name: "Custom".into(),
                 model_id: "gpt".into(),
                 temperature: None,
+                reasoning_effort: None,
                 max_output_tokens: 64,
                 timeout_ms: 1000,
                 streaming: true,
@@ -579,6 +592,7 @@ mod tests {
                 endpoint: "http://127.0.0.1:11434/v1".into(),
                 model_id: "llama3".into(),
                 temperature: None,
+                reasoning_effort: None,
                 max_output_tokens: 64,
                 timeout_ms: 1000,
                 streaming: false,
@@ -605,6 +619,7 @@ mod tests {
             endpoint: "https://api.example.com/v1".into(),
             model_id: "gpt".into(),
             temperature: Some(0.2),
+            reasoning_effort: None,
             max_output_tokens: 512,
             timeout_ms: 30_000,
             streaming: true,

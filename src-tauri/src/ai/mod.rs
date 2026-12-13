@@ -196,6 +196,8 @@ pub enum AiFailureKind {
     FeatureDisabled,
     /// A run with this request id is already in flight.
     Busy,
+    /// The selected model cannot satisfy a requested capability.
+    CapabilityUnsupported,
     /// The stream ended without the provider's own completion signal.
     ///
     /// Distinct from `BadResponse`, which means "nothing usable arrived". Here the
@@ -236,6 +238,9 @@ impl AiFailureKind {
             }
             AiFailureKind::FeatureDisabled => "AI is not enabled in this build of the app.",
             AiFailureKind::Busy => "Another request is already running. Wait for it or cancel it.",
+            AiFailureKind::CapabilityUnsupported => {
+                "The selected model does not support that capability."
+            }
         }
     }
 }
@@ -577,6 +582,8 @@ pub async fn ai_provider_test<R: Runtime>(
             question: String::new(),
             tools: false,
             tool_result: None,
+            reasoning_effort: None,
+            applied_reasoning: None,
         },
         cancel,
         |_event| {},
@@ -746,6 +753,34 @@ pub async fn ai_generate<R: Runtime>(
         return Ok(refused(AiFailureKind::KeyUnreadable));
     }
 
+    let catalog_entry = catalog::load_entry(
+        &pool,
+        profile.provider_instance_id.as_deref().unwrap_or_default(),
+        &profile.model_id,
+    )
+    .await?;
+    let applied_reasoning = match catalog::resolve_reasoning(
+        profile.reasoning_effort.as_deref(),
+        catalog_entry.as_ref(),
+    ) {
+        Ok(reasoning) => reasoning,
+        Err(message) => {
+            return Ok(GenerateOutcome {
+                sent: false,
+                failure: Some(AiFailure::with_message(
+                    AiFailureKind::CapabilityUnsupported,
+                    message,
+                )),
+            })
+        }
+    };
+    let reasoning_effort = applied_reasoning.as_ref().and_then(|reasoning| {
+        reasoning
+            .adapter_field
+            .as_ref()
+            .map(|_| reasoning.applied.clone())
+    });
+
     // ---- the key, read here and never returned ----
     let api_key = match read_profile_api_key(&app, &profile).await {
         Ok(key) => key,
@@ -773,6 +808,8 @@ pub async fn ai_generate<R: Runtime>(
         question: request.context.question,
         tools: allow_tools,
         tool_result: request.tool_result,
+        reasoning_effort,
+        applied_reasoning,
     };
 
     // Registered *before* the first byte so a Cancel that arrives while the request

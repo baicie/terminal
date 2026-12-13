@@ -28,6 +28,7 @@ use std::time::Duration;
 use serde::Serialize;
 use zeroize::Zeroizing;
 
+use super::catalog::AppliedReasoning;
 use super::prompt::{
     build_messages_with_tool_result, resource_tool, ChatCompletionBody, RESOURCE_TOOL_NAME,
 };
@@ -117,6 +118,8 @@ impl CancelFlag {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AiEvent {
+    /// The host-resolved reasoning level, emitted before the request is sent.
+    Reasoning { reasoning: AppliedReasoning },
     /// A piece of the answer.
     Chunk { text: String },
     /// The model chose the one registered resource tool.
@@ -149,6 +152,10 @@ pub struct RunRequest {
     pub tools: bool,
     /// A bounded, host-produced tool result for the second pass.
     pub tool_result: Option<String>,
+    /// The provider-extension value to send for reasoning, when supported.
+    pub reasoning_effort: Option<String>,
+    /// The public requested/applied pair emitted before the socket opens.
+    pub applied_reasoning: Option<AppliedReasoning>,
 }
 
 /// Map an HTTP status onto the app's failure vocabulary.
@@ -431,7 +438,11 @@ pub async fn run(
         temperature: request.temperature,
         tools: request.tools.then(|| vec![resource_tool()]),
         tool_choice: request.tools.then_some("auto"),
+        reasoning_effort: request.reasoning_effort.clone(),
     };
+    if let Some(reasoning) = request.applied_reasoning.clone() {
+        emit(AiEvent::Reasoning { reasoning });
+    }
     let url = super::endpoint::chat_completions_url(&request.endpoint);
     let http = client(request.timeout);
 
