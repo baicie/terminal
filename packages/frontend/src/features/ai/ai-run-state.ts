@@ -1,5 +1,4 @@
 import type { AppliedReasoning } from './ai-ipc'
-
 /**
  * One AI run at a time per dock, with every way it can end accounted for.
  *
