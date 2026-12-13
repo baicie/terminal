@@ -35,6 +35,7 @@
 - Rust 新增 preset/catalog/credential/provider 原语，`profile` 优先读取 v2 并回退旧表；`ai_provider_test` 是无终端上下文的独立连接测试。
 - 设置页改为 Provider 实例 → 模型目录 → 模型配置三层，API Key 仍只写入 Vault；`useAiRuntime` 消费 v2 runtime profile。
 - 模型目录能力摘要、`off/minimal/low/medium/high/xhigh` 思考等级和 Rust `reasoning_effort` 映射已接通；不支持的能力在发请求前拒绝，实际等级通过运行事件回传。
+- 设置页支持用户主动调用 OpenAI-compatible `/models` 发现模型；AI 对话把一次 turn 投影为 Model → Tool → Card → Answer 步骤时间线。
 - P1/P2（动态模型发现/probe、Anthropic、OpenAI Responses、OAuth、多账号、Gateway）仍未实现，不得由本状态推导为已验收。
 
 ### 历史快照（以下记录按原日期解读）

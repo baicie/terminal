@@ -731,7 +731,12 @@ describe('the request that crosses the boundary', () => {
       modelId: 'llama3',
     })
     const serialised = JSON.stringify(request)
-    expect(serialised).not.toMatch(/apiKey|authorization|sk-/i)
+    // Check field names, not the random run id: an id can legitimately contain
+    // the substrings "sk-" without being a key.
+    expect(serialised).not.toMatch(
+      /"(apiKey|authorization|secret|secretRef)"\s*:/i,
+    )
+    expect(serialised).not.toContain('sk-test')
     // The destination is an approval snapshot, not an override: the backend still
     // uses the row it re-reads, after comparing these values.
     expect(serialised).not.toMatch(/temperature|maxOutputTokens|timeoutMs/)

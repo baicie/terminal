@@ -89,6 +89,7 @@ export function ProviderSettings({
                 : []
             }
             onSaved={instanceId => void state.savedInstance(instanceId)}
+            onRefresh={() => state.changed()}
             onCancel={() => state.setEditing(null)}
           />
         ) : null}

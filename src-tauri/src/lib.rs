@@ -518,6 +518,8 @@ pub fn run() {
             ai::ai_cancel,
             #[cfg(feature = "ai")]
             ai::ai_provider_test,
+            #[cfg(feature = "ai")]
+            ai::ai_models_discover,
             // Serial commands
             serial_list,
             serial_baud_rates,

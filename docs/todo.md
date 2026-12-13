@@ -6,6 +6,7 @@
 - [x] P0-B：Rust Provider Registry、CredentialResolver、能力/凭据校验、`ai_provider_test`、stream/cancel 复用与公开错误边界。
 - [x] P0-C：Provider Settings、Model Catalog、Model Profile 设置页，API Key 只写 Vault，runtime 消费 v2 profile。
 - [x] 能力/思考等级切片：目录能力摘要、off–xhigh 选择、Rust catalog 校验、`reasoning_effort` 请求字段与 requested/applied 事件。
+- [x] 模型发现与步骤投影：用户主动 `/models` 发现、能力摘要、Model/Tool/Card/Final 时间线。
 - [ ] P0 真实验收：使用真实 Provider 记录 Test Connection、生成、取消与迁移回放证据；无 key/网络时标记 `NOT_RUN`。
 - [ ] P1/P2：动态模型发现/probe、Anthropic、OpenAI Responses、OAuth、多账号与路由，需独立 ADR。
 

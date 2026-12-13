@@ -77,6 +77,11 @@ export default {
     'Saisissez un ID de modèle à tester.',
   'settings.provider.instance.testFailedPublic':
     'Le test de connexion a échoué. La réponse du fournisseur n’est pas affichée.',
+  'settings.provider.instance.discover': 'Découvrir les modèles',
+  'settings.provider.instance.discovering': 'Découverte…',
+  'settings.provider.instance.discovered': '{{count}} modèle(s) enregistré(s)',
+  'settings.provider.instance.discoverRequiresSave':
+    'Enregistrez ce fournisseur avant de découvrir les modèles.',
   'settings.provider.instance.testLatency': '{{ms}} ms',
   'settings.provider.instance.testAt': 'Dernier test {{date}}',
   'settings.provider.instance.nameRequired':
