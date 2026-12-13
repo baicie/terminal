@@ -11,6 +11,14 @@ export default {
   'settings.provider.catalogTitle': 'Catalogue de modèles',
   'settings.provider.catalogDescription':
     'Modèles exposés par le fournisseur sélectionné. Les entrées manuelles affichent des capacités inconnues.',
+  'settings.provider.capability.title': 'Capacités du modèle',
+  'settings.provider.capability.unknown': 'Capacités inconnues',
+  'settings.provider.capability.source': 'Source',
+  'settings.provider.capability.source.catalog': 'catalogue de modèles',
+  'settings.provider.capability.source.user-override': 'surcharge utilisateur',
+  'settings.provider.capability.source.unknown': 'inconnue',
+  'settings.provider.capability.context': 'Contexte {{tokens}}',
+  'settings.provider.capability.observedAt': 'mis à jour {{date}}',
   'settings.provider.catalogNoInstance': 'Sélectionnez une instance',
   'settings.provider.catalogNoInstanceHint':
     'Le catalogue de modèles appartient à une instance de fournisseur.',
@@ -170,6 +178,7 @@ export default {
   'settings.provider.profile.temperatureInvalid':
     'La température doit être comprise entre 0 et 2, ou vide.',
   'settings.provider.effort.minimal': 'Minimal',
+  'settings.provider.effort.off': 'Désactivé',
   'settings.provider.effort.low': 'Faible',
   'settings.provider.effort.medium': 'Moyen',
   'settings.provider.effort.high': 'Élevé',

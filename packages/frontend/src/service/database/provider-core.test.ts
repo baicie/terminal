@@ -551,6 +551,7 @@ describe('runtime profiles', () => {
       timeoutMs: 60_000,
       streaming: false,
       secretRef: null,
+      reasoningEffort: null,
       enabled: true,
       createdAt: 10,
       updatedAt: 20,

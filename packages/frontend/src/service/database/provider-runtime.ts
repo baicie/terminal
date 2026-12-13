@@ -18,6 +18,7 @@ interface RuntimeRow {
   timeout_ms: number
   streaming: number
   enabled: number
+  reasoning_effort: string | null
   created_at: number
   updated_at: number
   preset_id: string
@@ -59,6 +60,7 @@ function toRuntimeProfile(row: RuntimeRow): ModelProfilePublic {
     timeoutMs: row.timeout_ms,
     streaming: row.streaming === 1,
     secretRef: row.credential_ref,
+    reasoningEffort: row.reasoning_effort as ModelProfilePublic['reasoningEffort'],
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -69,7 +71,8 @@ function toRuntimeProfile(row: RuntimeRow): ModelProfilePublic {
 export async function listRuntimeProfiles(): Promise<ModelProfilePublic[]> {
   const rows = await select<RuntimeRow>(
     `SELECT p.id, p.name, p.model_id, c.model_id AS catalog_model_id, p.temperature,
-       p.max_output_tokens, p.timeout_ms, p.streaming, p.enabled, p.created_at,
+       p.max_output_tokens, p.timeout_ms, p.streaming, p.enabled,
+       p.reasoning_effort, p.created_at,
        p.updated_at, i.preset_id, i.base_url, i.credential_ref
      FROM ai_model_profiles_v2 p
      JOIN ai_provider_instances i ON i.id = p.provider_instance_id
@@ -95,6 +98,7 @@ export async function listRuntimeProfiles(): Promise<ModelProfilePublic[]> {
     timeoutMs: row.timeout_ms,
     streaming: row.streaming === 1,
     secretRef: row.secret_ref,
+    reasoningEffort: null,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

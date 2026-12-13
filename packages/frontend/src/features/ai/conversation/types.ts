@@ -1,6 +1,7 @@
 import type { ProbeResult } from '@/features/inspector/server-inspector'
 import type { ResourceOwner } from '@/features/genui/live-resource'
 import type { AiFailure } from '../ai-run-state'
+import type { AppliedReasoning } from '../ai-ipc'
 
 export type ConversationAction = 'chat' | 'inspect-server-resource'
 
@@ -49,6 +50,7 @@ export interface ConversationTurn {
   sample?: ResourceReading
   tool?: ToolStep
   failure?: AiFailure
+  reasoning?: AppliedReasoning
 }
 
 export interface ConversationState {

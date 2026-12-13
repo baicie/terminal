@@ -42,10 +42,19 @@ export interface AiProfilePublic {
 
 /** One event from the backend transport. */
 export type AiBackendEvent =
+  | { type: 'reasoning'; reasoning: AppliedReasoning }
   | { type: 'chunk'; text: string }
   | { type: 'toolCall'; id: string; name: string }
   | { type: 'done' }
   | { type: 'failed'; failure: AiFailure }
+
+export interface AppliedReasoning {
+  requested: string
+  applied: string
+  adapterField: string | null
+  budgetTokens: number | null
+  fallback: string
+}
 
 /** What the backend says when a run ended. */
 export interface AiGenerateOutcome {

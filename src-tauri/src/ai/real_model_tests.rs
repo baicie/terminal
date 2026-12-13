@@ -67,6 +67,8 @@ fn run(
         question: text.to_string(),
         tools: true,
         tool_result,
+        reasoning_effort: None,
+        applied_reasoning: None,
     };
     let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
     let sink = std::sync::Arc::clone(&events);
@@ -187,6 +189,8 @@ fn a_real_stream_honours_cancellation() {
         question: "查看当前服务器资源。".to_string(),
         tools: true,
         tool_result: None,
+        reasoning_effort: None,
+        applied_reasoning: None,
     };
     let cancel = CancelFlag::new();
     cancel.cancel();

@@ -57,6 +57,14 @@ export function ConversationMessage({
           {t('references')} {turn.references.join(' / ')}
         </p>
       )}
+      {turn.reasoning && (
+        <p className="text-[10px] text-muted-foreground" data-testid="ai-reasoning">
+          {t('reasoning')}: {turn.reasoning.requested} → {turn.reasoning.applied}
+          {turn.reasoning.fallback !== 'none'
+            ? ` (${turn.reasoning.fallback})`
+            : ''}
+        </p>
+      )}
       <div className="flex items-center justify-between gap-1 text-[11px]">
         <strong className="font-medium">{t('title')}</strong>
         <span

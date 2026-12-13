@@ -426,6 +426,8 @@ fn request(endpoint: String, overrides: impl FnOnce(&mut RunRequest)) -> RunRequ
         question: "kubectl get pods".to_string(),
         tools: false,
         tool_result: None,
+        reasoning_effort: None,
+        applied_reasoning: None,
     };
     overrides(&mut request);
     request
@@ -493,6 +495,30 @@ fn a_streamed_answer_arrives_chunk_by_chunk_and_completes() {
         .contains("kubectl get pods"));
     // The key never appears in the body.
     assert!(!captured.body.contains("sk-test-key"));
+}
+
+#[test]
+fn reasoning_is_announced_before_the_request_and_sent_as_the_provider_field() {
+    let (endpoint, received) = serve_once(sse_response(&["OK"]));
+    let applied = super::catalog::AppliedReasoning {
+        requested: "high".into(),
+        applied: "high".into(),
+        adapter_field: Some("reasoning_effort".into()),
+        budget_tokens: Some(8192),
+        fallback: "none".into(),
+    };
+    let (events, failure) = collect(request(endpoint, |request| {
+        request.reasoning_effort = Some("high".into());
+        request.applied_reasoning = Some(applied.clone());
+    }));
+    assert!(failure.is_none(), "unexpected failure: {failure:?}");
+    assert_eq!(
+        events.first(),
+        Some(&AiEvent::Reasoning { reasoning: applied })
+    );
+    let captured = received.recv().expect("the server saw a request");
+    let body: serde_json::Value = serde_json::from_str(&captured.body).expect("json body");
+    assert_eq!(body["reasoning_effort"], "high");
 }
 
 /// The registered tool is the only one routed, and its arguments are strictly empty.

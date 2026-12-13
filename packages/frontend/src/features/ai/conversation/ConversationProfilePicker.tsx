@@ -65,6 +65,9 @@ export function ConversationProfilePicker({
         >
           {t('endpoint')}: {profile.provider} · {profile.modelId} ·{' '}
           {profile.endpoint}
+          {profile.reasoningEffort
+            ? ` · ${t('reasoning')}: ${profile.reasoningEffort}`
+            : ''}
         </p>
       )}
       {issue && <p className="text-[10px] text-destructive">{issue}</p>}

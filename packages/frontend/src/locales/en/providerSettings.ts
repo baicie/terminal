@@ -11,6 +11,14 @@ export default {
   'settings.provider.catalogTitle': 'Model catalog',
   'settings.provider.catalogDescription':
     'Models exposed by the selected provider. Manual entries show unknown capabilities until edited.',
+  'settings.provider.capability.title': 'Model capabilities',
+  'settings.provider.capability.unknown': 'Capabilities unknown',
+  'settings.provider.capability.source': 'Source',
+  'settings.provider.capability.source.catalog': 'model catalog',
+  'settings.provider.capability.source.user-override': 'user override',
+  'settings.provider.capability.source.unknown': 'unknown',
+  'settings.provider.capability.context': 'Context {{tokens}}',
+  'settings.provider.capability.observedAt': 'updated {{date}}',
   'settings.provider.catalogNoInstance': 'Select a provider instance',
   'settings.provider.catalogNoInstanceHint':
     'The model catalog belongs to one provider instance.',
@@ -166,6 +174,7 @@ export default {
   'settings.provider.profile.temperatureInvalid':
     'Temperature must be between 0 and 2, or empty.',
   'settings.provider.effort.minimal': 'Minimal',
+  'settings.provider.effort.off': 'Off',
   'settings.provider.effort.low': 'Low',
   'settings.provider.effort.medium': 'Medium',
   'settings.provider.effort.high': 'High',

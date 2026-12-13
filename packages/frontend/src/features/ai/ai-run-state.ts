@@ -1,3 +1,4 @@
+import type { AppliedReasoning } from './ai-ipc'
 /**
  * One AI run at a time per dock, with every way it can end accounted for.
  *
@@ -68,6 +69,7 @@ export type AiFailureKind =
   | 'feature-disabled'
   /** A run with this request id is already in flight. */
   | 'busy'
+  | 'capability-unsupported'
   /**
    * The stream ended without the provider's completion signal.
    *
@@ -103,6 +105,7 @@ export interface AiRun {
   receivedChunk: boolean
   /** True when the result was produced for a session that is no longer visible. */
   stale: boolean
+  reasoning: AppliedReasoning | null
 }
 
 export type AiEvent =
@@ -117,6 +120,11 @@ export type AiEvent =
   | { type: 'await-context'; runId: string }
   | { type: 'start'; runId: string }
   | { type: 'chunk'; runId: string; text: string }
+  | {
+      type: 'reasoning'
+      runId: string
+      reasoning: AppliedReasoning
+    }
   | { type: 'complete'; runId: string }
   | { type: 'cancel'; runId: string }
   | { type: 'cancelled'; runId: string }
@@ -140,6 +148,7 @@ export function idleRun(): AiRun {
     failure: null,
     receivedChunk: false,
     stale: false,
+    reasoning: null,
   }
 }
 
@@ -206,6 +215,7 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
       failure: null,
       receivedChunk: false,
       stale: false,
+      reasoning: null,
     }
   }
 
@@ -236,6 +246,9 @@ export function reduceRun(state: AiRun, event: AiEvent): AiRun {
         text: state.text + event.text,
         receivedChunk: true,
       }
+
+    case 'reasoning':
+      return { ...state, reasoning: event.reasoning }
 
     case 'complete':
       if (state.status !== 'running' && state.status !== 'streaming')

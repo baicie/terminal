@@ -36,6 +36,14 @@ export const AI_PROVIDERS = ['openai-compatible', 'anthropic', 'local'] as const
 
 export type AiProvider = (typeof AI_PROVIDERS)[number]
 
+export type AiReasoningLevel =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+
 /**
  * A model profile without secrets.
  *
@@ -53,6 +61,8 @@ export interface ModelProfilePublic {
   streaming: boolean
   /** `model:<profileId>:<version>:apiKey`, or null when no key is stored. */
   secretRef: string | null
+  /** The provider-independent reasoning request, when a v2 profile has one. */
+  reasoningEffort?: AiReasoningLevel | null
   enabled: boolean
   createdAt: number
   updatedAt: number
