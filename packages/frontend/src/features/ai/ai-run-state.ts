@@ -1,3 +1,5 @@
+import type { AppliedReasoning } from './ai-ipc'
+
 /**
  * One AI run at a time per dock, with every way it can end accounted for.
  *
@@ -104,7 +106,7 @@ export interface AiRun {
   receivedChunk: boolean
   /** True when the result was produced for a session that is no longer visible. */
   stale: boolean
-  reasoning: import('./ai-ipc').AppliedReasoning | null
+  reasoning: AppliedReasoning | null
 }
 
 export type AiEvent =
@@ -122,7 +124,7 @@ export type AiEvent =
   | {
       type: 'reasoning'
       runId: string
-      reasoning: import('./ai-ipc').AppliedReasoning
+      reasoning: AppliedReasoning
     }
   | { type: 'complete'; runId: string }
   | { type: 'cancel'; runId: string }
