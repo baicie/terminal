@@ -261,6 +261,40 @@ pub fn resolve_reasoning(
     }))
 }
 
+/// Parse an OpenAI-compatible `/models` body into bounded `(id, display_name)` pairs.
+///
+/// Everything beyond ids and display names is discarded. Invalid entries are skipped,
+/// duplicates are collapsed, and the result is capped so a hostile provider cannot
+/// grow the settings page without bound.
+pub fn parse_discovered_models(body: &[u8]) -> Result<Vec<(String, String)>, String> {
+    let parsed: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|_| "the provider model list is not valid JSON".to_string())?;
+    let entries = parsed
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "the provider model list has no data array".to_string())?;
+    let mut seen = std::collections::HashSet::new();
+    let mut models = Vec::new();
+    for entry in entries.iter().take(200) {
+        let Some(id) = entry.get("id").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let id = id.trim();
+        if id.is_empty() || id.len() > 200 || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let display_name = entry
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.len() <= 200)
+            .unwrap_or(id)
+            .to_string();
+        models.push((id.to_string(), display_name));
+    }
+    Ok(models)
+}
+
 /// The layer a capability value came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -686,5 +720,19 @@ mod tests {
     fn unsupported_or_unknown_levels_are_refused_before_sending() {
         assert!(resolve_reasoning(Some("xhigh"), Some(&reasoning_entry())).is_err());
         assert!(resolve_reasoning(Some("high"), None).is_err());
+    }
+
+    #[test]
+    fn discovery_keeps_bounded_ids_and_deduplicates() {
+        let body = br#"{"data":[{"id":"a","name":"A"},{"id":"a"},{"id":""},{"id":42},{"id":"b"}]}"#;
+        assert_eq!(
+            parse_discovered_models(body).unwrap(),
+            vec![
+                ("a".to_string(), "A".to_string()),
+                ("b".to_string(), "b".to_string())
+            ]
+        );
+        assert!(parse_discovered_models(b"not json").is_err());
+        assert!(parse_discovered_models(br#"{"models":[]}"#).is_err());
     }
 }

@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { checkEndpoint } from '@/features/ai/model-profile'
-import { PROVIDER_PRESETS, presetFor } from '@/features/ai/provider-presets'
+import { presetFor } from '@/features/ai/provider-presets'
 import {
   setProviderSecret,
   upsertProviderInstance,
@@ -14,36 +14,17 @@ import {
 } from '@/service/database/provider-core'
 import { ProviderInstanceFields } from './provider-instance-fields'
 import { ProviderClearKeyDialog } from './provider-clear-key'
+import { ProviderDiscovery } from './provider-discovery'
+import { blankProviderInstance } from './provider-instance-default'
 import { providerEndpointProblem } from './provider-endpoint'
 import { ProviderTestConnection } from './provider-test-connection'
 import { ErrorNotice } from './provider-shared'
-
-function blankInstance(): ProviderInstancePublic {
-  const preset = PROVIDER_PRESETS[0]
-  const now = Date.now()
-  return {
-    id: `provider-${now}-${Math.random().toString(36).slice(2, 8)}`,
-    presetId: preset.id,
-    name: '',
-    protocol: preset.protocol,
-    baseUrl: preset.defaultBaseUrl,
-    authMethod: preset.authMethods[0],
-    hasCredential: false,
-    credentialState: 'none',
-    enabled: true,
-    allowPlaintextLoopback: false,
-    status: 'unconfigured',
-    statusDetail: null,
-    lastTestedAt: null,
-    createdAt: now,
-    updatedAt: now,
-  }
-}
 
 export interface ProviderInstanceEditorProps {
   instance: ProviderInstancePublic | null
   models: ModelDefinitionPublic[]
   onSaved(instanceId: string): Promise<void> | void
+  onRefresh(): Promise<void> | void
   onCancel(): void
 }
 
@@ -51,11 +32,12 @@ export function ProviderInstanceEditor({
   instance,
   models,
   onSaved,
+  onRefresh,
   onCancel,
 }: ProviderInstanceEditorProps) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<ProviderInstancePublic>(
-    instance ? { ...instance } : blankInstance,
+    instance ? { ...instance } : blankProviderInstance,
   )
   const [apiKey, setApiKey] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -155,6 +137,11 @@ export function ProviderInstanceEditor({
 
       <Separator />
       <ProviderTestConnection instance={instance} models={models} />
+      <ProviderDiscovery
+        instanceId={instance?.id ?? null}
+        onRefresh={onRefresh}
+        onError={setError}
+      />
 
       {error ? (
         <ErrorNotice message={error} testId="provider-instance-error" />

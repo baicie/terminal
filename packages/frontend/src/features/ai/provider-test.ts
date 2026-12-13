@@ -28,3 +28,20 @@ export function testProviderConnection(
 ): Promise<ProviderTestResponse> {
   return invoke<ProviderTestResponse>('ai_provider_test', { request })
 }
+
+export interface DiscoveredModel {
+  modelId: string
+  displayName: string
+}
+
+/** User-triggered model discovery. The provider response body never crosses IPC. */
+export function discoverModels(
+  providerInstanceId: string,
+): Promise<DiscoveredModel[]> {
+  return invoke<DiscoveredModel[]>('ai_models_discover', {
+    request: {
+      providerInstanceId,
+      requestId: newProviderTestRequestId(),
+    },
+  })
+}

@@ -120,6 +120,21 @@ pub fn chat_completions_url(endpoint: &str) -> String {
     }
 }
 
+/// The OpenAI-compatible model-list URL for a provider base URL.
+///
+/// Accepts `https://host/v1` and the full completions URL a user may paste; the
+/// trailing route is replaced instead of appended twice.
+pub fn models_url(endpoint: &str) -> String {
+    let trimmed = endpoint.trim_end_matches('/');
+    if trimmed.ends_with("/models") {
+        return trimmed.to_string();
+    }
+    if let Some(base) = trimmed.strip_suffix("/chat/completions") {
+        return format!("{base}/models");
+    }
+    format!("{trimmed}/models")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +255,11 @@ mod tests {
             chat_completions_url("https://h/v1/chat/completions"),
             "https://h/v1/chat/completions"
         );
+        assert_eq!(models_url("https://h/v1"), "https://h/v1/models");
+        assert_eq!(
+            models_url("https://h/v1/chat/completions"),
+            "https://h/v1/models"
+        );
+        assert_eq!(models_url("https://h/v1/models"), "https://h/v1/models");
     }
 }

@@ -75,6 +75,11 @@ export default {
   'settings.provider.instance.testModelRequired': 'Enter a model ID to test.',
   'settings.provider.instance.testFailedPublic':
     'The connection test failed. The provider response was not shown.',
+  'settings.provider.instance.discover': 'Discover models',
+  'settings.provider.instance.discovering': 'Discovering…',
+  'settings.provider.instance.discovered': 'Saved {{count}} model(s)',
+  'settings.provider.instance.discoverRequiresSave':
+    'Save this provider before discovering models.',
   'settings.provider.instance.testLatency': '{{ms}} ms',
   'settings.provider.instance.testAt': 'Last tested {{date}}',
   'settings.provider.instance.nameRequired': 'A provider needs a name.',

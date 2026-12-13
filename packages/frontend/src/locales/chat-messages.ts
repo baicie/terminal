@@ -58,6 +58,13 @@ const _keys = [
   'noSample',
   'noAnswer',
   'partial',
+  'modelStep',
+  'toolStep',
+  'renderStep',
+  'finalStep',
+  'stepQueued',
+  'stepRunning',
+  'stepSucceeded',
 ] as const
 
 export type ChatKey = (typeof _keys)[number]
@@ -123,6 +130,13 @@ export const chatCn: ChatMessages = {
   noSample: '这条消息没有引用采样。可以先点「查看资源」。',
   noAnswer: '没有返回可读的回答。',
   partial: '只读资源入口仍可在「现有工具」中使用。',
+  modelStep: '模型',
+  toolStep: '工具',
+  renderStep: '卡片',
+  finalStep: '回答',
+  stepQueued: '排队',
+  stepRunning: '运行中',
+  stepSucceeded: '完成',
 }
 
 export const chatEn: ChatMessages = {
@@ -186,6 +200,13 @@ export const chatEn: ChatMessages = {
   noAnswer: 'No readable answer was returned.',
   partial:
     'The read-only resource entry remains available under Existing tools.',
+  modelStep: 'Model',
+  toolStep: 'Tool',
+  renderStep: 'Card',
+  finalStep: 'Answer',
+  stepQueued: 'Queued',
+  stepRunning: 'Running',
+  stepSucceeded: 'Done',
 }
 
 export const chatFr: ChatMessages = {
@@ -248,6 +269,13 @@ export const chatFr: ChatMessages = {
   noSample: 'Aucune mesure jointe. Lancez une lecture des ressources.',
   noAnswer: 'Aucune réponse lisible.',
   partial: 'L’entrée de lecture seule reste disponible dans Outils existants.',
+  modelStep: 'Modèle',
+  toolStep: 'Outil',
+  renderStep: 'Carte',
+  finalStep: 'Réponse',
+  stepQueued: 'En attente',
+  stepRunning: 'En cours',
+  stepSucceeded: 'Terminé',
 }
 
 export type ChatTranslate = (

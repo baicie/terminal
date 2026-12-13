@@ -424,6 +424,103 @@ pub struct ProviderTestOutcome {
     pub model_id: Option<String>,
 }
 
+/// A user-triggered model-list request. It carries no Terminal context.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDiscoveryRequest {
+    pub provider_instance_id: String,
+    pub request_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredModel {
+    pub model_id: String,
+    pub display_name: String,
+}
+
+/// Discover models through the OpenAI-compatible `/models` endpoint.
+///
+/// The response is treated as untrusted metadata: only bounded string ids are
+/// retained, capabilities are left as the conservative catalog defaults, and the
+/// provider body never crosses the IPC boundary.
+#[tauri::command]
+pub async fn ai_models_discover<R: Runtime>(
+    app: AppHandle<R>,
+    request: ProviderDiscoveryRequest,
+) -> Result<Vec<DiscoveredModel>, String> {
+    if request.request_id.trim().is_empty() {
+        return Err("a model discovery request needs an id".to_string());
+    }
+    let pool = application_pool(&app).await?;
+    let Some(instance) = provider::load(&pool, &request.provider_instance_id).await? else {
+        return Err("That provider instance does not exist.".to_string());
+    };
+    instance.validate_for_use()?;
+    let api_key = read_provider_api_key(&app, &instance).await?;
+    let http = transport::client(Duration::from_secs(15));
+    let mut builder = http.get(endpoint::models_url(&instance.base_url));
+    if let Some(key) = api_key.as_ref() {
+        builder = builder.header("authorization", format!("Bearer {}", key.as_str()));
+    }
+    let response = builder
+        .send()
+        .await
+        .map_err(|error| format!("the provider could not be reached: {error}"))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(match status {
+            401 => "the provider rejected the stored key".to_string(),
+            403 => "the provider forbids model discovery for this key".to_string(),
+            429 => "the provider is rate limiting model discovery".to_string(),
+            _ => format!("the provider returned HTTP {status} for model discovery"),
+        });
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("the model list could not be read: {error}"))?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("the provider model list is too large".to_string());
+    }
+    let models = catalog::parse_discovered_models(&bytes)?
+        .into_iter()
+        .map(|(model_id, display_name)| DiscoveredModel {
+            model_id,
+            display_name,
+        })
+        .collect::<Vec<_>>();
+    let observed_at = now_ms();
+    let capabilities = serde_json::to_string(&catalog::ModelCapabilities::default())
+        .map_err(|_| "the default capabilities could not be encoded".to_string())?;
+    for model in &models {
+        sqlx::query(
+            "INSERT INTO ai_model_catalog \
+             (provider_instance_id, model_id, display_name, source, context_window, \
+              max_output_tokens, capabilities_json, reasoning_efforts_json, \
+              deprecated_at, observed_at) \
+             VALUES (?, ?, ?, 'discovery', NULL, NULL, ?, '[]', NULL, ?) \
+             ON CONFLICT(provider_instance_id, model_id) DO UPDATE SET \
+              display_name = excluded.display_name, source = 'discovery', \
+              observed_at = excluded.observed_at",
+        )
+        .bind(&instance.id)
+        .bind(&model.model_id)
+        .bind(&model.display_name)
+        .bind(&capabilities)
+        .bind(observed_at)
+        .execute(&pool)
+        .await
+        .map_err(|error| format!("could not save a discovered model: {error}"))?;
+    }
+    log::info!(
+        "provider discovery {} returned {} model(s)",
+        request.request_id,
+        models.len()
+    );
+    Ok(models)
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

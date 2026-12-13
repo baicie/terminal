@@ -380,7 +380,7 @@ pub fn streamed_tool_call(
     .map(Some)
 }
 
-fn client(request_timeout: Duration) -> reqwest::Client {
+pub(crate) fn client(request_timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
         // The whole-request budget, so a hung endpoint cannot pin a run. The
         // connect budget is separate and shorter: "nobody answered the TCP handshake"

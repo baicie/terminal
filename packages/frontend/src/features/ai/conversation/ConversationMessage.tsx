@@ -4,6 +4,7 @@ import type {
   ResourceTarget,
 } from '@/features/genui/server-resource'
 import { ConversationActions } from './ConversationActions'
+import { ConversationSteps } from './ConversationSteps'
 import { ConversationTool } from './ConversationTool'
 import { ResourceReportCard } from './ResourceReportCard'
 import type { ChatTranslate } from './locale'
@@ -65,6 +66,7 @@ export function ConversationMessage({
             : ''}
         </p>
       )}
+      <ConversationSteps turn={turn} t={t} />
       <div className="flex items-center justify-between gap-1 text-[11px]">
         <strong className="font-medium">{t('title')}</strong>
         <span
